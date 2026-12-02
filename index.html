@@ -1157,7 +1157,7 @@ function totals(keep = () => true) {
 // ---------- seasons ----------
 // A season is a calendar month, except December and January (half of it winter break), which are one: Dec–Jan,
 // keyed by its December ("2026-12"). Each season starts everyone at $0: the Leaderboard and someone's page show
-// the season; all-time totals are only on Stats.
+// the season (someone's page also has an All time tab); all-time records are on Stats.
 const seasonOf = (d) => { const [y, m] = d.split("-"); return m === "01" ? `${+y - 1}-12` : `${y}-${m}`; };
 // This season: today's in New York (a new one starts at midnight on the 1st; a game that runs past it still counts in its own night's).
 const thisSeason = () => seasonOf(board.nights.reduce((a, n) => (n.date > a ? n.date : a), latestNight()));
@@ -1184,10 +1184,10 @@ function seasonChamps() {
 }
 // 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
-// Where everyone who played season k finished (this season: where they stand so far), in the Leaderboard's order
-// (total, then name). → { at: Map id → place, of: how many played }
+// Where everyone who played season k finished (this season: where they stand so far; "all": all time), in the
+// Leaderboard's order (total, then name). → { at: Map id → place, of: how many played }
 function seasonPlaces(k) {
-  const keep = (n) => seasonOf(n.date) === k, t = totals(keep), played = playedIds(keep);
+  const keep = k === "all" ? undefined : (n) => seasonOf(n.date) === k, t = totals(keep), played = playedIds(keep);
   const ps = board.people.filter((p) => played.has(p.id)).sort((a, b) => t.get(b.id) - t.get(a.id) || a.name.localeCompare(b.name));
   return { at: new Map(ps.map((p, i) => [p.id, i + 1])), of: ps.length };
 }
@@ -2078,20 +2078,21 @@ function toggleVerified(id, b, name) {
 // The latest few games, and the rest behind Show all (which stays open for that person through redraws).
 const HIST_SHOWN = 8;
 let histAll = null;
-let pSeason = { id: null, k: "" }; // the season picked on someone's page (its tabs), kept until you open someone else's
+let pSeason = { id: null, k: "" }; // the tab picked on someone's page (a season, or "all"), kept until you open someone else's
 function renderPerson() {
   const p = routePerson(), id = p.id, prof = profileOf(p), own = accountOf(p), mine = isMe(p), aka = pageAka(p);
   // Their page is one season at a time: its total (everyone starts a season at $0), place, average, best and worst, and graph.
-  // Tabs pick the season: this one (once they've ever played) and each they played in. It opens on this one, or on their
-  // latest if they haven't played in this one yet. All-time is on Stats.
+  // Two tabs (once they've ever played): this season, or their latest if they haven't played in this one yet, then
+  // All time, whose total, place and graph run from their first night. It opens on the season.
   const cur = thisSeason(), all = sortedNights().filter((n) => id in n.results).map((n) => ({ date: n.date, c: n.results[id] }));
-  const theirs = [...new Set([...(all.length ? [cur] : []), ...all.map((h) => seasonOf(h.date))])].sort().reverse();
-  if (pSeason.id !== id || !theirs.includes(pSeason.k)) pSeason = { id, k: all.length && !all.some((h) => seasonOf(h.date) === cur) ? seasonOf(all[0].date) : cur };
-  const k = pSeason.k, now = k === cur;
-  const hist = all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
+  const sk = all.length && !all.some((h) => seasonOf(h.date) === cur) ? seasonOf(all[0].date) : cur;
+  const theirs = all.length ? [sk, "all"] : [];
+  if (pSeason.id !== id || !theirs.includes(pSeason.k)) pSeason = { id, k: sk };
+  const k = pSeason.k, now = k === cur, ever = k === "all";
+  const hist = ever ? all : all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
   const stat = (label, c) => `<span>${label} <b class="${cls(c)}">${fmt(c)}</b></span>`;
   const places = new Map(), placeIn = (s) => { const pl = places.get(s) || places.set(s, seasonPlaces(s)).get(s); return { at: pl.at.get(id), of: pl.of }; };
-  const pk = placeIn(k), placeLine = pk.at ? (now ? `${ordinal(pk.at)} of ${pk.of} so far` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
+  const pk = placeIn(k), placeLine = pk.at ? (now || ever ? `${ordinal(pk.at)} of ${pk.of}${now ? " so far" : ""}` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
   // Their games, newest first under each season's name, with where they finished and how they did that season (a crown if they won it).
   const shown = histAll === id ? all : all.slice(0, HIST_SHOWN), champs = seasonChamps();
   const won = [...champs].filter(([, ids]) => ids.includes(id)).map(([s]) => s);
@@ -2127,8 +2128,8 @@ function renderPerson() {
     ${keepsNotes(p) && myNotes[p.id] ? `<button type="button" class="pnote" data-note="me"><b>Only you</b>${esc(myNotes[p.id])}</button>` : ""}
     ${bio ? `<p class="plabel pbiol">Bio</p><p class="pbio">${esc(bio)}</p>` : ""}
     ${mine && !filled ? `<button type="button" class="pedit" id="pfill"><b>+ Add a bio and how to pay you</b></button>` : ""}
-    ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${seasonName(s)}</button>`).join("")}</div>` : ""}
-    <div class="ptotal ${cls(total)}"><span>${now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}</div>
+    ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${s === "all" ? "All time" : seasonName(s)}</button>`).join("")}</div>` : ""}
+    <div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}</div>
     ${hist.length > 1 ? `<p class="psum">${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
       : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
     ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
