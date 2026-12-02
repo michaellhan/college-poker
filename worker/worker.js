@@ -219,7 +219,7 @@ function cleanSite(b, env) {
 // site yet (its first visit shows the setup form). The rest are extras a site turns on in wrangler.toml (see README).
 const pageSite = (s, env) => ({
   name: s.name, school: s.school, emailDomain: s.emailDomain, tz: s.tz, rules: s.rules || "",
-  ...(s.owner || s.unknown ? {} : { setup: true }),
+  ...(s.owner || s.unknown ? {} : { setup: true }), ...(s.unknown && !s.owner ? { down: true } : {}),
   ...(env.ANTHROPIC_API_KEY ? { import: true } : {}),
   ...(env.BLITZ_URL ? { blitz: env.BLITZ_URL } : {}),
   ...(env.ROSTER_URL ? { roster: env.ROSTER_URL } : {}),

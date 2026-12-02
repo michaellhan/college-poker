@@ -4788,7 +4788,16 @@ function drawSetup(msg = "") {
   };
   f.site.focus({ preventScroll: true });
 }
+// A brand-new site's storage takes a minute or two to come up after its first deploy (and a moment after each one).
+function drawStarting() {
+  for (const id of ["gform", "gswitch", "gdone", "ghost", "gsetup"]) $(id).hidden = true;
+  document.querySelector("#gate .rulelink").hidden = true;
+  $("gtitle").textContent = "Starting up…";
+  $("gsub").textContent = "A new site takes a minute or two to start the first time. This page tries again on its own.";
+  setTimeout(() => location.reload(), 15000);
+}
 function drawGate(msg = "") {
+  if (SITE.down) return drawStarting();
   if (SITE.setup) return drawSetup(msg);
   const f = $("gform"), fresh = signingUp || resetting;
   f.hidden = false; $("gdone").hidden = true; $("gswitch").hidden = false;

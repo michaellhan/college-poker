@@ -12,7 +12,8 @@ It runs free on Cloudflare, and setting it up takes about five minutes.
    connect your GitHub account when it asks. Cloudflare copies this repo into your GitHub and puts the site online.
    Give the project a name like `yale-poker` and click **Deploy**.
 2. **Open your site** when it's done (the link on that page, something like
-   `https://yale-poker.yourname.workers.dev`). The first visit asks you to set it up:
+   `https://yale-poker.yourname.workers.dev`). A brand-new site takes a minute or two to start; if it says
+   **Starting up**, leave it open and it carries on by itself. The first visit asks you to set it up:
    - the site's name (Yale Poker), your school (Yale) and its email (yale.edu)
    - your time zone
    - your name and a password. **You're the owner.**
