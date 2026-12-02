@@ -280,6 +280,9 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .srow .name { flex: 1; min-width: 0; }
 .recs .more { display: block; font-size: 13px; color: var(--muted); margin: 3px 0 0 24px; }
 .recs .amt.zero, .rank-list .amt.zero { color: var(--fg); }
+.recs li.wait .name { color: var(--muted); font-weight: 400; } /* a record nobody has the nights for yet */
+.recs li.wait .delta { display: block; font-size: 13px; color: var(--muted); }
+.stabs { margin: 0 0 6px; }
 .chev { color: var(--muted); opacity: .6; font-size: 20px; line-height: 1; margin-left: -4px; }
 .rhead { margin: 4px 0 10px; }
 .rhead p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
@@ -304,6 +307,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .ptotal { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 18px 0 18px; }
 .psum { margin: -10px 0 0; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .psum b { font-weight: 600; } .psum span { white-space: nowrap; }
+.ptabs { margin: 14px 0 -10px; } /* someone's seasons, right over the total they pick */
 .ptotal span { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--muted); letter-spacing: 0; }
 .plabel { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 2px; }
 /* edit mode: small + after each total to add tonight's amount */
@@ -636,6 +640,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .fixnames { border: 0; padding: 0 0 8px; }
 .fixnames button { width: 100%; text-align: left; padding: 6px 0; color: var(--muted); font-size: 14px; }
 .fixnames b { color: var(--fg); }
+.lbfold { padding: 4px 0; } /* the Leaderboard's who-hasn't-played-yet line */
 .await button { flex: 1; height: 44px; border-radius: 12px; font-weight: 600; font-size: 15px; background: var(--bg); color: var(--down); }
 .await button.ok { flex: 2; background: var(--fg); color: var(--bg); }
 .await button:disabled, .acct button:disabled { opacity: .5; }
@@ -1176,6 +1181,15 @@ function seasonChamps() {
   }
   return out;
 }
+// 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+// Where everyone who played season k finished (this season: where they stand so far), in the Leaderboard's order
+// (total, then name). → { at: Map id → place, of: how many played }
+function seasonPlaces(k) {
+  const keep = (n) => seasonOf(n.date) === k, t = totals(keep), played = playedIds(keep);
+  const ps = board.people.filter((p) => played.has(p.id)).sort((a, b) => t.get(b.id) - t.get(a.id) || a.name.localeCompare(b.name));
+  return { at: new Map(ps.map((p, i) => [p.id, i + 1])), of: ps.length };
+}
 const crownSvg = (title) => `<svg class="crown" viewBox="0 0 24 24" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}<path d="M3 7.5l4.6 4.2L12 4.5l4.4 7.2L21 7.5 19.2 18H4.8z" fill="currentColor"/><rect x="4.8" y="19.2" width="14.4" height="2" rx="1" fill="currentColor"/></svg>`;
 
 // A copy of the board's nights with `cents` added to a person's result on `date`.
@@ -1201,6 +1215,7 @@ const PLUS = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-
 const SCREEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 let view = "games", ni = 0; // ni indexes sortedNights(), newest first
+let lbOpen = false; // the Leaderboard's who-hasn't-played-yet rows, opened (see render)
 let season = ""; // the season picked on the Leaderboard ("2026-11", "2026-12" for Dec–Jan), "" for this one
 let part = { date: "", key: "" }; // a table picked on that night's results ("" is the whole night)
 try { view = ["all", "nights", "stats", ...(SITE.blitz ? ["blitz"] : [])].includes(localStorage.getItem("lb.view")) ? localStorage.getItem("lb.view") : "games"; } catch {}
@@ -1228,13 +1243,13 @@ const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats",
 if (!SITE.blitz) document.querySelector('#tabs [data-v="blitz"]').remove();
 const viewUrl = (v, night) => BASE + TABS[v] + (v === "nights" && night ? `?night=${night}` : "");
 let lockY = null, lockAt = ""; // where the page was when a sheet opened over it (see lockPage)
-let wantNight = null, wantRec = null, routed = false; // wantNight: a night in the address, put in place once the board's loaded (see renderNight)
+let wantNight = null, wantRec = null, statS = "", routed = false; // wantNight: a night in the address, put in place once the board's loaded (see renderNight)
 const readRoute = () => {
   const m = location.hash.match(/^#p=([\w-]+)/);
   pid = m ? m[1] : decodeURIComponent(location.pathname.slice(BASE.length)).replace(/^index\.html$/, "") || null;
   if (pid === "game" && SITE.blitz) { pid = "blitz"; history.replaceState(history.state, "", BASE + "blitz"); } // what the Blitz tab was briefly called
   const tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
-  if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? new URLSearchParams(location.search).get("night") : null; wantRec = tab === "stats" ? new URLSearchParams(location.search).get("r") : null; }
+  if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? new URLSearchParams(location.search).get("night") : null; wantRec = tab === "stats" ? new URLSearchParams(location.search).get("r") : null; if (tab === "stats") statS = new URLSearchParams(location.search).get("s") || ""; }
   else if (!pid && routed) view = "games";
   else if (!pid && view !== "games") history.replaceState(history.state, "", viewUrl(view));
   routed = true;
@@ -1397,24 +1412,31 @@ function render() {
   const allSum = board.nights.filter(keep).reduce((a, n) => a + (playing(n) ? 0 : nightSum(n)), 0);
   // This season starts everyone who's ever played at $0 (in Admin, everyone on the board, so + works for anyone); an earlier
   // season shows who played in it. Last season's champion wears a crown all through this one; an earlier season's, on its tab.
+  // Once someone's played this season, who hasn't yet folds into one line under everyone who has ("57 more haven't played
+  // yet"), Admin too; a tap opens them. Before anyone's played, everyone shows at $0.
   const ps = board.people
     .filter((p) => (now ? pin || ever.has(p.id) : played.has(p.id)))
-    .sort((a, b) => t.get(b.id) - t.get(a.id) || played.has(b.id) - played.has(a.id) || a.name.localeCompare(b.name));
+    .sort((a, b) => played.has(b.id) - played.has(a.id) || t.get(b.id) - t.get(a.id) || a.name.localeCompare(b.name));
+  const idle = played.size ? ps.filter((p) => !played.has(p.id)).length : 0;
   const crownK = now ? seasons.find((k) => k < cur) : season, crowned = (crownK && seasonChamps().get(crownK)) || [];
   let place = 0;
   const short = pin ? board.people.filter(oneName).length : 0;
+  const row = (p) => {
+    const line = ever.has(p.id) ? "" : '<span class="delta">No games yet</span>';
+    if (played.has(p.id)) place++; // only who's played this season gets a place
+    const marks = (p.harvard ? VERIFIED : "") + (crowned.includes(p.id) ? crownSvg(`${seasonName(crownK)} champion`) : "") + tChampMark(p);
+    return `<li class="tap${played.has(p.id) ? "" : " idle"}" data-id="${p.id}"><a class="cover" href="${personUrl(p)}" aria-label="${esc(p.name)}"></a>
+      <span class="rank">${played.has(p.id) ? place : ""}</span>
+      <span class="who">${marks ? `<span class="name marked"><span>${esc(p.name)}</span>${marks}</span>` : `<span class="name">${esc(p.name)}</span>`}${line}</span>
+      <span class="amt ${cls(t.get(p.id))}">${fmt(t.get(p.id))}</span>
+      ${pin ? `<button class="qadd" type="button" aria-label="Tonight for ${esc(p.name)}">${PLUS}</button>` : ""}</li>`;
+  };
+  const fold = `<li class="fixnames lbfold"><button type="button" id="lbfold" aria-expanded="${lbOpen}">${lbOpen ? `<b>Hide</b> the ${idle} who haven't played yet` : `${idle} more haven't played yet · <b>Show</b>`}</button></li>`;
+  const shownPs = idle && !lbOpen ? ps.slice(0, ps.length - idle) : ps;
   $("list").innerHTML = (short ? `<li class="fixnames"><button type="button" id="fullnames">${short} ${short > 1 ? "people go" : "person goes"} by one name · <b>Add full names</b></button></li>` : "") + (ps.length
-    ? ps.map((p) => {
-        const line = ever.has(p.id) ? "" : '<span class="delta">No games yet</span>';
-        if (played.has(p.id)) place++; // only who's played this season gets a place
-        const marks = (p.harvard ? VERIFIED : "") + (crowned.includes(p.id) ? crownSvg(`${seasonName(crownK)} champion`) : "") + tChampMark(p);
-        return `<li class="tap${played.has(p.id) ? "" : " idle"}" data-id="${p.id}"><a class="cover" href="${personUrl(p)}" aria-label="${esc(p.name)}"></a>
-          <span class="rank">${played.has(p.id) ? place : ""}</span>
-          <span class="who">${marks ? `<span class="name marked"><span>${esc(p.name)}</span>${marks}</span>` : `<span class="name">${esc(p.name)}</span>`}${line}</span>
-          <span class="amt ${cls(t.get(p.id))}">${fmt(t.get(p.id))}</span>
-          ${pin ? `<button class="qadd" type="button" aria-label="Tonight for ${esc(p.name)}">${PLUS}</button>` : ""}</li>`;
-      }).join("") + (board.nights.some(keep) ? totalRows(allSum, off) : "")
+    ? shownPs.map((p, i) => (idle && i === ps.length - idle ? fold : "") + row(p)).join("") + (idle && !lbOpen ? fold : "") + (board.nights.some(keep) ? totalRows(allSum, off) : "")
     : `<li class="empty">${pin ? "Add your first person below." : "No one yet."}</li>`);
+  if (idle) $("lbfold").onclick = () => { lbOpen = !lbOpen; render(); };
   if (short) $("fullnames").onclick = fullNamesSheet;
   $("meta").innerHTML = (loadFailed ? "Couldn't refresh · " : "") + (board.updated
     ? "Updated " + when(board.updated) + (pin ? ' · <button id="history">Restore earlier version</button>' : "")
@@ -1422,9 +1444,11 @@ function render() {
   if (pin && board.updated) $("history").onclick = historySheet;
 }
 
-// ---------- Stats: all-time records ----------
+// ---------- Stats: records, a season at a time or all time ----------
 // Every night that's done counts (one still being played waits until it's settled). Each record shows who
 // holds it; tapping one shows everyone. Averages, rates and recent form need MIN_NIGHTS, so one lucky night can't top them.
+// Stats opens on this season; its tabs pick an earlier one or All time (statS, in the address as ?s=).
+const statUrl = (s, r) => { const q = new URLSearchParams({ ...(r && { r }), ...(s && s !== thisSeason() && { s }) }).toString(); return viewUrl("stats") + (q ? "?" + q : ""); };
 const MIN_NIGHTS = 5;
 const dayShort = (d) => dateLabel(d, { month: "short", day: "numeric", ...(d.slice(0, 4) !== latestNight().slice(0, 4) && { year: "numeric" }) });
 const dayRange = (a, b) => (a === b ? dayShort(a) : `${dayShort(a)} – ${dayShort(b)}`);
@@ -1438,8 +1462,11 @@ function longestRun(hist, ok) {
   });
   return best;
 }
-function statRecords() {
-  const nights = board.nights.filter((n) => !playing(n) && Object.keys(n.results).length).sort((a, b) => a.date.localeCompare(b.date));
+// scope: a season ("2026-11") or "all". A season counts only its own nights, streaks included (a run that started the
+// season before counts from the 1st); a past season's records are how it ended.
+function statRecords(scope = "all") {
+  const cur = thisSeason(), past = scope !== "all" && scope !== cur;
+  const nights = board.nights.filter((n) => !playing(n) && Object.keys(n.results).length && (scope === "all" || seasonOf(n.date) === scope)).sort((a, b) => a.date.localeCompare(b.date));
   const hists = new Map(); // id → [{ date, c }], oldest first
   for (const n of nights) for (const [id, c] of Object.entries(n.results)) if (person(id)) (hists.get(id) || hists.set(id, []).get(id)).push({ date: n.date, c });
   const ids = [...hists.keys()], regulars = ids.filter((id) => hists.get(id).length >= MIN_NIGHTS);
@@ -1447,7 +1474,7 @@ function statRecords() {
   const each = (fn, from = ids) => from.map((id) => ({ id, ...fn(hists.get(id), id) })).filter((r) => r.v !== undefined);
   // one row per person per night (single-night records: someone can hold several places)
   const eachNight = (fn) => ids.flatMap((id) => hists.get(id).map((x) => ({ id, ...fn(x, id) }))).filter((r) => r.v !== undefined);
-  const streak = (ok, word, c) => each((h) => { const r = longestRun(h, ok); return r.len < 2 ? {} : { v: r.len, val: `${r.len} ${word}`, cls: c, sub: dayRange(r.from, r.to) + (r.live ? " · still going" : "") }; });
+  const streak = (ok, word, c) => each((h) => { const r = longestRun(h, ok); return r.len < 2 ? {} : { v: r.len, val: `${r.len} ${word}`, cls: c, sub: dayRange(r.from, r.to) + (r.live && !past ? " · still going" : "") }; });
   const firstOn = new Map(ids.map((id) => [id, hists.get(id)[0].date]));
   const mean = (cs) => cs.reduce((a, b) => a + b, 0) / cs.length;
   const wonIn = (n) => Object.values(n.results).reduce((a, c) => a + Math.max(c, 0), 0);
@@ -1462,14 +1489,12 @@ function statRecords() {
   }
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
-  // seasons (see seasonOf): this one's standings so far, and the last one played's final standings
-  const cur = thisSeason(), lastSeason = [...new Set(nights.map((n) => seasonOf(n.date)))].filter((k) => k < cur).sort().pop();
-  const seasonRows = (k) => each((h) => { const in_ = h.filter((x) => seasonOf(x.date) === k); if (!in_.length) return {}; const t = in_.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(in_.length) }; });
+  const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
-    ["Seasons", [
-      { label: "This season", show: 3, note: seasonName(cur, "long"), rows: seasonRows(cur) },
-      ...(lastSeason ? [{ label: "Last season", show: 3, note: seasonName(lastSeason, "long"), rows: seasonRows(lastSeason) }] : []),
-    ]],
+    // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
+    scope === "all"
+      ? ["Champions", [{ label: "Champions", list: true, rows: [...seasonChamps()].reverse().map(([k, won]) => { const t = totals((n) => seasonOf(n.date) === k).get(won[0]); return { k, ids: won, v: t, ...money(t) }; }) }]]
+      : [seasonName(scope, "long") + (past ? "" : " so far"), [{ label: past ? "Final standings" : "Standings", show: 3, rows: each(seasonTotal) }]],
     ["Single nights", [
       { label: "Biggest win", top: 20, rows: eachNight((x) => (x.c > 0 ? { v: x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
       { label: "Biggest loss", top: 20, rows: eachNight((x) => (x.c < 0 ? { v: -x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
@@ -1482,27 +1507,39 @@ function statRecords() {
     ["Streaks and form", [
       { label: "Longest winning streak", rows: streak((h) => h.c > 0, "up", "up") },
       { label: "Longest losing streak", rows: streak((h) => h.c < 0, "down", "down") },
-      { label: "Hottest lately", note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: `since ${dayShort(last[0].date)}` }; }, regulars) },
-      { label: "Coldest lately", note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return t < 0 ? { v: -t, ...money(t), sub: `since ${dayShort(last[0].date)}` } : {}; }, regulars) },
+      { label: past ? "Strongest finish" : "Hottest lately", min: true, note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: `since ${dayShort(last[0].date)}` }; }, regulars) },
+      { label: past ? "Weakest finish" : "Coldest lately", min: true, note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return t < 0 ? { v: -t, ...money(t), sub: `since ${dayShort(last[0].date)}` } : {}; }, regulars) },
     ]],
-    ["All time", [
-      { label: "All-time total", show: 3, note: "every night added up", rows: each((h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; }) },
+    [scope === "all" ? "All time" : "Over the season", [
+      ...(scope === "all" ? [{ label: "All-time total", show: 3, note: "every night added up", rows: each(seasonTotal) }] : []),
       { label: "Most nights played", rows: each((h, id) => ({ v: h.length, val: nightsWord(h.length), sub: `since ${dayShort(firstOn.get(id))}` })) },
       { label: "Most nights on top", note: "biggest winner of the night", rows: each((h) => { const k = h.filter((x) => x.c > 0 && x.c === tops.get(x.date)).length; return k ? { v: k + k / h.length / 1e3, val: nightsWord(k), cls: "up", sub: `of ${nightsWord(h.length)}` } : {}; }) },
       { label: "Most nights as bottom", note: "biggest loser of the night", rows: each((h) => { const k = h.filter((x) => x.c < 0 && x.c === lows.get(x.date)).length; return k ? { v: k + k / h.length / 1e3, val: nightsWord(k), cls: "down", sub: `of ${nightsWord(h.length)}` } : {}; }) },
-      { label: "Best average night", note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const a = Math.round(mean(h.map((x) => x.c)) / 100) * 100; return { v: a, ...money(a), sub: `${nightsWord(h.length)}` }; }, regulars) },
-      { label: "Worst average night", note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const a = Math.round(mean(h.map((x) => x.c)) / 100) * 100; return a < 0 ? { v: -a, ...money(a), sub: `${nightsWord(h.length)}` } : {}; }, regulars) },
-      { label: "Most often up", note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const up = h.filter((x) => x.c > 0).length; return { v: up / h.length + h.length / 1e6, val: Math.round((100 * up) / h.length) + "%", cls: up * 2 > h.length ? "up" : up * 2 < h.length ? "down" : "", sub: `up ${up} of ${nightsWord(h.length)}` }; }, regulars) },
-      { label: "Most often down", note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const dn = h.filter((x) => x.c < 0).length; return { v: dn / h.length + h.length / 1e6, val: Math.round((100 * dn) / h.length) + "%", cls: dn * 2 > h.length ? "down" : "", sub: `down ${dn} of ${nightsWord(h.length)}` }; }, regulars) },
+      { label: "Best average night", min: true, note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const a = Math.round(mean(h.map((x) => x.c)) / 100) * 100; return { v: a, ...money(a), sub: `${nightsWord(h.length)}` }; }, regulars) },
+      { label: "Worst average night", min: true, note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const a = Math.round(mean(h.map((x) => x.c)) / 100) * 100; return a < 0 ? { v: -a, ...money(a), sub: `${nightsWord(h.length)}` } : {}; }, regulars) },
+      { label: "Most often up", min: true, note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const up = h.filter((x) => x.c > 0).length; return { v: up / h.length + h.length / 1e6, val: Math.round((100 * up) / h.length) + "%", cls: up * 2 > h.length ? "up" : up * 2 < h.length ? "down" : "", sub: `up ${up} of ${nightsWord(h.length)}` }; }, regulars) },
+      { label: "Most often down", min: true, note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const dn = h.filter((x) => x.c < 0).length; return { v: dn / h.length + h.length / 1e6, val: Math.round((100 * dn) / h.length) + "%", cls: dn * 2 > h.length ? "down" : "", sub: `down ${dn} of ${nightsWord(h.length)}` }; }, regulars) },
     ]],
   ];
+  // Early in a season nobody has MIN_NIGHTS yet: a section's records that need them wait together in one row that says
+  // who's closest, instead of disappearing.
+  if (!regulars.length && ids.length) {
+    const most = Math.max(...ids.map((id) => hists.get(id).length)), near = ids.filter((id) => hists.get(id).length === most);
+    const closest = near.length === 1 ? `Closest: ${person(near[0]).name} · ${nightsWord(most)}`
+      : near.length <= 3 ? `Closest: ${near.map((id) => person(id).name).join(", ")} · ${nightsWord(most)} each`
+      : `Closest: ${near.length} people with ${nightsWord(most)}`;
+    for (const sec of sections) {
+      const wait = sec[1].filter((r) => r.min);
+      if (wait.length) sec[1] = [...sec[1].filter((r) => !r.min), { label: wait.map((r) => r.label).join(" · "), waiting: `Nobody has ${MIN_NIGHTS} nights yet`, closest, rows: [] }];
+    }
+  }
   for (const [, recs] of sections) for (const r of recs) {
-    r.rows.sort((a, b) => b.v - a.v); // ties keep board order
+    if (!r.list) r.rows.sort((a, b) => b.v - a.v); // ties keep board order (the champions stay newest first)
     // top: only the first few places (a tie at the cutoff stays whole); the per-night lists would run on forever
     if (r.top) r.rows = r.rows.filter((x, i, rs) => rs.findIndex((y) => y.v === x.v) < r.top);
   }
   return { nights, players: ids.length, won: nights.reduce((a, n) => a + wonIn(n), 0),
-    sections: sections.map(([title, recs]) => [title, recs.filter((r) => r.rows.length)]).filter(([, recs]) => recs.length) };
+    sections: sections.map(([title, recs]) => [title, recs.filter((r) => r.rows.length || r.waiting)]).filter(([, recs]) => recs.length) };
 }
 // Blitz (a site with BLITZ_URL): the Preflop Blitz game at that address in a frame, so it's the same game and the
 // same leaderboards (the frame talks to that site's API itself). Made once and kept, so switching tabs never cuts a run short; the
@@ -1538,17 +1575,29 @@ addEventListener("message", (e) => {
 
 function renderStats() {
   $("list").innerHTML = ""; $("meta").textContent = "";
-  const { nights, players, won, sections } = statRecords();
-  if (!nights.length) { $("stats").innerHTML = '<p class="empty" style="display:block;text-align:center">No results yet.</p>'; return; }
-  const recs = sections.flatMap(([, r]) => r), rec = wantRec && recs.find((r) => slug(r.label) === wantRec);
-  if (wantRec && !rec) return go(viewUrl("stats"), true); // a record nobody holds any more
+  if (!board.nights.length) { $("stats").innerHTML = '<p class="empty" style="display:block;text-align:center">No results yet.</p>'; return; }
+  // Tabs: this season (open first, even before anyone's played), each earlier one with a night, newest first, then All time.
+  const cur = thisSeason(), seasons = [...new Set([cur, ...board.nights.map((n) => seasonOf(n.date))])].sort().reverse();
+  const scope = statS === "all" || seasons.includes(statS) ? statS : cur;
+  const { nights, players, won, sections } = statRecords(scope);
+  const recs = sections.flatMap(([, r]) => r), rec = wantRec && recs.find((r) => !r.list && !r.waiting && slug(r.label) === wantRec);
+  if (wantRec && !rec) return go(statUrl(scope), true); // a record nobody holds any more
   const holder = (r) => esc(r.night ? dateLabel(r.night) : person(r.id).name);
-  if (rec) return renderRecord(rec, holder);
+  if (rec) return renderRecord(rec, holder, scope === "all" ? "All time" : seasonName(scope, "long") + (scope === cur ? " so far" : ""));
   document.title = `Stats · ${SITE.name}`;
-  $("stats").innerHTML = `<div class="stiles"><div><b>${nights.length}</b><span>nights</span></div><div><b>${players}</b><span>players</span></div><div><b>${usd(won)}</b><span>won all time</span></div></div>` +
+  const tabs = `<div class="seg tabs ntabs stabs">${[...seasons, "all"].map((k) => `<button type="button" data-s="${k}" class="${k === scope ? "on" : ""}" aria-pressed="${k === scope}">${k === "all" ? "All time" : seasonName(k)}</button>`).join("")}</div>`;
+  if (!nights.length) { $("stats").innerHTML = tabs + '<p class="empty" style="display:block;text-align:center">No nights yet this season.</p>'; return; }
+  const wonWhen = scope === "all" ? "won all time" : scope === cur ? "won this season" : `won in ${seasonName(scope)}`;
+  $("stats").innerHTML = tabs + `<div class="stiles"><div><b>${nights.length}</b><span>${nights.length === 1 ? "night" : "nights"}</span></div><div><b>${players}</b><span>players</span></div><div><b>${usd(won)}</b><span>${wonWhen}</span></div></div>` +
     sections.map(([title, rs]) => `<p class="plabel">${title}</p><ol class="recs">${rs.map((r) => {
+      // champions: a row per season, its winner (ties all count), tapping goes to them
+      if (r.list) return r.rows.map((x) => `<li class="tap"><a class="cover" href="${personUrl(person(x.ids[0]))}" data-id="${x.ids[0]}" aria-label="${esc(seasonName(x.k))} champion"></a>
+        <div class="who"><span class="rlabel">${esc(seasonName(x.k, "long"))}</span><span class="name">${x.ids.map((id) => esc(person(id).name)).join(", ")}</span></div>
+        <b class="amt ${x.cls || ""}">${esc(x.val)}</b><span class="chev" aria-hidden="true">›</span></li>`).join("");
+      // records that need MIN_NIGHTS before anyone has them: who's closest
+      if (r.waiting) return `<li class="wait"><div class="who"><span class="rlabel">${esc(r.label)}</span><span class="name">${esc(r.waiting)}</span><span class="delta">${esc(r.closest)}</span></div></li>`;
       const top = r.rows[0], tied = r.rows.filter((x) => x.v === top.v).length;
-      const cover = `<a class="cover" href="${viewUrl("stats")}?r=${slug(r.label)}" data-rec="${slug(r.label)}" aria-label="${esc(r.label)}"></a>`;
+      const cover = `<a class="cover" href="${statUrl(scope, slug(r.label))}" data-rec="${slug(r.label)}" aria-label="${esc(r.label)}"></a>`;
       // a standings row shows the top few, a mini leaderboard (ties share a place)
       if (r.show) { let place = 0; return `<li class="tap stand">${cover}<div class="who"><span class="rlabel">${esc(r.label)}${r.note ? ` · ${esc(r.note)}` : ""}</span>${
         r.rows.slice(0, r.show).map((x, i) => { if (!i || x.v !== r.rows[i - 1].v) place = i + 1; return `<div class="srow"><span class="rank">${place}</span><span class="name">${holder(x)}</span><b class="amt ${x.cls || ""}">${esc(x.val)}</b></div>`; }).join("")
@@ -1559,11 +1608,12 @@ function renderStats() {
     }).join("")}</ol>`).join("");
 }
 // One record, everyone who has it, best first. Ties share a place.
-function renderRecord(rec, holder) {
+function renderRecord(rec, holder, when) {
   document.title = `${rec.label} · Stats · ${SITE.name}`;
   const me = account && board.people.find((p) => isMe(p))?.id;
   let place = 0;
-  $("stats").innerHTML = `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1>${rec.note ? `<p>${esc(/^\d/.test(rec.note) ? `Only players with ${rec.note}` : rec.note[0].toUpperCase() + rec.note.slice(1))}</p>` : ""}</div>
+  const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
+  $("stats").innerHTML = `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
@@ -1573,9 +1623,11 @@ function renderRecord(rec, holder) {
     }).join("")}</ol>`;
 }
 $("stats").onclick = (e) => {
+  const t = e.target.closest("[data-s]");
+  if (t) return go(statUrl(t.dataset.s), true); // a season tab (or All time)
   const a = e.target.closest("a[data-id], a[data-night], a[data-rec]");
   if (!a || !inPage(e)) return;
-  if (a.dataset.rec) return go(viewUrl("stats") + "?r=" + a.dataset.rec);
+  if (a.dataset.rec) return go(a.getAttribute("href"));
   if (a.dataset.id) return openPerson(a.dataset.id);
   setView("nights", sortedNights().findIndex((n) => n.date === a.dataset.night));
 };
@@ -2034,18 +2086,27 @@ function toggleVerified(id, b, name) {
 // The latest few games, and the rest behind Show all (which stays open for that person through redraws).
 const HIST_SHOWN = 8;
 let histAll = null;
+let pSeason = { id: null, k: "" }; // the season picked on someone's page (its tabs), kept until you open someone else's
 function renderPerson() {
   const p = routePerson(), id = p.id, prof = profileOf(p), own = accountOf(p), mine = isMe(p), aka = pageAka(p);
-  // Their page is this season: its total (everyone starts a season at $0), average, best and worst, and graph. All-time is on Stats.
+  // Their page is one season at a time: its total (everyone starts a season at $0), place, average, best and worst, and graph.
+  // Tabs pick the season: this one (once they've ever played) and each they played in. It opens on this one, or on their
+  // latest if they haven't played in this one yet. All-time is on Stats.
   const cur = thisSeason(), all = sortedNights().filter((n) => id in n.results).map((n) => ({ date: n.date, c: n.results[id] }));
-  const hist = all.filter((h) => seasonOf(h.date) === cur), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
+  const theirs = [...new Set([...(all.length ? [cur] : []), ...all.map((h) => seasonOf(h.date))])].sort().reverse();
+  if (pSeason.id !== id || !theirs.includes(pSeason.k)) pSeason = { id, k: all.length && !all.some((h) => seasonOf(h.date) === cur) ? seasonOf(all[0].date) : cur };
+  const k = pSeason.k, now = k === cur;
+  const hist = all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
   const stat = (label, c) => `<span>${label} <b class="${cls(c)}">${fmt(c)}</b></span>`;
-  // Their games, newest first under each season's name, with how they did that season (a crown if they won it).
+  const places = new Map(), placeIn = (s) => { const pl = places.get(s) || places.set(s, seasonPlaces(s)).get(s); return { at: pl.at.get(id), of: pl.of }; };
+  const pk = placeIn(k), placeLine = pk.at ? (now ? `${ordinal(pk.at)} of ${pk.of} so far` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
+  // Their games, newest first under each season's name, with where they finished and how they did that season (a crown if they won it).
   const shown = histAll === id ? all : all.slice(0, HIST_SHOWN), champs = seasonChamps();
-  const won = [...champs].filter(([, ids]) => ids.includes(id)).map(([k]) => k);
-  const seasonHead = (k) => {
-    const g = all.filter((h) => seasonOf(h.date) === k), t = g.reduce((a, h) => a + h.c, 0);
-    return `<li class="pseason"><span class="name">${seasonName(k)} · ${g.length} game${g.length > 1 ? "s" : ""}${won.includes(k) ? crownSvg(`${seasonName(k)} champion`) : ""}</span><span class="amt ${cls(t)}">${fmt(t)}</span></li>`;
+  const won = [...champs].filter(([, ids]) => ids.includes(id)).map(([s]) => s);
+  const seasonHead = (s) => {
+    const g = all.filter((h) => seasonOf(h.date) === s), t = g.reduce((a, h) => a + h.c, 0), pl = placeIn(s);
+    const where = pl.at ? ` · ${ordinal(pl.at)} ${s === cur ? "so far" : `of ${pl.of}`}` : "";
+    return `<li class="pseason"><span class="name">${seasonName(s)}${where} · ${g.length} game${g.length > 1 ? "s" : ""}${won.includes(s) ? crownSvg(`${seasonName(s)} champion`) : ""}</span><span class="amt ${cls(t)}">${fmt(t)}</span></li>`;
   };
   // Who they are and how to pay them up top (pay right under the name), then money, then games; the host's tools sit together at the bottom.
   const filled = own?.bio || own?.venmo || own?.zelle || own?.pay;
@@ -2074,10 +2135,11 @@ function renderPerson() {
     ${keepsNotes(p) && myNotes[p.id] ? `<button type="button" class="pnote" data-note="me"><b>Only you</b>${esc(myNotes[p.id])}</button>` : ""}
     ${bio ? `<p class="plabel pbiol">Bio</p><p class="pbio">${esc(bio)}</p>` : ""}
     ${mine && !filled ? `<button type="button" class="pedit" id="pfill"><b>+ Add a bio and how to pay you</b></button>` : ""}
-    <div class="ptotal ${cls(total)}"><span>This season · ${seasonName(cur)}</span>${fmt(total)}</div>
+    ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${seasonName(s)}</button>`).join("")}</div>` : ""}
+    <div class="ptotal ${cls(total)}"><span>${now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}</div>
     ${hist.length > 1 ? `<p class="psum">${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
       : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
-    ${hist.length > 1 ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
+    ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
     <div class="trend" tabindex="0"></div>` : ""}
     ${all.length ? `<ol class="phist">${shown.map((h, i) => `${!i || seasonOf(h.date) !== seasonOf(shown[i - 1].date) ? seasonHead(seasonOf(h.date)) : ""}<li data-date="${h.date}"><a class="cover" href="${viewUrl("nights", h.date)}" aria-label="${esc(dateLabel(h.date))}"></a><span class="name">${esc(nightName(h.date) === dateLabel(h.date) ? dateLabel(h.date) : nightName(h.date) + " · " + dateLabel(h.date, { month: "short", day: "numeric" }))}${tableSplit(nightParts(nightOn(h.date)), id)}</span>
       <span class="amt ${cls(h.c)}">${fmt(h.c)}</span>${pin ? '<span class="pen">Edit</span>' : ""}</li>`).join("")}</ol>
@@ -2089,6 +2151,7 @@ function renderPerson() {
   const tb = $("page").querySelector(".trend");
   if (tb) { drawTrend(tb, hist, id); new ResizeObserver(() => drawTrend(tb, hist, id)).observe(tb); if (held) tb.focus({ preventScroll: true }); }
   if ($("pall")) $("pall").onclick = () => { histAll = id; renderPerson(); };
+  for (const b of $("page").querySelectorAll("[data-ps]")) b.onclick = () => { pSeason = { id, k: b.dataset.ps }; renderPerson(); };
   const ph = $("page").querySelector(".phist");
   if (ph) ph.onclick = (e) => {
     const li = e.target.closest("li[data-date]"); if (!li || !inPage(e)) return;
@@ -2138,7 +2201,7 @@ function drawTrend(box, hist, id) {
       <clipPath id="tr-dn"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>
     ${ticks.map((v) => `<line class="${v ? "grid" : "base"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
       <text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${tickFmt(v)}</text>`).join("")}
-    <text x="${Math.max(x(1), L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>
+    ${n > 1 ? `<text x="${Math.max(x(1), L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>` : ""}
     <text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(day(last.date))}</text>
     ${[["up", "tr-up"], ["down", "tr-dn"]].map(([c, id]) => `<g class="${c}" clip-path="url(#${id})"><path class="ln" d="${line}"/></g>`).join("")}
     <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/>
