@@ -280,8 +280,8 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .srow .name { flex: 1; min-width: 0; }
 .recs .more { display: block; font-size: 13px; color: var(--muted); margin: 3px 0 0 24px; }
 .recs .amt.zero, .rank-list .amt.zero { color: var(--fg); }
-.recs li.wait .name { color: var(--muted); font-weight: 400; } /* a record nobody has the nights for yet */
-.recs li.wait .delta { display: block; font-size: 13px; color: var(--muted); }
+.recs li.wait .name, .recs li.wait .amt { color: var(--muted); font-weight: 400; } /* a record nobody has the nights for yet */
+.recs li.wait .chev { visibility: hidden; } /* nothing to open, but its amount lines up with the rest */
 .stabs { margin: 0 0 6px; }
 .chev { color: var(--muted); opacity: .6; font-size: 20px; line-height: 1; margin-left: -4px; }
 .rhead { margin: 4px 0 10px; }
@@ -1521,17 +1521,11 @@ function statRecords(scope = "all") {
       { label: "Most often down", min: true, note: `${MIN_NIGHTS}+ nights`, rows: each((h) => { const dn = h.filter((x) => x.c < 0).length; return { v: dn / h.length + h.length / 1e6, val: Math.round((100 * dn) / h.length) + "%", cls: dn * 2 > h.length ? "down" : "", sub: `down ${dn} of ${nightsWord(h.length)}` }; }, regulars) },
     ]],
   ];
-  // Early in a season nobody has MIN_NIGHTS yet: a section's records that need them wait together in one row that says
-  // who's closest, instead of disappearing.
+  // Early in a season nobody has MIN_NIGHTS yet: the records that need them stay in their places, each saying so, with
+  // how close the most-played is ("1 of 5"), instead of disappearing.
   if (!regulars.length && ids.length) {
-    const most = Math.max(...ids.map((id) => hists.get(id).length)), near = ids.filter((id) => hists.get(id).length === most);
-    const closest = near.length === 1 ? `Closest: ${person(near[0]).name} · ${nightsWord(most)}`
-      : near.length <= 3 ? `Closest: ${near.map((id) => person(id).name).join(", ")} · ${nightsWord(most)} each`
-      : `Closest: ${near.length} people with ${nightsWord(most)}`;
-    for (const sec of sections) {
-      const wait = sec[1].filter((r) => r.min);
-      if (wait.length) sec[1] = [...sec[1].filter((r) => !r.min), { label: wait.map((r) => r.label).join(" · "), waiting: `Nobody has ${MIN_NIGHTS} nights yet`, closest, rows: [] }];
-    }
+    const most = Math.max(...ids.map((id) => hists.get(id).length));
+    for (const [, recs] of sections) for (const r of recs) if (r.min) Object.assign(r, { waiting: `Needs ${MIN_NIGHTS} nights`, most, rows: [] });
   }
   for (const [, recs] of sections) for (const r of recs) {
     if (!r.list) r.rows.sort((a, b) => b.v - a.v); // ties keep board order (the champions stay newest first)
@@ -1595,7 +1589,8 @@ function renderStats() {
         <div class="who"><span class="rlabel">${esc(seasonName(x.k, "long"))}</span><span class="name">${x.ids.map((id) => esc(person(id).name)).join(", ")}</span></div>
         <b class="amt ${x.cls || ""}">${esc(x.val)}</b><span class="chev" aria-hidden="true">›</span></li>`).join("");
       // records that need MIN_NIGHTS before anyone has them: who's closest
-      if (r.waiting) return `<li class="wait"><div class="who"><span class="rlabel">${esc(r.label)}</span><span class="name">${esc(r.waiting)}</span><span class="delta">${esc(r.closest)}</span></div></li>`;
+      if (r.waiting) return `<li class="wait"><div class="who"><span class="rlabel">${esc(r.label)}</span><span class="name">${esc(r.waiting)}</span></div>
+        <b class="amt" aria-label="Most played: ${r.most} of ${MIN_NIGHTS} nights">${r.most} of ${MIN_NIGHTS}</b><span class="chev" aria-hidden="true">›</span></li>`;
       const top = r.rows[0], tied = r.rows.filter((x) => x.v === top.v).length;
       const cover = `<a class="cover" href="${statUrl(scope, slug(r.label))}" data-rec="${slug(r.label)}" aria-label="${esc(r.label)}"></a>`;
       // a standings row shows the top few, a mini leaderboard (ties share a place)
