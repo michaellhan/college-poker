@@ -2404,6 +2404,12 @@ async function page(req, env) {
   const rest = url.pathname.slice(dir.length);
   if (IMAGES[rest]) return new Response(IMAGES[rest], { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
   const site = await siteOf(env);
+  // The home-screen app is the whole site and opens at its front page. Without this, iOS makes the app only the folder
+  // of the page it was added from (/christmas/ from a tournament page), and shows the rest of the site with browser
+  // buttons (an X, the address, a toolbar) instead of as the app.
+  if (rest === "manifest.webmanifest") return new Response(JSON.stringify({ name: site.name || "Poker", short_name: site.name || "Poker",
+    id: dir, start_url: dir, scope: dir, display: "standalone", icons: [{ src: dir + "icon.png", sizes: "180x180", type: "image/png" }] }),
+    { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } });
   if (TOURNEY_PAGE.test(rest)) return branded(await tourneyPage(req, env, TOURNEY_HTML, tourneySite(site, env, url)), site, env); // anyone, signed in or not
   const m = rest.match(/^([a-z0-9-]*)(\/?)$/);
   if (!m) return notFound();
