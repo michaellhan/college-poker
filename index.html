@@ -1219,7 +1219,6 @@ let view = "games", ni = 0; // ni indexes sortedNights(), newest first
 let lbOpen = false; // the Leaderboard's who-hasn't-played-yet rows, opened (see render)
 let season = ""; // the season picked on the Leaderboard ("2026-11", "2026-12" for Dec–Jan), "" for this one
 let part = { date: "", key: "" }; // a table picked on that night's results ("" is the whole night)
-try { view = ["all", "nights", "stats", ...(SITE.blitz ? ["blitz"] : [])].includes(localStorage.getItem("lb.view")) ? localStorage.getItem("lb.view") : "games"; } catch {}
 // A refresh keeps your place: the night and table open in Results and how far down you were (this tab
 // only). Put back once the board has loaded (see load). A link opened in a new tab brings this tab's
 // copy along, so it only counts on the same address.
@@ -1239,21 +1238,19 @@ const BASE = location.pathname.replace(/[^/]*$/, "");
 const slug = (name) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let pid = null; // pid: the slug (or old-style id) in the address
 // The tabs have addresses too: / is Games, /leaderboard, /results (/results?night=2026-10-20 for an earlier
-// night), /stats, so each can be shared or opened in a tab of its own. Opening the site at / shows the tab you had last.
+// night), /stats, so each can be shared or opened in a tab of its own. Opening the site at / (the home-screen app too) always shows Games.
 const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats", ...(SITE.blitz ? { blitz: "blitz" } : {}), admin: "admin" };
 if (!SITE.blitz) document.querySelector('#tabs [data-v="blitz"]').remove();
 const viewUrl = (v, night) => BASE + TABS[v] + (v === "nights" && night ? `?night=${night}` : "");
 let lockY = null, lockAt = ""; // where the page was when a sheet opened over it (see lockPage)
-let wantNight = null, wantRec = null, statS = "", routed = false; // wantNight: a night in the address, put in place once the board's loaded (see renderNight)
+let wantNight = null, wantRec = null, statS = ""; // wantNight: a night in the address, put in place once the board's loaded (see renderNight)
 const readRoute = () => {
   const m = location.hash.match(/^#p=([\w-]+)/);
   pid = m ? m[1] : decodeURIComponent(location.pathname.slice(BASE.length)).replace(/^index\.html$/, "") || null;
   if (pid === "game" && SITE.blitz) { pid = "blitz"; history.replaceState(history.state, "", BASE + "blitz"); } // what the Blitz tab was briefly called
   const tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
   if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? new URLSearchParams(location.search).get("night") : null; wantRec = tab === "stats" ? new URLSearchParams(location.search).get("r") : null; if (tab === "stats") statS = new URLSearchParams(location.search).get("s") || ""; }
-  else if (!pid && routed) view = "games";
-  else if (!pid && view !== "games") history.replaceState(history.state, "", viewUrl(view));
-  routed = true;
+  else if (!pid) view = "games";
 };
 const openedHome = location.pathname === BASE; // the site itself, not a page of it (see screenHome)
 readRoute();
@@ -1725,7 +1722,6 @@ function tableSplit(parts, id) {
 }
 
 function setView(v, night = 0) {
-  try { localStorage.setItem("lb.view", v); } catch {}
   if (v === "nights") ni = night;
   const url = viewUrl(v, v === "nights" && night ? sortedNights()[night]?.date : "");
   const moved = location.pathname + location.search !== url;
