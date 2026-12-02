@@ -1,0 +1,65 @@
+# Your poker site on Cloudflare (free). Most sites never edit this file: the site's name, school, time zone and
+# owner are set on the site itself the first time you open it (and later in Admin → Tools → Site settings).
+#
+# `name` is part of the site's address: https://<name>.<your-account>.workers.dev
+name = "poker"
+main = "worker/worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# The page (index.html, tournament.html) and its images are built into the worker, so a deploy is live at once.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true
+
+# Every morning at 10:00 UTC (6am New York): tidy last night's tables and put up tonight's game.
+[triggers]
+crons = ["0 10 * * *"]
+
+# Storage. Cloudflare makes these the first time you deploy; nothing to fill in.
+[[kv_namespaces]]
+binding = "DATA"
+
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
+
+[[durable_objects.bindings]]
+name = "TOURNEY"
+class_name = "Tourney"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Tourney"]
+
+# ---------------------------------------------------------------------------------------------------------------
+# Optional extras (see "Extras" in README.md). Take the # off the lines you want, then deploy again.
+# ---------------------------------------------------------------------------------------------------------------
+# [vars]
+# Settings set here win over the ones on the site (they show greyed out in Site settings):
+# SITE_NAME = "Yale Poker"
+# SCHOOL = "Yale"
+# EMAIL_DOMAIN = "yale.edu"
+# TIMEZONE = "America/New_York"
+#
+# Your own domain, once it's added to the worker (Cloudflare dashboard → the worker → Settings → Domains & Routes):
+# HOME = "https://yalepoker.com"
+#
+# Tournament sign-up codes by email: needs your own domain on Cloudflare with Email Sending turned on.
+# EMAIL_FROM = "tournament@yalepoker.com"
+#
+# Visit counts (goatcounter.com, free): your GoatCounter code, the part before .goatcounter.com.
+# GOATCOUNTER = "yalepoker"
+#
+# [[send_email]]
+# name = "EMAIL"

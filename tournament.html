@@ -1,0 +1,1302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tournament</title>
+<meta name="description" content="No-limit Hold'em freezeout.">
+<meta property="og:title" content="Tournament">
+<meta property="og:description" content="No-limit Hold'em freezeout.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="/christmas">
+<meta property="og:image" content="/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<!-- GoatCounter, on a site that has it: the worker fills in its address, or takes the tag out. -->
+<script data-goatcounter="" async src="//gc.zgo.at/count.js"></script>
+<!-- PostHog, on a site that has it (SITE.posthog), as on the rest of the site, but here every input is masked in
+     replays: people outside the group type their email and code on this page. -->
+<script>
+if (window.SITE && SITE.posthog) {
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog&&window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister identify reset alias set_config get_distinct_id get_property setPersonProperties opt_in_capturing opt_out_capturing has_opted_out_capturing onFeatureFlags isFeatureEnabled getFeatureFlag".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+(() => {
+  const sub = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/$/, "");
+  posthog.init(SITE.posthog, {
+    api_host: "https://us.i.posthog.com", defaults: "2026-08-30", person_profiles: "identified_only",
+    autocapture: false, capture_heatmaps: false, capture_dead_clicks: false, disable_surveys: true, respect_dnt: true, capture_exceptions: true,
+    session_recording: { maskAllInputs: true, recordBody: false, recordHeaders: false }, enable_recording_console_log: false,
+    before_send: (e) => { if (e.event === "$pageview") e.properties.page_type = "christmas" + (sub ? "_" + sub : ""); return e; },
+  });
+  if (SITE.posthogSite) posthog.register({ site: SITE.posthogSite });
+})();
+}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23111'/%3E%3Ctext x='50' y='73' font-size='66' font-family='-apple-system,sans-serif' text-anchor='middle' fill='%23fff'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+/* The site's own look (index.html): same colours, type and parts, with a little red and green for Christmas. */
+:root {
+  --bg: #ffffff; --fg: #111111; --muted: #8a8a8e; --line: #ececee; --soft: #f4f4f5; --up: #16a34a; --down: #dc2626;
+  --scrim: rgba(0,0,0,.35); --gold: #d29a00; --xr: #c8102e; --xg: #0f7a3d; --xrs: #fdecee; --xgs: #e8f5ec;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0b0c; --fg: #f4f4f5; --line: #1f1f22; --soft: #18181b; --up: #22c55e; --down: #f87171; --scrim: rgba(0,0,0,.6);
+    --gold: #fbbf24; --xr: #f05252; --xg: #34c172; --xrs: #2a1215; --xgs: #0f2418; color-scheme: dark; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  min-height: 100dvh; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+a, button, input, select, textarea, label { touch-action: manipulation; }
+[hidden] { display: none !important; }
+.wrap { max-width: 520px; margin: 0 auto; padding: 0 20px 96px; }
+.wrap.wide { max-width: 760px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 24px 0 14px; }
+.backbtn { height: 40px; padding: 0 14px 0 10px; border-radius: 20px; background: var(--soft); font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; white-space: nowrap; }
+.lock { height: 40px; padding: 0 14px; border-radius: 20px; background: var(--soft); font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hbtns { display: flex; gap: 8px; }
+h2 { font-size: 22px; letter-spacing: -.01em; margin: 0 0 4px; }
+h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 34px 0 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+h3 small { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+p { margin: 0; line-height: 1.5; }
+.sub { color: var(--muted); font-size: 15px; margin: 0 0 16px; line-height: 1.45; }
+.sub b { color: var(--fg); font-weight: 600; }
+.field { width: 100%; height: 54px; border-radius: 14px; border: 0; background: var(--soft); padding: 0 16px; outline: none; font-size: 18px; }
+.field:focus { box-shadow: 0 0 0 2px var(--fg) inset; }
+textarea.field { height: 120px; padding: 14px 16px; resize: vertical; font-size: 16px; line-height: 1.4; }
+.field.sm { height: 44px; font-size: 16px; padding: 0 12px; border-radius: 12px; }
+.stack > * + * { margin-top: 10px; }
+.primary { width: 100%; height: 56px; border-radius: 16px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 17px; }
+.primary:disabled { opacity: .3; }
+.primary.red { background: var(--xr); color: #fff; }
+.secondary { width: 100%; height: 50px; border-radius: 14px; background: var(--soft); font-weight: 600; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.secondary.danger { color: var(--down); }
+.secondary.sure { background: var(--down); color: #fff; }
+.row2 { display: flex; gap: 10px; }
+.row2 > * { flex: 1; }
+.link { color: var(--fg); font-weight: 600; font-size: 15px; padding: 8px 0; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 8px; }
+.links .link { color: var(--muted); font-weight: 500; text-decoration: none; }
+.err { color: var(--down); font-size: 15px; margin: 8px 2px 0; min-height: 0; }
+.err:empty { display: none; }
+.seg { display: flex; background: var(--soft); border-radius: 14px; padding: 4px; }
+.seg button { flex: 1; height: 42px; border-radius: 10px; font-weight: 600; color: var(--muted); font-size: 15px; white-space: nowrap; padding: 0 8px; }
+.seg button.on { background: var(--bg); color: var(--fg); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.seg button.on.g { color: var(--up); }
+.tabs { display: flex; gap: 22px; margin: 0 0 14px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tabs a { height: 44px; font-weight: 600; color: var(--muted); display: flex; align-items: center; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.on { color: var(--fg); border-color: var(--fg); }
+ol, ul { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.list .who { flex: 1; min-width: 0; padding: 8px 0; }
+.name { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name.marked { display: flex; align-items: center; gap: 6px; }
+.name.marked span { overflow: hidden; text-overflow: ellipsis; }
+.delta { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank { width: 30px; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; flex: none; }
+.amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted { color: var(--muted); }
+.empty { color: var(--muted); font-size: 15px; padding: 18px 0; text-align: center; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--soft); color: var(--muted); vertical-align: 1px; }
+.tag.g { background: var(--xgs); color: var(--xg); } .tag.r { background: var(--xrs); color: var(--xr); }
+
+/* the top: who it's for, the name, when and where, and a line saying where things stand */
+.eyebrow { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.holly { width: 22px; height: 22px; flex: none; }
+.ttl { font-size: 38px; line-height: 1.08; font-weight: 700; letter-spacing: -.03em; margin: 8px 0 10px; }
+.when { font-size: 18px; font-weight: 500; line-height: 1.4; }
+.when span { display: block; color: var(--muted); font-weight: 400; font-size: 16px; }
+.status { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 18px; font-size: 15px; font-weight: 600; padding: 7px 12px 7px 10px; border-radius: 999px; background: var(--soft); }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.status.open i, .status.live i { background: var(--xg); }
+.status.live i { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .status.live i { animation: none; } }
+.rstats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.rstat { background: var(--soft); border-radius: 16px; padding: 14px 16px; min-width: 0; }
+.rstat b { display: block; font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rstat span { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.note { background: var(--soft); border-radius: 16px; padding: 14px 16px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; }
+
+/* registration: one card, with a red-and-green ribbon on top */
+.card { position: relative; border: 1px solid var(--line); border-radius: 20px; padding: 22px 18px 18px; margin-top: 18px; overflow: hidden; }
+.card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: repeating-linear-gradient(90deg, var(--xr) 0 22px, var(--xg) 22px 44px); }
+.card h2 { margin-bottom: 6px; }
+.card .field + .field { margin-top: 10px; }
+.card .primary { margin-top: 14px; }
+.code { text-align: center; letter-spacing: .35em; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; height: 64px; padding-left: calc(16px + .35em); }
+.mine .tick { width: 38px; height: 38px; border-radius: 50%; background: var(--xgs); color: var(--xg); display: grid; place-items: center; margin-bottom: 12px; }
+.mine .tick svg { width: 20px; height: 20px; }
+.mine .tick.wait { background: var(--soft); color: var(--muted); }
+.seatbig { display: flex; gap: 8px; margin: 14px 0 4px; }
+.seatbig div { flex: 1; background: var(--soft); border-radius: 14px; padding: 12px 14px; }
+.seatbig b { display: block; font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.seatbig span { color: var(--muted); font-size: 13px; }
+.cal { display: flex; gap: 8px; margin-top: 14px; }
+.cal > * { flex: 1; }
+
+/* playing now: the clock in a box that opens the full clock */
+.livebox { display: block; margin-top: 18px; border-radius: 20px; padding: 18px; background: #0b0b0c; color: #f4f4f5; }
+.livebox .lv { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: #a1a1aa; font-weight: 600; }
+.livebox .lt { font-size: 56px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; margin: 6px 0 2px; }
+.livebox .lb { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.livebox .lb span { color: #a1a1aa; font-weight: 500; font-size: 15px; }
+.livebox .lm { margin-top: 10px; font-size: 14px; color: #a1a1aa; }
+.livebox.paused .lt { color: #71717a; }
+
+/* the winner */
+.champ { margin-top: 18px; border-radius: 20px; padding: 20px 18px; background: var(--soft); display: flex; align-items: center; gap: 14px; }
+.champ .orn { width: 46px; height: 46px; }
+.champ span { display: block; color: var(--muted); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.champ b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.orn { width: .95em; height: .95em; flex: none; }
+
+/* blind structure */
+.struct { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 15px; }
+.struct th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 0 6px; }
+.struct td { padding: 9px 0; border-top: 1px solid var(--line); }
+.struct td:first-child, .struct th:first-child { width: 44px; color: var(--muted); }
+.struct td:last-child, .struct th:last-child { text-align: right; color: var(--muted); }
+.struct tr.brk td { color: var(--xg); font-weight: 600; }
+.struct tr.now td { font-weight: 700; color: var(--fg); }
+.struct tr.now td:first-child { color: var(--xr); }
+
+/* rules */
+.rules h2.big { font-size: 34px; font-weight: 700; letter-spacing: -.025em; margin: 8px 0 6px; }
+.rules p + p, .rules p + ol, .rules ol + p { margin-top: 10px; }
+.rules p b { font-weight: 600; }
+.rules .rmuted { color: var(--muted); font-size: 15px; }
+.rules ol.num { counter-reset: r; }
+.rules ol.num > li { counter-increment: r; position: relative; padding-left: 30px; line-height: 1.5; }
+.rules ol.num > li + li { margin-top: 10px; }
+.rules ol.num > li::before { content: counter(r); position: absolute; left: 0; top: 1px; width: 21px; height: 21px; border-radius: 50%; background: var(--soft); font-size: 12px; font-weight: 700; display: grid; place-items: center; color: var(--muted); }
+.rules ol.num > li b { font-weight: 600; }
+.paytable { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin-top: 10px; }
+.paytable td, .paytable th { padding: 7px 4px; border-top: 1px solid var(--line); text-align: right; }
+.paytable th { color: var(--muted); font-weight: 600; font-size: 12px; border-top: 0; }
+.paytable td:first-child, .paytable th:first-child { text-align: left; color: var(--muted); }
+.chipsrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; background: var(--soft); border-radius: 16px; padding: 14px 10px; margin-top: 10px; }
+.chipsrow > div { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.chipsrow b { font-size: 16px; font-weight: 700; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.chipsrow small { color: var(--muted); font-size: 13px; }
+.chip { --c: #f2f2ee; --s: #2f6fd6; --t: #1c1c1e; position: relative; width: 52px; height: 52px; border-radius: 50%; flex: none;
+  background: repeating-conic-gradient(from -11.25deg, var(--s) 0 22.5deg, var(--c) 0 45deg);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.1), 0 2px 5px rgba(0,0,0,.14);
+  display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; letter-spacing: -.02em; color: var(--t); }
+.chip::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 2px var(--c), inset 0 0 0 3.5px color-mix(in srgb, var(--s) 70%, transparent); }
+.chip span { position: relative; }
+.chip.red { --c: #cf3a30; --s: #fbf7f2; --t: #fff; } .chip.green { --c: #1e8a4c; --s: #fbf7f2; --t: #fff; }
+.chip.black { --c: #1d1d20; --s: #f2f2ee; --t: #fff; } .chip.blue { --c: #2f6fd6; --s: #fbf7f2; --t: #fff; }
+.chip.yellow { --c: #e8b923; --s: #fbf7f2; --t: #1c1c1e; } .chip.purple { --c: #6d3fc0; --s: #fbf7f2; --t: #fff; }
+.chip.pink { --c: #e86aa6; --s: #fbf7f2; --t: #fff; } .chip.orange { --c: #e8772e; --s: #fbf7f2; --t: #fff; } .chip.gray, .chip.grey { --c: #9a9aa0; --s: #fbf7f2; --t: #fff; }
+
+/* the director's console */
+.mline { display: flex; align-items: center; gap: 10px; background: var(--soft); border-radius: 14px; padding: 10px 14px; margin-bottom: 14px; font-variant-numeric: tabular-nums; font-size: 15px; }
+.mline b { font-size: 20px; }
+.mline .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.chips button { padding: 7px 12px; border-radius: 999px; background: var(--soft); font-size: 14px; font-weight: 600; color: var(--muted); }
+.chips button.on { background: var(--fg); color: var(--bg); }
+.chips button i { font-style: normal; opacity: .7; margin-left: 4px; font-weight: 500; }
+.prow { cursor: pointer; }
+.prow:active { opacity: .6; }
+.mini { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; white-space: nowrap; flex: none; }
+.mini.alt { background: var(--soft); color: var(--fg); }
+.pst { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.pst.on { color: var(--fg); }
+.toolrow { display: flex; gap: 8px; margin-bottom: 10px; }
+.toolrow .field { flex: 1; }
+.advice { border-radius: 16px; padding: 14px 16px; background: var(--xrs); margin-bottom: 14px; }
+.advice p { font-weight: 500; }
+.advice .row2 { margin-top: 10px; }
+.advice .row2 button { height: 44px; border-radius: 12px; background: var(--bg); font-weight: 600; font-size: 15px; }
+.tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tcard { border: 1px solid var(--line); border-radius: 16px; padding: 12px 12px 6px; }
+.tcard h4 { margin: 0 0 6px; font-size: 15px; display: flex; justify-content: space-between; }
+.tcard h4 span { color: var(--muted); font-weight: 500; }
+.seatrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 36px; border-top: 1px solid var(--line); font-size: 15px; }
+.seatrow i { font-style: normal; width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; flex: none; }
+.seatrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seatrow.open span { color: var(--muted); }
+.ctl3 { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; margin-top: 8px; }
+.ctl3 button { height: 52px; border-radius: 14px; background: var(--soft); font-weight: 600; font-size: 15px; }
+.ctl3 button.go { background: var(--fg); color: var(--bg); font-size: 17px; }
+.mclock { border-radius: 20px; padding: 18px; background: #0b0b0c; color: #f4f4f5; }
+.mclock .lv { display: flex; justify-content: space-between; font-size: 14px; color: #a1a1aa; font-weight: 600; }
+.mclock .lt { font-size: 64px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; margin: 4px 0; }
+.mclock.paused .lt { color: #71717a; }
+.mclock .lb { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mclock .lb span { color: #a1a1aa; font-size: 15px; font-weight: 500; }
+.lvl { display: grid; grid-template-columns: 34px 1fr 1fr 1fr 64px 30px; gap: 6px; align-items: center; margin-top: 6px; }
+.lvl.b { grid-template-columns: 34px 64px 1fr 30px; }
+.lvl > i { font-style: normal; color: var(--muted); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.lvl.b > i { color: var(--xg); font-weight: 600; }
+.lvl .field { height: 40px; font-size: 15px; padding: 0 8px; border-radius: 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.lvl .field.t { text-align: left; }
+.lvl .x { height: 40px; color: var(--muted); font-size: 20px; }
+.lvlh { display: grid; grid-template-columns: 34px 1fr 1fr 1fr 64px 30px; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 600; text-align: right; }
+.form label { display: block; font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
+.form .row2 label { margin-top: 0; }
+.form .help { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+.form .help.bad { color: var(--down); }
+.crow { display: grid; grid-template-columns: 1.1fr 1fr 1fr 30px; gap: 6px; margin-top: 6px; }
+.crow .field { height: 42px; font-size: 15px; padding: 0 10px; border-radius: 10px; }
+.crow .x { color: var(--muted); font-size: 20px; }
+.dirs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dirs span { background: var(--soft); border-radius: 999px; padding: 6px 6px 6px 12px; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+.dirs button { width: 24px; height: 24px; border-radius: 50%; color: var(--muted); font-size: 16px; }
+.gate { text-align: center; padding: 60px 10px; }
+.gate p { color: var(--muted); margin-bottom: 18px; }
+
+/* sheets and the toast, as on the site */
+#modal .scrim { position: fixed; inset: 0; background: var(--scrim); opacity: 0; transition: opacity .2s; z-index: 10; }
+#modal .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; background: var(--bg); border-radius: 22px 22px 0 0;
+  padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: 90dvh; overflow-y: auto;
+  overscroll-behavior: contain; transform: translateY(100%); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+#modal.open .scrim { opacity: 1; } #modal.open .sheet { transform: none; }
+#modal:not(.open) .scrim, #modal:not(.open) .sheet { pointer-events: none; }
+.grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 600px) {
+  #modal .sheet { top: 50%; bottom: auto; left: 50%; right: auto; width: calc(100% - 32px); max-width: 440px; max-height: 86dvh;
+    border-radius: 20px; padding: 24px; opacity: 0; transform: translate(-50%, -48%); transition: transform .2s, opacity .2s; }
+  #modal.open .sheet { opacity: 1; transform: translate(-50%, -50%); }
+  .grab { display: none; }
+  .primary:not(:disabled):hover, .mini:hover { opacity: .88; }
+  .secondary:hover, .ctl3 button:hover, .chips button:hover { filter: brightness(.97); }
+}
+.sheet .stack > .seg + .seg { margin-top: 8px; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; z-index: 20;
+  background: var(--fg); color: var(--bg); padding: 12px 18px; border-radius: 14px; font-weight: 500; font-size: 15px; max-width: calc(100% - 32px);
+  box-shadow: 0 6px 24px rgba(0,0,0,.18); transition: opacity .2s, transform .2s; pointer-events: none; text-align: center; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { background: var(--down); color: #fff; }
+
+/* ---------- the clock: a screen at the venue. Always dark, the numbers as big as the screen allows. ---------- */
+body.clockmode { background: #060708; color: #f4f4f5; overflow: hidden; }
+body.clockmode .wrap { display: none; }
+#ck { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; padding: max(2.2vh, env(safe-area-inset-top)) 3vw max(2vh, env(safe-area-inset-bottom)); color: #f4f4f5; user-select: none; -webkit-user-select: none; }
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cktop { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 2vw; font-size: clamp(14px, 2.1vh, 26px); font-weight: 600; color: #a1a1aa; }
+.cktop .ckname { display: flex; align-items: center; gap: .6em; color: #f4f4f5; }
+.cktop .holly { width: 1.4em; height: 1.4em; }
+.ckbody { position: relative; display: grid; grid-template-columns: 1fr; align-items: center; min-height: 0; }
+.ckmain { text-align: center; min-width: 0; }
+.cklevel { font-size: clamp(18px, 4.2vh, 56px); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #a1a1aa; }
+.cklevel.brk { color: var(--xg); }
+.cktime { font-size: clamp(90px, min(25vw, 36vh), 560px); font-weight: 700; letter-spacing: -.045em; line-height: .95; font-variant-numeric: tabular-nums; margin: .5vh 0 1.4vh; }
+.cktime.paused { color: #52525b; }
+.cktime.last { color: #f87171; }
+.ckbar { height: max(6px, .9vh); border-radius: 99px; background: #1f1f23; overflow: hidden; margin: 0 auto 2.6vh; width: min(92%, 1100px); }
+.ckbar i { display: block; height: 100%; background: #f4f4f5; border-radius: 99px; transition: width .25s linear; }
+.ckbar.brk i { background: #34c172; } .ckbar.last i { background: #f87171; }
+.ckblinds { font-size: clamp(40px, min(9vw, 12vh), 200px); font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; }
+.ckante { font-size: clamp(20px, min(3.8vw, 5vh), 84px); font-weight: 600; color: #d4d4d8; margin-top: .8vh; font-variant-numeric: tabular-nums; }
+.cknext { font-size: clamp(16px, min(2.4vw, 3vh), 44px); color: #a1a1aa; margin-top: 2.6vh; font-variant-numeric: tabular-nums; }
+.cknext b { color: #f4f4f5; font-weight: 600; }
+.ckpaused { display: inline-block; margin-left: .5em; padding: .15em .6em; border-radius: .5em; background: #f4f4f5; color: #060708; font-size: .55em; letter-spacing: .08em; vertical-align: .35em; }
+.ckside { display: none; }
+.ckstats { position: relative; display: flex; justify-content: center; gap: 4vw; font-variant-numeric: tabular-nums; }
+.ckstat b { display: block; font-size: clamp(22px, 4.4vh, 64px); font-weight: 700; letter-spacing: -.02em; text-align: center; white-space: nowrap; }
+.ckstat > span { display: block; font-size: clamp(12px, 1.8vh, 24px); color: #a1a1aa; text-align: center; } /* the label, not the " / 12" inside the number */
+@media (min-aspect-ratio: 4/3) and (min-width: 900px) {
+  .ckbody { grid-template-columns: 1fr minmax(260px, 26vw); gap: 3vw; }
+  .ckside { display: block; border-left: 1px solid #1f1f23; padding-left: 2.6vw; }
+  .ckstats { display: none; }
+  .ckside .ckstat { margin-bottom: 3.2vh; }
+  .ckside .ckstat b, .ckside .ckstat > span { text-align: left; }
+}
+.ckpay { font-size: clamp(14px, 2.3vh, 32px); font-variant-numeric: tabular-nums; }
+.ckpay li { display: flex; justify-content: space-between; padding: .38em 0; border-top: 1px solid #1f1f23; }
+.ckpay li span { color: #a1a1aa; }
+.ckpay li b { font-weight: 700; }
+.ckh { font-size: clamp(12px, 1.7vh, 22px); color: #a1a1aa; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 1vh; }
+/* before it starts: when, how many, and (once drawn) everyone's seat */
+.ckpre .ckbig { font-size: clamp(40px, min(8vw, 11vh), 170px); font-weight: 700; letter-spacing: -.035em; line-height: 1.02; }
+.ckpre .ckwhen { font-size: clamp(18px, min(3.2vw, 4.4vh), 64px); color: #d4d4d8; margin-top: 1.6vh; }
+.seats { columns: 3 220px; column-gap: 3vw; text-align: left; font-size: clamp(14px, 2.2vh, 30px); margin: 3.4vh auto 0; max-width: 92vw; }
+.seats div { break-inside: avoid; display: flex; justify-content: space-between; gap: 1em; padding: .28em 0; border-bottom: 1px solid #1f1f23; }
+.seats b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seats span { color: #a1a1aa; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ckwin .orn { width: clamp(60px, 12vh, 180px); height: clamp(60px, 12vh, 180px); }
+.ckwin .ckbig { font-size: clamp(44px, min(9vw, 13vh), 200px); font-weight: 700; letter-spacing: -.035em; margin-top: 1vh; }
+.ckctl { position: relative; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; padding-top: 1.4vh; transition: opacity .3s; }
+.ckctl button, .ckctl a { height: 44px; padding: 0 16px; border-radius: 22px; background: #1c1c20; color: #f4f4f5; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; }
+.ckctl button.go { background: #f4f4f5; color: #060708; min-width: 110px; justify-content: center; }
+.ckctl button.on { box-shadow: 0 0 0 1.5px #f4f4f5 inset; }
+.ckctl.idle { opacity: 0; pointer-events: none; }
+body.clockmode.idle { cursor: none; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="empty" style="padding-top:80px">Loading…</p></div>
+<div id="ck" hidden></div>
+<div id="modal"><div class="scrim"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet"></div></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (x) => Math.round(x).toLocaleString("en-US");
+const money = (c) => "$" + (c / 100).toLocaleString("en-US", { maximumFractionDigits: c % 100 ? 2 : 0, minimumFractionDigits: c % 100 ? 2 : 0 });
+const fmtTime = (t) => { const [h, m] = t.split(":").map(Number); return (h % 12 || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? "am" : "pm"); };
+const dayLong = (d) => new Date(d + "T12:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+const dayShort = (d) => new Date(d + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const ordinal = (k) => k + (k % 100 >= 11 && k % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][k % 10] || "th");
+const mmss = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+const blinds = (l) => `${n(l.sb)} / ${n(l.bb)}`;
+const track = (e, p) => { try { window.posthog?.capture?.(e, p); } catch {} };
+// The site this page belongs to (the worker puts it in as window.SITE): its name, school, school email, time zone.
+const SITE_NAME = window.SITE?.name || "Poker", SCHOOL = window.SITE?.school || "", DOMAIN = window.SITE?.emailDomain || "";
+const SITE_TZ = window.SITE?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const HOST = location.host, ORIGIN = location.origin;
+// A school email: any address at the site's email domain or one of its subdomains (any address, on a site without one).
+const emailOk = (e) => (DOMAIN ? e.endsWith("@" + DOMAIN) || e.endsWith("." + DOMAIN) : true) && /^[^\s@<>"',;]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(e);
+const emailAsk = DOMAIN ? `Use your ${SCHOOL || "school"} email (it ends in ${DOMAIN})` : "Enter your email";
+const HOLLY = '<svg class="holly" viewBox="0 0 24 24" aria-hidden="true"><path fill="#1e8a4c" d="M12 13.2c-1.4-3.4-4.9-5-8.9-4.6 1 1.2.8 2.6 0 3.6 1.4-.2 2.6.6 3 2-1.3.6-1.8 1.8-1.5 3 3-1.5 6.4-1.4 7.4-4z"/><path fill="#167a40" d="M12 13.2c1.4-3.4 4.9-5 8.9-4.6-1 1.2-.8 2.6 0 3.6-1.4-.2-2.6.6-3 2 1.3.6 1.8 1.8 1.5 3-3-1.5-6.4-1.4-7.4-4z"/><circle cx="12" cy="10.6" r="2" fill="#d4202f"/><circle cx="9.7" cy="8.7" r="1.65" fill="#d4202f"/><circle cx="14.3" cy="8.7" r="1.65" fill="#d4202f"/></svg>';
+const ORN = (title = "") => `<svg class="orn" viewBox="0 0 24 24" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title><rect x="9.6" y="1.6" width="4.8" height="3.4" rx="1" fill="#d29a00"/><circle cx="12" cy="14" r="8.4" fill="#c8102e"/><path d="M4.4 12.4c4.9 1.8 10.3 1.8 15.2 0" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" fill="none"/><path d="M4.9 16.6c4.6 1.5 9.6 1.5 14.2 0" stroke="#fff" stroke-opacity=".35" stroke-width="1.1" fill="none"/><circle cx="8.7" cy="10.6" r="1.7" fill="#fff" fill-opacity=".38"/></svg>`;
+const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const LV = (sb, bb, ante = 0) => ({ sb, bb, ante, min: 20 }), BRK = (note = "") => ({ brk: true, min: 10, note });
+// the same default as the server's (tournament.js), for Reset on the structure
+const DEFAULT_LEVELS = [
+  LV(100, 200), LV(200, 400), LV(300, 600), LV(400, 800), BRK(),
+  LV(600, 1200, 1200), LV(800, 1600, 1600), LV(1000, 2000, 2000), LV(1500, 3000, 3000), BRK("Color up the 100s"),
+  LV(2000, 4000, 4000), LV(3000, 6000, 6000), LV(4000, 8000, 8000), LV(5000, 10000, 10000), BRK("Color up the 500s"),
+  LV(6000, 12000, 12000), LV(8000, 16000, 16000), LV(10000, 20000, 20000), LV(15000, 30000, 30000), BRK(),
+  LV(20000, 40000, 40000), LV(25000, 50000, 50000), LV(30000, 60000, 60000), LV(40000, 80000, 80000),
+  LV(50000, 100000, 100000), LV(60000, 120000, 120000), LV(80000, 160000, 160000), LV(100000, 200000, 200000),
+];
+
+// Which page: /christmas, /christmas/rules, /christmas/clock or /christmas/run.
+const SUB = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/$/, "");
+// An admin's key from the main site (Admin on there): sent along, so admins direct the tournament without signing in again.
+let pin = null;
+try { const k = localStorage.getItem("lb.pin2"); if (k && localStorage.getItem("lb.editing") !== "0") pin = k; } catch {}
+let S = null, skew = 0, loadErr = "";
+const now = () => Date.now() + skew;
+
+async function api(path, body) {
+  const h = { "content-type": "application/json" };
+  if (pin) h["x-pin"] = pin;
+  const t0 = Date.now();
+  const r = await fetch("/api/t" + (path ? "/" + path : ""), body === undefined ? { headers: h, cache: "no-store" } : { method: "POST", headers: h, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: "Something went wrong. Try again" }));
+  if (!r.ok) throw Object.assign(new Error(j.error || "Something went wrong. Try again"), { status: r.status });
+  if (j.now) skew = j.now - (t0 + Date.now()) / 2;
+  return j;
+}
+let sig = "";
+async function load(force = false) {
+  let j;
+  try { j = await api(); loadErr = ""; } catch (e) { loadErr = e.message; if (!S) renderError(); return; }
+  S = j;
+  // a poll that brings nothing new redraws nothing (the clocks tick on their own, every quarter second)
+  const k = JSON.stringify({ ...j, now: 0 });
+  if (!force && k === sig) return;
+  sig = k;
+  render();
+}
+function renderError() {
+  $("app").innerHTML = `<header><a class="backbtn" href="/">‹ ${esc(SITE_NAME)}</a></header><p class="empty" style="padding-top:60px">Couldn't load the tournament.<br><button class="link" id="retry">Try again</button></p>`;
+  $("retry").onclick = load;
+}
+let toastT;
+function toast(msg, bad = false) {
+  const t = $("toast");
+  t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => (t.className = "toast" + (bad ? " bad" : "")), bad ? 4200 : 2800);
+}
+// A director's action: the new state comes back with it (and sometimes a line to show, like someone's seat).
+async function act(op, extra = {}) {
+  try {
+    const j = await api("run", { op, ...extra });
+    S = j; sig = "";
+    if (j.note) toast(j.note);
+    render();
+    if (sheetFor) sheetFor();
+    return j;
+  } catch (e) { toast(e.message, true); return null; }
+}
+
+// ---------- the clock (the same as the server's clockAt) ----------
+function clockAt(T, t) {
+  let { i, run, at, left } = T.clock;
+  const L = T.levels;
+  i = Math.min(i, L.length - 1);
+  if (run) {
+    let rem = left - (t - at);
+    while (rem <= 0 && i < L.length - 1) { i++; rem += L[i].min * 60e3; }
+    left = Math.max(0, rem);
+  }
+  return { i, left, run };
+}
+const levelNo = (L, i) => L.slice(0, i + 1).filter((l) => !l.brk).length;
+const nextPlay = (L, i) => { for (let j = i + 1; j < L.length; j++) if (!L[j].brk) return j; return -1; };
+// ms until the next break starts (null: no break ahead)
+function toBreak(L, c) {
+  if (L[c.i].brk) return null;
+  let ms = c.left;
+  for (let j = c.i + 1; j < L.length; j++) { if (L[j].brk) return ms; ms += L[j].min * 60e3; }
+  return null;
+}
+const lateIdx = (T) => { let k = 0; for (let i = 0; i < T.levels.length; i++) if (!T.levels[i].brk && ++k === T.late) return i; return T.late > 0 ? T.levels.length - 1 : -1; };
+const anteFrom = (L) => { const i = L.findIndex((l) => !l.brk && l.ante > 0); return i < 0 ? 0 : levelNo(L, i); };
+const breakEvery = (L) => { const i = L.findIndex((l) => l.brk); return i < 0 ? 0 : levelNo(L, i); };
+const lvLabel = (L, i) => (L[i].brk ? "Break" : `Level ${levelNo(L, i)}`);
+const anteLine = (l) => (l.ante ? `Ante ${n(l.ante)}` : "No ante");
+
+// ---------- sheets ----------
+let sheetFor = null;
+function openSheet(html, after) {
+  $("sheet").innerHTML = html;
+  $("modal").classList.add("open");
+  document.documentElement.style.overflow = "hidden";
+  after?.($("sheet"));
+}
+function closeSheet() { $("modal").classList.remove("open"); document.documentElement.style.overflow = ""; sheetFor = null; }
+$("modal").querySelector(".scrim").onclick = closeSheet;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").classList.contains("open")) closeSheet(); });
+
+// Buttons that ask twice: the first tap turns them red and says what happens, the second does it.
+function twice(btn, label, fn) {
+  btn.onclick = () => {
+    if (btn.dataset.sure) return fn();
+    btn.dataset.sure = "1"; const was = btn.innerHTML; btn.textContent = label; btn.classList.add("sure");
+    setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.innerHTML = was; btn.classList.remove("sure"); } }, 4000);
+  };
+}
+
+function render() {
+  if (!S) return;
+  if (SUB === "clock") return renderClock();
+  if (SUB === "run") return renderRun();
+  if (SUB === "rules") return renderRules();
+  renderMain();
+}
+
+// ================= the tournament page =================
+let regStep = "form", regEmail = "", regName = "", regKnown = false, regBusy = false, regErr = "", seeMine = false;
+let structAll = false;
+
+function statusLine() {
+  const T = S.t, c = S.counts;
+  if (T.ended) return ["", "Finished"];
+  if (T.started) { const k = clockAt(T, now()); return ["live", `Playing now · ${lvLabel(T.levels, k.i)} · ${c.alive} left`]; }
+  if (S.regOpen) return ["open", `Registration open · ${c.in} registered${T.cap ? ` of ${T.cap}` : ""}`];
+  return ["", c.in ? `Registration closed · ${c.in} registered` : "Registration opens soon"];
+}
+
+function renderMain() {
+  // someone typing their name, email or code: leave the page alone until they're done
+  const f = document.activeElement;
+  if (f?.closest?.("#reg") && f.matches("input")) { sig = ""; return; }
+  keepReg();
+  const T = S.t, c = S.counts, [scls, stext] = statusLine();
+  document.title = `${T.name} · ${SITE_NAME}`;
+  const L = T.levels, lvMin = L.find((l) => !l.brk)?.min || 20;
+  $("app").innerHTML = `
+  <header><a class="backbtn" href="/">‹ ${esc(SITE_NAME)}</a>
+    <span class="hbtns"><a class="lock" href="/christmas/rules">Rules</a>${S.role ? '<a class="lock" href="/christmas/run">Run</a>' : ""}</span></header>
+  <div class="eyebrow">${HOLLY}${esc(SITE_NAME)}</div>
+  <h1 class="ttl">${esc(T.name)}</h1>
+  <p class="when">${T.date ? `${dayLong(T.date)} · ${fmtTime(T.start)}` : "Date to be announced"}${T.place ? `<span>${esc(T.place)}</span>` : ""}</p>
+  <div class="status ${scls}"><i></i>${esc(stext)}</div>
+  <div class="rstats">
+    <div class="rstat"><b>${money(T.buyin)}</b><span>Buy-in, paid at the door</span></div>
+    <div class="rstat"><b>${n(T.stack)}</b><span>Starting chips</span></div>
+    <div class="rstat"><b>${lvMin} min</b><span>Levels</span></div>
+    <div class="rstat"><b>Freezeout</b><span>One entry each</span></div>
+  </div>
+  ${T.note ? `<p class="note">${esc(T.note)}</p>` : ""}
+  ${T.ended ? champHTML() : ""}
+  ${T.started && !T.ended ? `<a class="livebox" id="livebox" href="/christmas/clock"></a>` : ""}
+  <div id="reg">${regHTML()}</div>
+  ${T.ended ? resultsHTML() : ""}
+  ${!T.ended ? payoutsHTML() : ""}
+  ${playersHTML()}
+  <h3>Blind structure <small class="muted">${lvMin}-minute levels</small></h3>
+  ${structHTML(T, structAll ? Infinity : 10)}
+  ${!structAll && L.length > 10 ? `<p style="text-align:center"><button class="link" id="structall">Show all ${L.length} levels</button></p>` : ""}
+  <div class="links" style="margin-top:28px"><a class="link" href="/christmas/rules">Official rules</a><a class="link" href="/christmas/clock">Tournament clock</a>${S.role ? '<a class="link" href="/christmas/run">Run the tournament</a>' : ""}</div>
+  <p class="sub" style="text-align:center;margin-top:14px;font-size:13px">Questions? Ask in the group chat, or reply to any tournament email.</p>`;
+  if ($("structall")) $("structall").onclick = () => { structAll = true; renderMain(); };
+  wireReg();
+  paintLive();
+}
+
+function regHTML() {
+  const T = S.t, me = S.me;
+  if (me && me.st !== "out" && !seeMine && !(T.ended && !me.place)) return mineHTML(me); // (once it's over, only for who played)
+  if (regStep === "code") return `<div class="card"><h2>Check your email</h2>
+    <p class="sub">We sent a 6-digit code to <b>${esc(regEmail)}</b>. It can take a minute, and sometimes lands in Junk.</p>
+    <form id="codef" novalidate><input class="field code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Code">
+    <button class="primary" ${regBusy ? "disabled" : ""}>${regKnown ? "See my registration" : "Register"}</button><p class="err">${esc(regErr)}</p></form>
+    <div class="links"><button class="link" id="resend" type="button">Send a new code</button><button class="link" id="other" type="button">Use a different email</button></div></div>`;
+  if (me?.st === "out" && !seeMine) return `<div class="card"><h2>You withdrew</h2><p class="sub">${esc(me.name)}${me.email ? ` · ${esc(me.email)}` : ""}</p>
+    ${S.regOpen ? '<button class="primary" id="again">Register again</button>' : '<p class="sub">Registration is closed now.</p>'}
+    <div class="links"><button class="link" id="forget" type="button">Not you?</button></div></div>`;
+  const known = regStep === "known";
+  if (!S.regOpen && !known) {
+    const late = T.started && S.lateOpen;
+    return `<div class="card"><h2>${T.ended ? "That's a wrap" : late ? "Registration's at the door" : T.started ? "Registration has closed" : T.open ? "Registration has closed" : "Registration opens soon"}</h2>
+      <p class="sub" style="margin:0">${T.ended ? "Thanks for playing. See you at the next one." : late ? `Late registration is open at the door until the end of level ${T.late}: find a director.` : T.started ? "Late registration is over." : T.open ? "Ask a director about a spot." : `Check back here, or watch the group chat. ${S.mail ? (DOMAIN ? `You'll register with your ${esc(SCHOOL || DOMAIN)} email.` : "You'll register with your email.") : `You'll register signed in to ${esc(SITE_NAME)}.`}`}</p>
+      ${S.counts.in && !T.started && S.mail ? '<div class="links"><button class="link" id="known" type="button">Already registered? See your spot</button></div>' : ""}</div>`;
+  }
+  // a site without email: someone signed in to the site registers as themself, in one tap
+  if (!S.mail) return `<div class="card"><h2>Register</h2>
+    ${S.acct ? `<p class="sub">You'll be on the list as <b>${esc(S.acct)}</b>, your name on ${esc(SITE_NAME)}.</p>
+      <button class="primary" id="join" ${regBusy ? "disabled" : ""}>Register as ${esc(S.acct.split(" ")[0])}</button><p class="err">${esc(regErr)}</p>`
+    : `<p class="sub">Sign in to ${esc(SITE_NAME)} to register: you'll be on the list under your name there.</p>
+      <a class="primary" style="display:grid;place-items:center;text-decoration:none" href="/">Sign in to register</a>`}</div>`;
+  return `<div class="card"><h2>${known ? "See your registration" : "Register"}</h2>
+    <p class="sub">${known ? "Enter the email you registered with and we'll send you a code." : `Use your ${DOMAIN ? `${esc(SCHOOL || DOMAIN)} ` : ""}email. We'll send you a 6-digit code to make sure it's you.`}</p>
+    <form id="regf" novalidate>
+      ${known ? "" : `<input class="field" id="rname" placeholder="First and last name" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(regName)}" aria-label="First and last name">`}
+      <input class="field" id="remail" type="email" inputmode="email" placeholder="you@${esc(DOMAIN || "school.edu")}" autocomplete="email" autocapitalize="off" spellcheck="false" value="${esc(regEmail)}" aria-label="${esc(SCHOOL ? `${SCHOOL} email` : "Email")}">
+      <button class="primary" ${regBusy ? "disabled" : ""}>Send code</button><p class="err">${esc(regErr)}</p>
+    </form>
+    <div class="links"><button class="link" id="known" type="button">${known ? "New here? Register" : "Already registered? See your spot"}</button></div></div>`;
+}
+
+function mineHTML(me) {
+  const T = S.t, wait = me.st === "wait";
+  let mid = "";
+  if (me.place) mid = `<div class="seatbig"><div><b>${ordinal(me.place)}</b><span>${me.place === 1 ? "Champion" : "Finished"}</span></div>${(S.payouts.find((p) => p.place === me.place) || null) ? `<div><b>${money(S.payouts.find((p) => p.place === me.place).cents)}</b><span>Prize</span></div>` : ""}</div>`;
+  else if (me.tb) mid = `<div class="seatbig"><div><b>${me.tb}</b><span>${T.final ? "Final table" : "Table"}</span></div><div><b>${me.seat}</b><span>Seat</span></div></div>`;
+  const note = wait ? `You're #${me.pos} on the waitlist. If a spot opens, ${me.email && S.mail ? "you'll get an email" : "you're in: check back here"}.`
+    : T.ended ? "Thanks for playing." : T.started ? (me.paid ? (me.place ? "" : "Good luck!") : "Find a director to check in and pay.")
+    : me.paid ? "You're checked in. Good luck!" : `Bring ${money(T.buyin)} (cash or Venmo) and check in at the door.`;
+  const canLeave = !me.paid && (!T.started || wait);
+  return `<div class="card mine"><div class="tick${wait ? " wait" : ""}">${TICK}</div>
+    <h2>${wait ? "You're on the waitlist" : me.place === 1 ? "You won!" : "You're registered"}</h2>
+    <p class="sub" style="margin-bottom:4px">${esc(me.name)}${me.email ? ` · ${esc(me.email)}` : ""}</p>
+    ${mid}${note ? `<p class="sub" style="margin:10px 0 0">${esc(note)}</p>` : ""}
+    ${T.date && !T.started && !wait ? `<div class="cal"><a class="secondary" href="${calLink(T)}" target="_blank" rel="noopener">Google Calendar</a><button class="secondary" id="ics" type="button">Apple / Outlook</button></div>` : ""}
+    ${canLeave ? `<button class="secondary danger" id="leave" type="button" style="margin-top:10px">Can't make it</button>` : ""}
+    <div class="links"><button class="link" id="forget" type="button">Not you?</button></div></div>`;
+}
+
+function calLink(T) {
+  const [h, m] = T.start.split(":").map(Number), d = T.date.replace(/-/g, "");
+  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h + 5, m));
+  const e = end.toISOString().slice(0, 10).replace(/-/g, "") + "T" + String(end.getUTCHours()).padStart(2, "0") + String(m).padStart(2, "0") + "00";
+  return "https://calendar.google.com/calendar/render?" + new URLSearchParams({ action: "TEMPLATE", text: `${SITE_NAME} ${T.name}`,
+    dates: `${d}T${String(h).padStart(2, "0")}${String(m).padStart(2, "0")}00/${e}`, ctz: SITE_TZ,
+    details: `${money(T.buyin)} at the door. Rules: ${ORIGIN}/christmas/rules`, ...(T.place ? { location: T.place } : {}) });
+}
+function icsFile(T) {
+  const [h, m] = T.start.split(":").map(Number), d = T.date.replace(/-/g, ""), p = (x) => String(x).padStart(2, "0");
+  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h + 5, m));
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${SITE_NAME.replace(/[,;/]/g, " ")}//Tournament//EN`, "BEGIN:VEVENT", `UID:${T.id}@${HOST}`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`, `DTSTART;TZID=${SITE_TZ}:${d}T${p(h)}${p(m)}00`,
+    `DTEND;TZID=${SITE_TZ}:${end.toISOString().slice(0, 10).replace(/-/g, "")}T${p(end.getUTCHours())}${p(m)}00`,
+    `SUMMARY:${`${SITE_NAME} ${T.name}`.replace(/[,;]/g, " ")}`, ...(T.place ? [`LOCATION:${T.place.replace(/[,;]/g, " ")}`] : []),
+    `DESCRIPTION:${money(T.buyin)} at the door. ${ORIGIN}/christmas`, `URL:${ORIGIN}/christmas`, "END:VEVENT", "END:VCALENDAR"];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+  a.download = `${SITE_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "poker"}-${T.id}.ics`;
+  a.click();
+}
+
+function wireReg() {
+  const R = $("reg");
+  const regf = $("regf"), codef = $("codef");
+  if (regf) regf.onsubmit = async (e) => {
+    e.preventDefault();
+    const known = regStep === "known";
+    regName = known ? "" : $("rname").value.trim(); regEmail = $("remail").value.trim().toLowerCase();
+    if (!known && !/\S+\s+\S+/.test(regName)) { regErr = "Enter your first and last name"; return rerenderReg(); }
+    if (!emailOk(regEmail)) { regErr = emailAsk; return rerenderReg(); }
+    regBusy = true; regErr = ""; rerenderReg();
+    try {
+      const j = await api("code", { name: regName, email: regEmail });
+      regKnown = j.known; regStep = "code"; track("t_code_sent", { known: j.known });
+    } catch (x) { regErr = x.message; }
+    regBusy = false; rerenderReg();
+    $("code")?.focus();
+  };
+  if (codef) {
+    const inp = $("code");
+    const go = async () => {
+      const code = inp.value.replace(/\D/g, "");
+      if (code.length !== 6) { regErr = "Enter the 6 digits from the email"; return rerenderReg(); }
+      regBusy = true; regErr = ""; rerenderReg();
+      try {
+        S = await api("verify", { email: regEmail, code });
+        track(regKnown ? "t_signed_in" : "t_registered");
+        regStep = "form"; regErr = ""; seeMine = false; regBusy = false;
+        renderMain();
+        toast(S.me?.st === "wait" ? "You're on the waitlist" : regKnown ? "Welcome back" : "You're registered!");
+        return;
+      } catch (x) { regErr = x.message; }
+      regBusy = false; rerenderReg(); $("code")?.focus();
+    };
+    codef.onsubmit = (e) => { e.preventDefault(); go(); };
+    inp.oninput = () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); if (inp.value.length === 6 && !regBusy) go(); };
+    $("resend").onclick = async () => {
+      try { await api("code", { name: regName, email: regEmail }); regErr = ""; toast("New code sent"); } catch (x) { regErr = x.message; }
+      rerenderReg();
+    };
+    $("other").onclick = () => { regStep = regKnown ? "known" : "form"; regErr = ""; rerenderReg(); };
+  }
+  if ($("join")) $("join").onclick = async () => {
+    regBusy = true; regErr = ""; rerenderReg();
+    try {
+      S = await api("join", {});
+      track("t_registered", { join: true });
+      regErr = ""; seeMine = false; regBusy = false;
+      renderMain();
+      toast(S.me?.st === "wait" ? "You're on the waitlist" : "You're registered!");
+      return;
+    } catch (x) { regErr = x.message; }
+    regBusy = false; rerenderReg();
+  };
+  if ($("known")) $("known").onclick = () => { regStep = regStep === "known" ? "form" : "known"; regErr = ""; rerenderReg(); };
+  if ($("again")) $("again").onclick = () => { seeMine = true; regStep = "form"; regName = S.me.name; regEmail = S.me.email; rerenderReg(); };
+  if ($("forget")) $("forget").onclick = async () => { try { S = await api("forget", {}); regStep = "form"; regEmail = ""; regName = ""; seeMine = false; renderMain(); } catch (x) { toast(x.message, true); } };
+  if ($("ics")) $("ics").onclick = () => icsFile(S.t);
+  if ($("leave")) twice($("leave"), "Withdraw from the tournament?", async () => {
+    try { S = await api("leave", {}); renderMain(); toast("You've withdrawn"); track("t_withdrew"); } catch (x) { toast(x.message, true); }
+  });
+  void R;
+}
+function keepReg() { if ($("rname")) regName = $("rname").value; if ($("remail")) regEmail = $("remail").value.trim().toLowerCase(); }
+function rerenderReg() { keepReg(); $("reg").innerHTML = regHTML(); wireReg(); }
+
+function champHTML() {
+  if (!S.champ) return "";
+  return `<div class="champ">${ORN("Champion")}<div><span>Champion</span><b>${esc(S.champ.name)}</b></div></div>`;
+}
+function resultsHTML() {
+  if (!S.entries) return "";
+  const pay = new Map(S.payouts.map((p) => [p.place, p.cents]));
+  const rows = S.entries.filter((e) => e.place).sort((a, b) => a.place - b.place);
+  return `<h3>Results <small class="muted">${S.counts.field} players · ${money(S.counts.field * S.t.buyin)} pool</small></h3><ol class="list">${rows.map((e) =>
+    `<li><span class="rank">${e.place}</span><span class="who">${e.place === 1 ? `<span class="name marked"><span>${esc(e.name)}</span>${ORN(`${S.t.name} champion`)}</span>` : `<span class="name">${esc(e.name)}</span>`}</span>${pay.has(e.place) ? `<span class="amt">${money(pay.get(e.place))}</span>` : ""}</li>`).join("")}</ol>`;
+}
+function payoutsHTML() {
+  const P = S.payouts, c = S.counts;
+  if (!P.length) return `<h3>Payouts</h3><p class="sub">About the top 15% get paid, from every buy-in. The payouts show here once people register.</p>`;
+  return `<h3>Payouts <small class="muted">${S.projected ? `if ${c.field} play` : `${c.field} players`} · ${money(c.field * S.t.buyin)}</small></h3>
+    <ol class="list">${P.map((p) => `<li><span class="rank">${p.place}</span><span class="who"><span class="name">${ordinal(p.place)}</span></span><span class="muted" style="font-size:14px">${p.pct}%</span><span class="amt" style="min-width:64px;text-align:right">${money(p.cents)}</span></li>`).join("")}</ol>
+    ${S.projected ? `<p class="sub" style="margin-top:8px;font-size:13px">It grows with every buy-in: about the top 15% are paid.</p>` : ""}`;
+}
+function playersHTML() {
+  const c = S.counts, T = S.t;
+  if (!S.entries) return `<h3>Who's playing <small class="muted">${c.in} registered</small></h3><p class="sub">Register, or sign in to <a class="link" href="/">${esc(HOST)}</a>, to see who's playing.</p>`;
+  const ins = S.entries.filter((e) => e.st === "in"), wait = S.entries.filter((e) => e.st === "wait").sort((a, b) => a.pos - b.pos);
+  if (T.ended) return "";
+  const list = (T.started ? ins.filter((e) => e.paid) : ins).sort((a, b) => (!!a.bust - !!b.bust) || (a.place || 0) - (b.place || 0) || a.name.localeCompare(b.name));
+  const row = (e) => `<li><span class="who"><span class="name${e.bust ? " muted" : ""}">${esc(e.name)}</span></span>${e.bust ? `<span class="pst">Out · ${ordinal(e.place)}</span>` : T.drawn && e.tb ? `<span class="pst on">Table ${e.tb} · Seat ${e.seat}</span>` : ""}</li>`;
+  return `<h3>${T.started ? "Players" : "Who's playing"} <small class="muted">${T.started ? `${c.alive} of ${c.field} left` : `${c.in} registered`}</small></h3>
+    ${list.length ? `<ol class="list">${list.map(row).join("")}</ol>` : '<p class="sub">Nobody yet. Be the first.</p>'}
+    ${wait.length ? `<h3>Waitlist <small class="muted">${wait.length}</small></h3><ol class="list">${wait.map((e) => `<li><span class="rank">${e.pos}</span><span class="who"><span class="name">${esc(e.name)}</span></span></li>`).join("")}</ol>` : ""}`;
+}
+function structHTML(T, max = Infinity) {
+  const k = T.started && !T.ended ? clockAt(T, now()).i : -1;
+  return `<table class="struct"><thead><tr><th>Level</th><th>Blinds</th><th>Ante</th><th>Time</th></tr></thead><tbody>${T.levels.slice(0, max).map((l, i) => l.brk
+    ? `<tr class="brk${i === k ? " now" : ""}"><td>☕</td><td colspan="2">Break${l.note ? ` · ${esc(l.note)}` : ""}</td><td>${l.min} min</td></tr>`
+    : `<tr${i === k ? ' class="now"' : ""}><td>${levelNo(T.levels, i)}</td><td>${blinds(l)}</td><td>${l.ante ? n(l.ante) : "–"}</td><td>${l.min} min</td></tr>`).join("")}</tbody></table>`;
+}
+// The little clock on the page while it's being played (updated every quarter second).
+function paintLive() {
+  const box = $("livebox");
+  if (!box || !S.t.started || S.t.ended) return;
+  const T = S.t, c = clockAt(T, now()), l = T.levels[c.i], nx = nextPlay(T.levels, c.i);
+  box.className = "livebox" + (c.run ? "" : " paused");
+  box.innerHTML = `<div class="lv"><span>${lvLabel(T.levels, c.i)}${c.run ? "" : " · Paused"}</span><span>Open the clock ›</span></div>
+    <div class="lt">${mmss(c.left)}</div>
+    <div class="lb">${l.brk ? `Break${l.note ? ` <span>· ${esc(l.note)}</span>` : ""}` : `${blinds(l)} <span>· ${anteLine(l)}</span>`}</div>
+    <div class="lm">${S.counts.alive} of ${S.counts.field} left${nx >= 0 ? ` · Next ${blinds(T.levels[nx])}` : ""}</div>`;
+}
+
+// ================= official rules =================
+function renderRules() {
+  const T = S.t, L = T.levels, lvMin = L.find((l) => !l.brk)?.min || 20, af = anteFrom(L), be = breakEvery(L), brkMin = L.find((l) => l.brk)?.min || 10;
+  document.title = `Official rules · ${T.name} · ${SITE_NAME}`;
+  const chips = (T.chips || []).filter((x) => x.n > 0);
+  const paySizes = [8, 16, 24, 32, 40];
+  $("app").innerHTML = `
+  <header><a class="backbtn" href="/christmas">‹ Tournament</a><span class="hbtns"><a class="lock" href="/rules">House rules</a></span></header>
+  <div class="rules">
+  <div class="eyebrow">${HOLLY}${esc(SITE_NAME)} · ${esc(T.name)}</div>
+  <h2 class="big">Official rules</h2>
+  <p class="sub">No-limit Texas Hold'em, freezeout. Where these rules don't say, the house rules and the tournament director's call apply.</p>
+  <div class="rstats">
+    <div class="rstat"><b>${money(T.buyin)}</b><span>Buy-in, at the door</span></div>
+    <div class="rstat"><b>${n(T.stack)}</b><span>Starting chips</span></div>
+    <div class="rstat"><b>${lvMin} min</b><span>Each level</span></div>
+    <div class="rstat"><b>Level ${T.late}</b><span>Late registration through</span></div>
+  </div>
+
+  <h3>1 · The tournament</h3>
+  <ol class="num">
+    <li><b>Freezeout.</b> One entry per person: no rebuys, no re-entries, no add-ons. When your chips are gone, you're out.</li>
+    <li><b>Buy-in.</b> ${money(T.buyin)}, paid to a director at the door (cash or Venmo) before you take your seat. Every dollar goes into the prize pool.</li>
+    <li><b>Chips.</b> Everyone starts with ${n(T.stack)} in tournament chips. They have no cash value, can't be bought or sold, and never leave the table.</li>
+    <li><b>The tournament director</b> runs the event. Their decisions are final, and they can rule in the spirit of fairness where these rules don't cover something.</li>
+  </ol>
+
+  <h3>2 · Registration</h3>
+  <ol class="num">
+    <li><b>Register</b> at <a class="link" href="/christmas">${esc(HOST)}/christmas</a> ${S.mail ? (DOMAIN ? `with your ${esc(SCHOOL || "school")} email (an address ending in ${esc(DOMAIN)})` : "with your email") : `signed in to ${esc(SITE_NAME)}`}, in your own name. One entry per person.</li>
+    <li><b>Check in</b> with a director when you arrive and pay the buy-in. Registering holds your name on the list; checking in puts you in the field.</li>
+    <li><b>Late registration</b> is open through the end of level ${T.late}${be && T.late === be ? " (until the first break)" : ""}. Late entrants get a full starting stack and a random open seat, and don't post a blind to come in.</li>
+    <li><b>Can't make it?</b> Withdraw on the tournament page before it starts, so the list stays right.</li>
+  </ol>
+
+  <h3>3 · Seats and tables</h3>
+  <ol class="num">
+    <li><b>Seats are drawn at random</b> by the site. Sit where you're assigned: your table and seat show on the tournament page and the clock screen.</li>
+    <li><b>The button.</b> At the start (and at the final table), high card deals the first hand.</li>
+    <li><b>Balancing.</b> When one table has two or more players more than another, the player who'd be big blind next at the big table moves to the short one, taking the open seat there.</li>
+    <li><b>Breaking tables.</b> As players bust, tables break in the order the director calls. Their players go to random open seats at the other tables.</li>
+    <li><b>The final table.</b> When ${T.seats} players are left, everyone draws a new seat at one table.</li>
+    <li><b>Be in your seat.</b> You need to be at your seat by the time the last card of the deal is dealt to have a live hand. An empty seat is still dealt in and still posts blinds and antes.</li>
+  </ol>
+
+  <h3>4 · Blinds and the clock</h3>
+  <ol class="num">
+    <li><b>Levels are ${lvMin} minutes.</b> The blinds go up when the clock says so; a hand already dealt plays out at the old blinds, and the new ones start with the next hand.</li>
+    ${af ? `<li><b>Big-blind ante from level ${af}.</b> The player in the big blind also puts in the ante for the whole table. If they can't cover both, the blind comes first and the rest goes to the ante.</li>` : ""}
+    ${be ? `<li><b>Breaks.</b> ${brkMin} minutes after every ${be} levels. The clock stops for nobody: be back in your seat when the break ends.</li>` : ""}
+    <li><b>Color-ups.</b> Once the smallest chip isn't needed for any blind, it's colored up at the break. Leftover chips that don't make a whole new one are raced off: one card per leftover chip, the highest card wins the first new chip, and so on. Nobody gets more than one chip from the race, and nobody can be raced out of the tournament.</li>
+    <li><b>Calling the clock.</b> If someone is taking too long, any player can ask a director for a clock. They then have one minute to act, with a ten-second countdown at the end; no decision by then and the hand is dead.</li>
+  </ol>
+  <div id="rstruct"></div>
+
+  <h3>5 · Playing the hand</h3>
+  <ol class="num">
+    <li><b>Act in turn.</b> What you say in turn is binding: "call," "raise to 3,000," "all in."</li>
+    <li><b>Raises.</b> A raise must be at least as big as the last bet or raise in that round. Say "raise" first, or put the whole amount out in one motion. Going back to your stack for more without saying so is a call.</li>
+    <li><b>One oversized chip</b> put in without a word is a call. To raise with it, say so before it hits the table.</li>
+    <li><b>All in.</b> Once a player is all in and nobody else can act, every hand still in is turned face up, and the board is run out.</li>
+    <li><b>Showdown.</b> Cards speak. To win a pot, you have to show both your hole cards. Anyone at the table can ask to see a hand that was called at the river.</li>
+    <li><b>Protect your hand.</b> Cards that touch the muck are dead.</li>
+    <li><b>Split pots.</b> When a pot won't split evenly, the odd chip goes to the first winner to the left of the button.</li>
+    <li><b>Misdeals.</b> If either of the first two cards is exposed by the dealer, or the button was in the wrong place, the hand is redealt. Once there's been action, it plays.</li>
+    <li><b>One player to a hand.</b> No advice, no talking about a hand that's still being played, and no showing your cards to anyone at the table during it.</li>
+    <li><b>Chips stay visible.</b> Keep your chips on the table in neat stacks, with your biggest chips in front where everyone can see them. You have to say how much you have if a player in the hand asks.</li>
+    <li><b>Phones away</b> while you're in a hand.</li>
+  </ol>
+
+  <h3>6 · Busting out</h3>
+  <ol class="num">
+    <li><b>Your finishing place</b> is set when you bust: the director records it, and it shows on the tournament page.</li>
+    <li><b>Two out on the same hand?</b> Whoever started the hand with more chips finishes higher. If they started with the same, they tie and split the prize money for those places.</li>
+  </ol>
+
+  <h3>7 · Prizes</h3>
+  <ol class="num">
+    <li><b>The prize pool</b> is every buy-in. About the top 15% are paid, in round amounts (whole $5s once the pool is $100 or more):</li>
+  </ol>
+  <table class="paytable"><thead><tr><th>Players</th><th>Paid</th><th>1st</th><th>2nd</th><th>3rd</th><th>4th</th><th>5th</th></tr></thead><tbody>
+    ${paySizes.map((k) => { const p = payoutsFor(k); return `<tr><td>${k}</td><td>${p.length}</td>${[0, 1, 2, 3, 4].map((j) => `<td>${p[j] ? `${p[j].pct}%` : "–"}</td>`).join("")}</tr>`; }).join("")}
+  </tbody></table>
+  <ol class="num" style="margin-top:12px;counter-reset:r 1">
+    <li><b>Deals</b> at the final table need every player left to agree, and a director to approve them. The tournament still plays to one winner, who's the champion.</li>
+    <li><b>The champion</b> gets a badge by their name on ${esc(HOST)}.</li>
+  </ol>
+
+  ${chips.length ? `<h3>Chips</h3><p class="rmuted">Every starting stack:</p><div class="chipsrow" style="grid-template-columns:repeat(${Math.min(chips.length, 4)},1fr)">${chips.map((x) =>
+    `<div><i class="chip ${esc(x.c)}"><span>${x.v >= 1000 ? x.v / 1000 + "K" : x.v}</span></i><b>× ${x.n}</b><small>${esc(x.c[0].toUpperCase() + x.c.slice(1))} · ${n(x.v)}</small></div>`).join("")}</div>` : ""}
+
+  <h3>8 · Conduct</h3>
+  <ol class="num">
+    <li><b>Be a good sport.</b> No slow-rolling, no abuse of other players or the director, and no splashing the pot.</li>
+    <li><b>Penalties.</b> A warning first, then sitting out a number of hands. Cheating or working with another player means you're disqualified, with no refund.</li>
+  </ol>
+  <p class="rmuted" style="margin-top:28px">House rules: <a class="link" href="/rules">${esc(HOST)}/rules</a>. Questions before the night? Ask in the group chat.</p>
+  </div>`;
+  $("rstruct").innerHTML = `<details style="margin-top:14px"><summary class="link" style="cursor:pointer;list-style:none">See the blind structure</summary><div style="margin-top:8px">${structHTML(T)}</div></details>`;
+}
+// The same payout table as the server's (tournament.js), for the rules' examples.
+const PCT = { 1: [100], 2: [65, 35], 3: [50, 30, 20], 4: [45, 27, 17, 11], 5: [40, 25, 16, 11, 8], 6: [37, 23, 15, 11, 8, 6],
+  7: [35, 22, 14, 10, 8, 6, 5], 8: [33, 21, 14, 10, 7, 6, 5, 4], 9: [32, 20, 13, 10, 7, 6, 4, 4, 4], 10: [30, 19, 12, 9, 7, 6, 5, 4, 4, 4] };
+const paidPlaces = (k) => (k < 1 ? 0 : k < 4 ? 1 : k < 10 ? 2 : Math.min(10, Math.max(3, Math.ceil(k * 0.15))));
+const payoutsFor = (k) => (PCT[paidPlaces(k)] || []).map((pct, i) => ({ place: i + 1, pct }));
+
+// ================= the clock screen =================
+let ckBuilt = false, lastI = -1, lastPhase = "", warned = -1, soundOn = false, snowOn = true, idleT;
+try { soundOn = localStorage.getItem("t.sound") === "1"; snowOn = localStorage.getItem("t.snow") !== "0"; } catch {}
+function renderClock() {
+  document.body.classList.add("clockmode");
+  document.title = `Clock · ${S.t.name}`;
+  if (!ckBuilt) {
+    ckBuilt = true;
+    $("ck").hidden = false;
+    $("ck").innerHTML = `<canvas id="snow" aria-hidden="true"></canvas>
+      <div class="cktop"><span class="ckname">${HOLLY}<span id="ckname"></span></span><span id="cktopr"></span></div>
+      <div class="ckbody"><div class="ckmain" id="ckmain"></div><div class="ckside" id="ckside"></div></div>
+      <div><div class="ckstats" id="ckstats"></div><div class="ckctl" id="ckctl"></div></div>`;
+    snow();
+    wake();
+    document.addEventListener("mousemove", unidle); document.addEventListener("touchstart", unidle, { passive: true });
+    document.addEventListener("keydown", clockKeys);
+    unidle();
+  }
+  $("ckname").textContent = S.t.name;
+  paintClock(true);
+}
+function unidle() {
+  document.body.classList.remove("idle"); $("ckctl")?.classList.remove("idle");
+  clearTimeout(idleT); idleT = setTimeout(() => { if (!$("modal").classList.contains("open")) { document.body.classList.add("idle"); $("ckctl")?.classList.add("idle"); } }, 4000);
+}
+function clockKeys(e) {
+  if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "f") { e.preventDefault(); fullscreen(); return; }
+  if (k === "m") { e.preventDefault(); toggleSound(); return; }
+  if (k === "s") { e.preventDefault(); toggleSnow(); return; }
+  if (!S.role) return;
+  const c = clockAt(S.t, now());
+  if (k === " ") { e.preventDefault(); act("clock", { act: c.run ? "pause" : "start" }); }
+  else if (k === "arrowright") { e.preventDefault(); act("clock", { act: "next" }); }
+  else if (k === "arrowleft") { e.preventDefault(); act("clock", { act: "prev" }); }
+  else if (k === "arrowup") { e.preventDefault(); act("clock", { act: "adjust", ms: 60e3 }); }
+  else if (k === "arrowdown") { e.preventDefault(); act("clock", { act: "adjust", ms: -60e3 }); }
+}
+const fullscreen = () => { const d = document; if (d.fullscreenElement) d.exitFullscreen?.(); else (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen)?.call(d.documentElement); };
+function toggleSound() {
+  soundOn = !soundOn;
+  try { localStorage.setItem("t.sound", soundOn ? "1" : "0"); } catch {}
+  if (soundOn) { chime(); toast("Sound on: a chime and the new blinds at each level"); } else toast("Sound off");
+  paintClock(true);
+}
+function toggleSnow() { snowOn = !snowOn; try { localStorage.setItem("t.snow", snowOn ? "1" : "0"); } catch {} paintClock(true); }
+
+function paintClock(full = false) {
+  const T = S.t, L = T.levels, c = clockAt(T, now()), l = L[c.i], C = S.counts;
+  const phase = T.ended ? "ended" : T.started ? "play" : "pre";
+  const P = S.payouts || [];
+  // sound: a chime and the new blinds read out when the level changes; two beeps with a minute to go
+  if (phase === "play" && lastPhase === "play" && c.i !== lastI) announce(L, c.i);
+  if (phase === "play" && c.run && !l.brk && c.left <= 60e3 && c.left > 55e3 && warned !== c.i) { warned = c.i; if (soundOn) { beep(); setTimeout(beep, 350); } }
+  lastI = c.i; lastPhase = phase;
+  const field = C.field, avg = C.alive ? (field * T.stack) / C.alive : 0;
+  $("cktopr").textContent = phase === "play" ? `${T.final ? "Final table · " : ""}${S.lateOpen ? `Late registration through level ${T.late}` : SITE_NAME}` : SITE_NAME;
+  let main = "", side = "";
+  if (phase === "pre") {
+    const seats = (S.entries || []).filter((e) => e.st === "in" && e.tb && !e.bust).sort((a, b) => a.name.localeCompare(b.name));
+    main = `<div class="ckpre"><div class="cklevel">${T.date ? dayLong(T.date) : "Christmas Tournament"}</div>
+      <div class="ckbig">${T.drawn ? "Find your seat" : T.date ? `Starts at ${fmtTime(T.start)}` : "Shuffle up and deal"}</div>
+      <div class="ckwhen">${C.in} registered${C.paid ? ` · ${C.paid} checked in` : ""} · First level ${blinds(L[0])}, ${L[0].min} minutes</div>
+      ${seats.length ? `<div class="seats">${seats.map((e) => `<div><b>${esc(e.name)}</b><span>Table ${e.tb} · Seat ${e.seat}</span></div>`).join("")}</div>` : ""}</div>`;
+  } else if (phase === "ended") {
+    main = `<div class="ckwin">${ORN("Champion")}<div class="cklevel" style="margin-top:2vh">Champion</div><div class="ckbig">${S.champ ? esc(S.champ.name) : "Merry Christmas"}</div>
+      <div class="cknext">${field} players · ${money(field * T.buyin)} prize pool</div></div>`;
+  } else {
+    const nx = nextPlay(L, c.i), tb = toBreak(L, c), last = c.run && c.left <= 60e3 && !l.brk, pct = Math.max(0, Math.min(100, (c.left / (l.min * 60e3)) * 100));
+    main = `<div class="cklevel${l.brk ? " brk" : ""}">${lvLabel(L, c.i)}${c.run ? "" : '<span class="ckpaused">Paused</span>'}</div>
+      <div class="cktime${c.run ? (last ? " last" : "") : " paused"}" id="cktime">${mmss(c.left)}</div>
+      <div class="ckbar${l.brk ? " brk" : last ? " last" : ""}"><i id="ckbar" style="width:${pct}%"></i></div>
+      ${l.brk ? `<div class="ckblinds">${l.note ? esc(l.note) : "Back soon"}</div>` : `<div class="ckblinds">${blinds(l)}</div><div class="ckante">${anteLine(l)}</div>`}
+      <div class="cknext">${nx >= 0 ? `Next <b>${blinds(L[nx])}${L[nx].ante ? ` · ante ${n(L[nx].ante)}` : ""}</b>` : "Last level"}${tb !== null ? ` &nbsp;·&nbsp; Break in <b>${mmss(tb)}</b>` : ""}</div>`;
+  }
+  const stats = phase === "pre" ? [[C.in, "registered"], [money((C.paid || C.in) * T.buyin), C.paid ? "prize pool" : "prize pool if all play"]]
+    : phase === "ended" ? [[field, "players"], [money(field * T.buyin), "prize pool"]]
+    : [[`${C.alive}<span style="color:#71717a;font-weight:600"> / ${field}</span>`, "players left"], [n(avg), `average stack${phase === "play" && !l.brk ? ` · ${Math.round(avg / l.bb)} BB` : ""}`], [money(field * T.buyin), "prize pool"]];
+  side = stats.map(([b, s]) => `<div class="ckstat"><b>${b}</b><span>${s}</span></div>`).join("") +
+    (P.length ? `<div class="ckh">Payouts</div><ol class="ckpay">${P.map((p) => `<li><span>${ordinal(p.place)}</span><b>${money(p.cents)}</b></li>`).join("")}</ol>` : "");
+  // only rebuild what changed (the time and bar move every quarter second; the rest when it changes)
+  const lastMin = phase === "play" && c.run && c.left <= 60e3 && !l.brk;
+  const key = JSON.stringify([phase, c.i, c.run, T.rev, soundOn, snowOn, S.role, S.lateOpen, lastMin, C, P.length]);
+  if (full || key !== paintClock.key) {
+    paintClock.key = key;
+    $("ckmain").innerHTML = main;
+    $("ckside").innerHTML = side;
+    $("ckstats").innerHTML = stats.map(([b, s]) => `<div class="ckstat"><b>${b}</b><span>${s}</span></div>`).join("");
+    const ctl = [`<button data-k="sound" class="${soundOn ? "on" : ""}">${soundOn ? "Sound on" : "Sound off"}</button>`, `<button data-k="snow" class="${snowOn ? "on" : ""}">Snow</button>`, `<button data-k="full">Full screen</button>`];
+    if (S.role && phase !== "ended") ctl.unshift(`<button data-k="prev" aria-label="Previous level">‹ Level</button>`, `<button data-k="minus">−1 min</button>`,
+      `<button data-k="go" class="go">${c.run ? "Pause" : T.started ? "Resume" : "Start"}</button>`, `<button data-k="plus">+1 min</button>`, `<button data-k="next" aria-label="Next level">Level ›</button>`);
+    if (S.role) ctl.push(`<a href="/christmas/run">Run ›</a>`);
+    else ctl.push(`<a href="/christmas">Tournament ›</a>`);
+    $("ckctl").innerHTML = ctl.join("");
+    $("ckctl").onclick = (e) => {
+      const b = e.target.closest("button[data-k]"); if (!b) return;
+      const k = b.dataset.k, cc = clockAt(S.t, now());
+      if (k === "sound") toggleSound(); else if (k === "snow") toggleSnow(); else if (k === "full") fullscreen();
+      else if (k === "go") act("clock", { act: cc.run ? "pause" : "start" });
+      else if (k === "prev") act("clock", { act: "prev" }); else if (k === "next") act("clock", { act: "next" });
+      else if (k === "minus") act("clock", { act: "adjust", ms: -60e3 }); else if (k === "plus") act("clock", { act: "adjust", ms: 60e3 });
+    };
+  } else {
+    const t = $("cktime"), bar = $("ckbar");
+    if (t) { t.textContent = mmss(c.left); t.className = "cktime" + (c.run ? (c.run && c.left <= 60e3 && !l.brk ? " last" : "") : " paused"); }
+    if (bar) bar.style.width = Math.max(0, Math.min(100, (c.left / (l.min * 60e3)) * 100)) + "%";
+    const brk = toBreak(L, c), nxt = document.querySelector(".cknext b:last-child");
+    if (brk !== null && nxt && nxt.previousSibling?.textContent?.includes("Break in")) nxt.textContent = mmss(brk);
+  }
+}
+
+// ---------- sound: a bell-like chime, two beeps, and the blinds read out ----------
+let ac;
+function audio() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); return ac; } catch { return null; } }
+function tone(f, t0, dur, vol = 0.18, type = "sine") {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + t0;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+function chime() { [[1318.5, 0], [1568, 0.16], [2093, 0.32]].forEach(([f, t]) => { tone(f, t, 1.4, 0.16); tone(f * 2.01, t, 0.6, 0.04); }); }
+function beep() { tone(880, 0, 0.18, 0.2, "triangle"); }
+function announce(L, i) {
+  if (!soundOn) return;
+  chime();
+  const l = L[i];
+  const say = l.brk ? `Break. ${l.min} minutes.${l.note ? " " + l.note + "." : ""}` : `Level ${levelNo(L, i)}. Blinds ${n(l.sb)}, ${n(l.bb)}.${l.ante ? ` Ante ${n(l.ante)}.` : ""}`;
+  setTimeout(() => { try { if ("speechSynthesis" in window) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(say); u.rate = 0.95; speechSynthesis.speak(u); } } catch {} }, 1400);
+}
+
+// ---------- snow (light, behind everything; off for reduced motion) ----------
+function snow() {
+  const cv = $("snow"), cx = cv.getContext("2d"), reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let W = 0, H = 0, flakes = [];
+  const size = () => {
+    const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+    const k = Math.round(Math.min(90, (W * H) / 22000));
+    flakes = Array.from({ length: k }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 2.2, v: 0.25 + Math.random() * 0.6, w: Math.random() * Math.PI * 2 }));
+  };
+  size(); addEventListener("resize", size);
+  const frame = () => {
+    cx.clearRect(0, 0, W, H);
+    if (snowOn && !reduce && !document.hidden) {
+      for (const f of flakes) {
+        f.y += f.v; f.w += 0.01; f.x += Math.sin(f.w) * 0.3;
+        if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+        cx.globalAlpha = 0.18 + f.r / 10; cx.beginPath(); cx.arc(f.x, f.y, f.r, 0, Math.PI * 2); cx.fillStyle = "#fff"; cx.fill();
+      }
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+let wl = null;
+async function wake() { try { if (!wl && navigator.wakeLock) { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => (wl = null)); } } catch {} }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (SUB === "clock" || SUB === "run") wake(); load(); } });
+
+// ================= the director's console =================
+let tab = ["players", "tables", "clock", "setup"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "players";
+let pfilter = "all", pquery = "", draft = null, dirty = false, setupDraft = null;
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (SUB === "run" && ["players", "tables", "clock", "setup"].includes(h) && h !== tab) { tab = h; if (S) renderRun(); } });
+function renderRun() {
+  document.title = `Run · ${S.t.name}`;
+  if (!S.role) {
+    let hasKey = false;
+    try { hasKey = !!localStorage.getItem("lb.pin2"); } catch {}
+    $("app").innerHTML = `<header><a class="backbtn" href="/christmas">‹ Tournament</a></header><div class="gate"><h2>For the tournament directors</h2>
+      <p>${hasKey ? "Admin is off on this device." : S.signed ? "Your account isn't on the director list. An admin can add you under Setup." : `Sign in to ${esc(HOST)} with a director's account, or turn Admin on.`}</p>
+      ${hasKey ? '<button class="primary" id="adminon">Turn Admin on</button>' : `<a class="primary" style="display:grid;place-items:center" href="/">Go to ${esc(HOST)}</a>`}</div>`;
+    if ($("adminon")) $("adminon").onclick = () => { try { localStorage.setItem("lb.editing", "1"); pin = localStorage.getItem("lb.pin2"); } catch {} load(); };
+    return;
+  }
+  // a field being typed in (Setup, the structure, search) isn't redrawn under the director's fingers
+  const typing = document.activeElement?.closest?.("#app input, #app textarea, #app select");
+  if (typing && $("runbody")) { sig = ""; return paintRunClock(); }
+  wake();
+  $("app").classList.add("wide");
+  $("app").innerHTML = `<header><a class="backbtn" href="/christmas">‹ Tournament</a><span class="hbtns"><a class="lock" href="/christmas/clock" target="_blank">Clock screen ↗</a></span></header>
+    <a class="mline" href="#clock" id="mline"></a>
+    <nav class="tabs">${[["players", "Players"], ["tables", "Tables"], ["clock", "Clock"], ["setup", "Setup"]].map(([k, l]) => `<a href="#${k}" class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</a>`).join("")}</nav>
+    <div id="runbody"></div>`;
+  $("app").querySelector(".tabs").onclick = (e) => { const a = e.target.closest("[data-tab]"); if (!a) return; e.preventDefault(); tab = a.dataset.tab; history.replaceState(null, "", "#" + tab); renderRun(); };
+  $("mline").onclick = (e) => { e.preventDefault(); tab = "clock"; history.replaceState(null, "", "#clock"); renderRun(); };
+  ({ players: runPlayers, tables: runTables, clock: runClock, setup: runSetup })[tab]();
+  paintRunClock();
+}
+function paintRunClock() {
+  const T = S.t, c = clockAt(T, now()), l = T.levels[c.i], m = $("mline");
+  if (m) m.innerHTML = T.ended ? `<b>Finished</b><span class="grow">${esc(S.champ?.name || "")} wins</span>`
+    : !T.started ? `<b>Not started</b><span class="grow">${S.counts.in} registered · ${S.counts.paid} paid · ${S.counts.here} here</span><span class="tag">Clock ›</span>`
+    : `<b>${mmss(c.left)}</b><span class="grow">${lvLabel(T.levels, c.i)} · ${l.brk ? "Break" : blinds(l)} · ${S.counts.alive} left</span><span class="tag ${c.run ? "g" : ""}">${c.run ? "Running" : "Paused"}</span>`;
+  const mc = $("mclock");
+  if (mc) paintMini(mc);
+}
+
+// --- players: check-in at the door, and everything about one person in a sheet ---
+function runPlayers() {
+  const E = S.entries || [], T = S.t;
+  const F = {
+    all: ["All", (e) => e.st !== "out"],
+    door: ["Not checked in", (e) => (e.st === "in" || e.st === "wait") && !(e.paid && e.here)],
+    playing: ["Playing", (e) => e.st === "in" && e.paid && !e.bust],
+    out: ["Busted", (e) => !!e.bust],
+    wait: ["Waitlist", (e) => e.st === "wait"],
+    gone: ["Withdrawn", (e) => e.st === "out"],
+  };
+  const q = pquery.trim().toLowerCase();
+  const rows = E.filter(F[pfilter][1]).filter((e) => !q || e.name.toLowerCase().includes(q) || (e.email || "").includes(q))
+    .sort((a, b) => (pfilter === "out" ? a.place - b.place : a.name.localeCompare(b.name)));
+  const c = S.counts;
+  $("runbody").innerHTML = `
+    <p class="sub" style="margin-bottom:12px">${c.in} registered${c.wait ? ` · ${c.wait} waitlist` : ""} · <b>${c.paid}</b> paid${T.started ? ` · <b>${c.alive}</b> playing` : ` · ${c.here} here`} · ${money(c.paid * T.buyin)} pool</p>
+    <div class="toolrow"><input class="field sm" id="pq" type="search" placeholder="Search names or emails" value="${esc(pquery)}" autocomplete="off" spellcheck="false">
+      <button class="mini" id="walkin" ${S.lateOpen ? "" : "disabled"}>+ Walk-in</button></div>
+    <div class="chips">${Object.entries(F).filter(([k, [, f]]) => k === "all" || k === pfilter || E.some(f)).map(([k, [l, f]]) => `<button data-f="${k}" class="${pfilter === k ? "on" : ""}">${l}<i>${E.filter(f).length}</i></button>`).join("")}</div>
+    <ol class="list" id="plist">${rows.map((e) => {
+      const st = e.bust ? `<span class="pst">${ordinal(e.place)}</span>` : e.st === "out" ? '<span class="pst">Withdrawn</span>'
+        : e.paid && e.here ? (e.tb ? `<span class="pst on">T${e.tb} · S${e.seat}</span>` : '<span class="pst on">Here</span>')
+        : `<button class="mini" data-ck="${e.id}">Check in</button>`;
+      const sub = [e.email || (e.walk ? "Walk-in" : ""), e.walk && e.email ? "walk-in" : "", e.st === "wait" ? `waitlist #${e.pos}` : "", e.paid && !e.here ? "paid, not here" : "", !e.paid && e.here ? "here, not paid" : ""].filter(Boolean).join(" · ");
+      return `<li class="prow" data-id="${e.id}"><span class="who"><span class="name">${esc(e.name)}</span><span class="delta">${esc(sub)}</span></span>${st}</li>`;
+    }).join("") || `<li class="empty" style="justify-content:center;border:0">${q ? "Nobody by that name" : "Nobody here yet"}</li>`}</ol>`;
+  $("pq").oninput = (e) => { pquery = e.target.value; const pos = e.target.selectionStart; runPlayers(); $("pq").focus(); $("pq").setSelectionRange(pos, pos); };
+  $("runbody").querySelector(".chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { pfilter = b.dataset.f; runPlayers(); } };
+  $("plist").onclick = (e) => {
+    const ck = e.target.closest("[data-ck]");
+    if (ck) { e.stopPropagation(); ck.disabled = true; act("checkin", { id: ck.dataset.ck, paid: true, here: true }); return; }
+    const row = e.target.closest(".prow");
+    if (row) personSheet(row.dataset.id);
+  };
+  $("walkin").onclick = walkinSheet;
+}
+function personSheet(id) {
+  const e = (S.entries || []).find((x) => x.id === id);
+  if (!e) return closeSheet();
+  sheetFor = () => personSheet(id);
+  const T = S.t, out = e.st === "out";
+  const others = T.tables.filter((t) => t !== e.tb);
+  const at = e.at ? new Date(e.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  openSheet(`<h2>${esc(e.name)}</h2>
+    <p class="sub">${[e.email, e.walk ? "walk-in" : at ? `registered ${at}` : "", e.acct && e.acct !== e.name ? `account: ${e.acct}` : "", e.st === "wait" ? `waitlist #${e.pos}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
+    ${out ? "" : `<div class="stack">
+      <div class="seg"><button data-pd="0" class="${e.paid ? "" : "on"}">Not paid</button><button data-pd="1" class="${e.paid ? "on g" : ""}">Paid ${money(T.buyin)}</button></div>
+      <div class="seg"><button data-hr="0" class="${e.here ? "" : "on"}">Not here</button><button data-hr="1" class="${e.here ? "on g" : ""}">Here</button></div>
+    </div>`}
+    ${e.bust ? `<p style="margin:16px 0 0"><b>Out in ${ordinal(e.place)}</b></p>` : e.tb ? `<p style="margin:16px 0 8px"><b>Table ${e.tb} · Seat ${e.seat}</b></p>
+      ${others.length ? `<div class="chips">${others.map((t) => `<button data-mv="${t}">Move to Table ${t}</button>`).join("")}</div>` : ""}`
+      : e.paid && !out && T.drawn ? `<button class="secondary" id="seatme" style="margin-top:14px">Give them a seat</button>` : ""}
+    <div class="stack" style="margin-top:16px">
+      ${e.bust ? `<button class="secondary" id="unbust">Undo bust</button>` : e.paid && e.st === "in" && !out ? `<button class="secondary danger" id="bust">Busted</button>` : ""}
+      ${out ? `<button class="secondary" id="restore">Put them back on the list</button>` : !e.paid ? `<button class="secondary danger" id="remove">Take them off the list</button>` : ""}
+    </div>
+    <button class="link" style="display:block;margin:14px auto 0" id="close">Done</button>`, (sh) => {
+    sh.onclick = (ev) => {
+      const b = ev.target.closest("button"); if (!b) return;
+      if (b.dataset.pd) act("checkin", { id, paid: b.dataset.pd === "1" });
+      else if (b.dataset.hr) act("checkin", { id, here: b.dataset.hr === "1" });
+      else if (b.dataset.mv) act("move", { id, tb: +b.dataset.mv });
+      else if (b.id === "seatme") act("seat", { id });
+      else if (b.id === "unbust") act("unbust", { id });
+      else if (b.id === "restore") act("restore", { id });
+      else if (b.id === "close") closeSheet();
+    };
+    if ($("bust")) twice($("bust"), `${e.name} is out in ${ordinal(S.counts.alive)}?`, async () => { const j = await act("bust", { id }); if (j) closeSheet(); });
+    if ($("remove")) twice($("remove"), "Take them off?", async () => { const j = await act("remove", { id }); if (j) closeSheet(); });
+  });
+}
+function walkinSheet() {
+  sheetFor = null;
+  openSheet(`<h2>Walk-in</h2><p class="sub">Someone who didn't register online. They're added as paid and here${S.t.drawn ? ", and given a seat" : ""}.</p>
+    <form id="wf" class="stack" novalidate><input class="field" id="wname" placeholder="First and last name" autocapitalize="words" autocomplete="off" spellcheck="false">
+    <input class="field" id="wemail" type="email" placeholder="Email (optional)" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <button class="primary">Add them · paid ${money(S.t.buyin)}</button><p class="err" id="werr"></p></form>`, () => {
+    $("wname").focus();
+    $("wf").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try { S = await api("run", { op: "walkin", name: $("wname").value, email: $("wemail").value }); if (S.note) toast(S.note); closeSheet(); render(); }
+      catch (x) { $("werr").textContent = x.message; }
+    };
+  });
+}
+
+// --- tables: the draw, each table's seats, and what to do as players bust ---
+function runTables() {
+  const T = S.t, E = S.entries || [], A = S.advice;
+  const alive = E.filter((e) => e.st === "in" && e.paid && !e.bust);
+  const unseated = alive.filter((e) => !e.tb && e.here);
+  const ready = alive.filter((e) => e.here).length;
+  let adv = "";
+  if (A?.final) adv = `<div class="advice"><p>${A.n} left: time for the final table.</p><div class="row2"><button id="advfinal">Draw the final table</button></div></div>`;
+  else if (A?.brk) adv = `<div class="advice"><p>Break Table ${A.brk}: its ${A.n} player${A.n === 1 ? "" : "s"} fit at the other tables.</p><div class="row2"><button id="advbrk">Break Table ${A.brk}</button></div></div>`;
+  else if (A?.move) adv = `<div class="advice"><p>Table ${A.move.from} has ${A.move.fromN}, Table ${A.move.to} has ${A.move.toN}: move one player from Table ${A.move.from} to Table ${A.move.to}. It's whoever's big blind next.</p><div class="row2"><button id="advpick">Pick who moves</button></div></div>`;
+  $("runbody").innerHTML = `${adv}
+    ${!T.drawn ? `<div class="advice" style="background:var(--soft)"><p>Seats aren't drawn yet. ${ready} paid and here.</p><div class="row2"><button id="draw" ${ready ? "" : "disabled"}>Draw seats for ${ready}</button></div></div>`
+      : !T.started ? `<p class="sub">Seats are drawn: everyone's seat is on the clock screen. <button class="link" id="redraw">Draw again</button></p>` : ""}
+    ${unseated.length && T.drawn ? `<h3 style="margin-top:4px">Waiting for a seat</h3><ol class="list">${unseated.map((e) => `<li><span class="who"><span class="name">${esc(e.name)}</span></span><button class="mini" data-seat="${e.id}">Seat</button></li>`).join("")}</ol><div style="height:14px"></div>` : ""}
+    <div class="tables">${T.tables.map((t) => {
+      const here = alive.filter((e) => e.tb === t), by = new Map(here.map((e) => [e.seat, e]));
+      return `<div class="tcard"><h4>${T.final ? "Final table" : `Table ${t}`}<span>${here.length} / ${T.seats}</span></h4>${Array.from({ length: T.seats }, (_, s) => {
+        const e = by.get(s + 1);
+        return e ? `<button class="seatrow" data-p="${e.id}"><i>${s + 1}</i><span>${esc(e.name)}</span></button>` : `<div class="seatrow open"><i>${s + 1}</i><span>Open</span></div>`;
+      }).join("")}</div>`;
+    }).join("")}</div>
+    ${T.drawn && !T.tables.length ? '<p class="empty">Nobody seated.</p>' : ""}`;
+  const B = $("runbody");
+  B.onclick = (ev) => {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.p) personSheet(b.dataset.p);
+    else if (b.dataset.seat) act("seat", { id: b.dataset.seat });
+    else if (b.id === "draw") act("draw");
+    else if (b.id === "advfinal") act("final");
+    else if (b.id === "advbrk") act("breakTable", { tb: A.brk });
+    else if (b.id === "advpick") moveSheet(A.move.from, A.move.to);
+  };
+  if ($("redraw")) twice($("redraw"), "Draw everyone again?", () => act("draw"));
+}
+function moveSheet(from, to) {
+  const ps = (S.entries || []).filter((e) => e.st === "in" && e.paid && !e.bust && e.tb === from).sort((a, b) => a.seat - b.seat);
+  sheetFor = null;
+  openSheet(`<h2>Table ${from} → Table ${to}</h2><p class="sub">The player who'd be big blind next moves.</p>
+    <ol class="list">${ps.map((e) => `<li class="prow" data-id="${e.id}"><span class="rank">${e.seat}</span><span class="who"><span class="name">${esc(e.name)}</span></span><span class="pst">Move ›</span></li>`).join("")}</ol>`, (sh) => {
+    sh.onclick = async (ev) => { const r = ev.target.closest(".prow"); if (!r) return; const j = await act("move", { id: r.dataset.id, tb: to }); if (j) closeSheet(); };
+  });
+}
+
+// --- the clock: controls, and the structure ---
+function runClock() {
+  const T = S.t;
+  if (!dirty || !draft) { draft = structuredClone(T.levels); dirty = false; }
+  $("runbody").innerHTML = `<div class="mclock" id="mclock"></div>
+    <div class="ctl3"><button data-c="prev">‹ Level</button><button data-c="go" class="go" id="gob"></button><button data-c="next">Level ›</button></div>
+    <div class="ctl3"><button data-c="minus">−1 min</button><button data-c="restart">Restart level</button><button data-c="plus">+1 min</button></div>
+    <p class="sub" style="margin-top:12px">On the clock screen: space starts and pauses, ← → change the level, ↑ ↓ add or take a minute, F is full screen, M turns the sound on (a chime and the new blinds read out).</p>
+    <h3>Structure <small><button class="link" id="reset" type="button">Reset to default</button></small></h3>
+    <div class="lvlh"><span></span><span>Small</span><span>Big</span><span>Ante</span><span>Min</span><span></span></div>
+    <div id="lvls"></div>
+    <div class="row2" style="margin-top:10px"><button class="secondary" id="addl" type="button">+ Level</button><button class="secondary" id="addb" type="button">+ Break</button></div>
+    <button class="primary" id="savel" style="margin-top:12px">Save structure</button>`;
+  drawLevels();
+  paintMini($("mclock"));
+  $("runbody").querySelector(".ctl3").parentElement.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-c]"); if (!b) return;
+    const k = b.dataset.c, c = clockAt(S.t, now());
+    if (k === "go") act("clock", { act: c.run ? "pause" : "start" });
+    else if (k === "minus") act("clock", { act: "adjust", ms: -60e3 }); else if (k === "plus") act("clock", { act: "adjust", ms: 60e3 });
+    else act("clock", { act: k });
+  });
+  $("addl").onclick = () => { const last = [...draft].reverse().find((l) => !l.brk) || LV(100, 200); const r = (x) => Math.round(x / 100) * 100 || 100;
+    draft.push({ sb: r(last.sb * 1.5), bb: r(last.bb * 1.5), ante: last.ante ? r(last.bb * 1.5) : 0, min: last.min }); dirty = true; drawLevels(); };
+  $("addb").onclick = () => { draft.push(BRK()); dirty = true; drawLevels(); };
+  twice($("reset"), "Reset? (then Save)", () => { draft = structuredClone(DEFAULT_LEVELS); dirty = true; drawLevels(); });
+  $("savel").onclick = async () => { const keep = draft; dirty = false; const j = await act("set", { levels: keep }); if (j) toast("Structure saved"); else { draft = keep; dirty = true; } };
+}
+function drawLevels() {
+  const box = $("lvls"); if (!box) return;
+  box.innerHTML = draft.map((l, i) => l.brk
+    ? `<div class="lvl b" data-i="${i}"><i>Break</i><input class="field" data-k="min" inputmode="numeric" value="${l.min}" aria-label="Minutes"><input class="field t" data-k="note" value="${esc(l.note || "")}" placeholder="Note (Color up the 100s)" aria-label="Note"><button class="x" data-x="${i}" aria-label="Remove">×</button></div>`
+    : `<div class="lvl" data-i="${i}"><i>${levelNo(draft, i)}</i>${["sb", "bb", "ante", "min"].map((k) => `<input class="field" data-k="${k}" inputmode="numeric" value="${l[k]}" aria-label="${k}">`).join("")}<button class="x" data-x="${i}" aria-label="Remove">×</button></div>`).join("");
+  box.oninput = (e) => { const f = e.target.closest("[data-k]"), row = e.target.closest("[data-i]"); if (!f || !row) return; const l = draft[+row.dataset.i];
+    l[f.dataset.k] = f.dataset.k === "note" ? f.value : parseInt(f.value.replace(/\D/g, ""), 10) || 0; dirty = true; };
+  box.onclick = (e) => { const x = e.target.closest("[data-x]"); if (x) { draft.splice(+x.dataset.x, 1); dirty = true; drawLevels(); } };
+}
+function paintMini(mc) {
+  const T = S.t, c = clockAt(T, now()), l = T.levels[c.i], nx = nextPlay(T.levels, c.i);
+  mc.className = "mclock" + (c.run ? "" : " paused");
+  mc.innerHTML = `<div class="lv"><span>${T.ended ? "Finished" : lvLabel(T.levels, c.i)}${!T.started ? " · not started" : c.run ? "" : " · Paused"}</span><span>${S.counts.alive} left</span></div>
+    <div class="lt">${mmss(c.left)}</div><div class="lb">${l.brk ? `Break${l.note ? ` <span>· ${esc(l.note)}</span>` : ""}` : `${blinds(l)} <span>· ${anteLine(l)}</span>`}</div>
+    ${nx >= 0 ? `<div class="lv" style="margin-top:8px"><span>Next ${blinds(T.levels[nx])}</span></div>` : ""}`;
+  const g = $("gob"); if (g) g.textContent = T.ended ? "Over" : c.run ? "Pause" : T.started ? "Resume" : "Start";
+}
+
+// --- setup: the event, registration, the game, directors, email ---
+function runSetup() {
+  const T = S.t;
+  const d = (setupDraft ||= { name: T.name, date: T.date, start: T.start, place: T.place, note: T.note, open: T.open, cap: T.cap, late: T.late,
+    buyin: T.buyin, stack: T.stack, seats: T.seats, chips: structuredClone(T.chips), replyTo: S.replyToSet ? S.replyTo : "" });
+  const total = d.chips.reduce((a, x) => a + x.v * x.n, 0), forN = Math.max(S.counts.field, S.counts.in, 1);
+  $("runbody").innerHTML = `<form class="form" id="sf" novalidate>
+    <h3 style="margin-top:6px">Event</h3>
+    <label for="s_name">Name</label><input class="field" id="s_name" value="${esc(d.name)}" maxlength="60">
+    <div class="row2" style="margin-top:14px"><div><label for="s_date">Date</label><input class="field" id="s_date" type="date" value="${esc(d.date)}"></div>
+      <div><label for="s_start">Starts</label><input class="field" id="s_start" type="time" value="${esc(d.start)}"></div></div>
+    <label for="s_place">Where</label><input class="field" id="s_place" value="${esc(d.place)}" maxlength="80" placeholder="Common room">
+    <label for="s_note">Note on the page</label><textarea class="field" id="s_note" maxlength="400" placeholder="Anything people should know (optional)">${esc(d.note)}</textarea>
+    <h3>Registration</h3>
+    <div class="seg" id="s_open"><button type="button" data-v="0" class="${d.open ? "" : "on"}">Closed</button><button type="button" data-v="1" class="${d.open ? "on g" : ""}">Open</button></div>
+    <p class="help">${d.date ? "" : "Set the date before you open it. "}Online registration closes on its own when late registration does.</p>
+    <div class="row2" style="margin-top:14px"><div><label for="s_cap">Cap (0 for none)</label><input class="field" id="s_cap" inputmode="numeric" value="${d.cap}"></div>
+      <div><label for="s_late">Late reg through level</label><input class="field" id="s_late" inputmode="numeric" value="${d.late}"></div></div>
+    <h3>Game</h3>
+    <div class="row2"><div><label for="s_buyin">Buy-in ($)</label><input class="field" id="s_buyin" inputmode="decimal" value="${d.buyin / 100}" ${T.started ? "disabled" : ""}></div>
+      <div><label for="s_stack">Starting stack</label><input class="field" id="s_stack" inputmode="numeric" value="${d.stack}" ${T.started ? "disabled" : ""}></div></div>
+    <label for="s_seats">Seats a table</label><input class="field" id="s_seats" inputmode="numeric" value="${d.seats}" ${T.started ? "disabled" : ""}>
+    <label>Chips in a starting stack <span style="font-weight:500">(color, value, how many)</span></label>
+    <div id="s_chips">${d.chips.map((x, i) => `<div class="crow" data-i="${i}"><input class="field" data-k="c" value="${esc(x.c)}" aria-label="Color"><input class="field" data-k="v" inputmode="numeric" value="${x.v}" aria-label="Value"><input class="field" data-k="n" inputmode="numeric" value="${x.n}" aria-label="How many"><button type="button" class="x" data-x="${i}" aria-label="Remove">×</button></div>`).join("")}</div>
+    <button type="button" class="link" id="s_addchip">+ Color</button>
+    <p class="help ${total === d.stack ? "" : "bad"}" id="s_total">${chipHelp(d, total, forN)}</p>
+    <h3>Email</h3>
+    <label for="s_reply" ${S.mail ? "" : "hidden"}>Replies go to</label><input class="field" id="s_reply" ${S.mail ? "" : "hidden"} type="email" value="${esc(d.replyTo)}" placeholder="${esc(S.replyTo || "you@example.com")}" autocapitalize="off" spellcheck="false">
+    <p class="help">${S.mail ? `Codes, confirmations and the morning-of reminder come from ${esc(S.from || "the site")}.` : "Email isn't set up on this site, so people register signed in to the site (see the README to turn email on)."}${S.replyTo && !S.replyToSet ? ` Replies go to ${esc(S.replyTo)} unless you set another address.` : ""}</p>
+    <button class="primary" style="margin-top:18px">Save</button><p class="err" id="s_err"></p>
+  </form>
+  ${S.mail ? '<div class="row2" style="margin-top:10px"><button class="secondary" id="s_test">Send a test email</button><button class="secondary" id="s_mail">Email everyone…</button></div>' : ""}
+  ${S.role === "admin" ? `<h3>Directors</h3><p class="sub" style="margin-bottom:6px">Site admins direct it already. These accounts can too, signed in.</p>
+    <div class="dirs">${S.directors.map((x, i) => `<span>${esc(x)}<button data-dx="${i}" aria-label="Remove ${esc(x)}">×</button></span>`).join("") || '<span class="muted" style="background:none;padding-left:0">Nobody yet</span>'}</div>
+    <form id="df" class="toolrow" style="margin-top:10px" novalidate><input class="field sm" id="dname" list="accts" placeholder="Their account's name" autocomplete="off" spellcheck="false"><datalist id="accts"></datalist><button class="mini">Add</button></form>` : ""}`;
+  const f = $("sf");
+  const sync = () => {
+    d.name = $("s_name").value; d.date = $("s_date").value; d.start = $("s_start").value || "19:00"; d.place = $("s_place").value; d.note = $("s_note").value;
+    d.cap = parseInt($("s_cap").value, 10) || 0; d.late = parseInt($("s_late").value, 10) || 0; d.replyTo = $("s_reply").value.trim();
+    if (!T.started) { d.buyin = Math.round(parseFloat($("s_buyin").value || "0") * 100); d.stack = parseInt(($("s_stack").value || "").replace(/\D/g, ""), 10) || 0; d.seats = parseInt($("s_seats").value, 10) || 0; }
+    const t = d.chips.reduce((a, x) => a + x.v * x.n, 0); $("s_total").className = "help" + (t === d.stack ? "" : " bad"); $("s_total").textContent = chipHelp(d, t, forN);
+  };
+  f.oninput = (e) => {
+    const cf = e.target.closest("#s_chips [data-k]");
+    if (cf) { const x = d.chips[+cf.closest("[data-i]").dataset.i]; x[cf.dataset.k] = cf.dataset.k === "c" ? cf.value.trim().toLowerCase() : parseInt(cf.value.replace(/\D/g, ""), 10) || 0; }
+    sync();
+  };
+  $("s_open").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; d.open = b.dataset.v === "1"; $("s_open").querySelectorAll("button").forEach((x) => (x.className = x === b ? "on" + (d.open ? " g" : "") : "")); };
+  $("s_chips").onclick = (e) => { const x = e.target.closest("[data-x]"); if (x) { sync(); d.chips.splice(+x.dataset.x, 1); runSetup(); } };
+  $("s_addchip").onclick = () => { sync(); d.chips.push({ c: "blue", v: 1000, n: 0 }); runSetup(); };
+  f.onsubmit = async (e) => {
+    e.preventDefault(); sync(); $("s_err").textContent = "";
+    if (d.open && !d.date) { $("s_err").textContent = "Set the date before you open registration"; return; }
+    const body = { name: d.name, date: d.date, start: d.start, place: d.place, note: d.note, open: d.open, cap: d.cap, late: d.late, chips: d.chips.filter((x) => x.c && x.v), replyTo: d.replyTo,
+      ...(T.started ? {} : { buyin: d.buyin, stack: d.stack, seats: d.seats }) };
+    try { S = await api("run", { op: "set", ...body }); setupDraft = null; toast("Saved"); render(); } catch (x) { $("s_err").textContent = x.message; }
+  };
+  if ($("s_test")) { $("s_test").onclick = () => act("test"); $("s_mail").onclick = mailSheet; }
+  if ($("df")) {
+    fetch("/api/profiles", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).then((ps) => { if ($("accts")) $("accts").innerHTML = ps.map((p) => `<option value="${esc(p.name)}">`).join(""); }).catch(() => {});
+    $("df").onsubmit = (e) => { e.preventDefault(); const v = $("dname").value.trim(); if (v) act("directors", { names: [...S.directors, v] }); };
+    $("runbody").querySelector(".dirs").onclick = (e) => { const b = e.target.closest("[data-dx]"); if (b) act("directors", { names: S.directors.filter((_, i) => i !== +b.dataset.dx) }); };
+  }
+}
+function chipHelp(d, total, forN) {
+  const add = total === d.stack ? `Adds up to ${n(total)} ✓` : `Adds up to ${n(total)}, not ${n(d.stack)}`;
+  const need = d.chips.filter((x) => x.n).map((x) => `${n(x.n * forN)} ${x.c}`).join(", ");
+  return `${add}. For ${forN} player${forN === 1 ? "" : "s"} you need ${need || "no chips"}.`;
+}
+function mailSheet() {
+  sheetFor = null;
+  const c = S.counts;
+  openSheet(`<h2>Email everyone</h2><p class="sub">Each person gets their own copy from ${esc(S.from || "the site")}${S.replyTo ? `; replies go to ${esc(S.replyTo)}` : ""}.</p>
+    <form id="mf" class="stack" novalidate>
+      <div class="seg" id="mto"><button type="button" data-v="in" class="on">Registered · ${c.in}</button><button type="button" data-v="wait" ${c.wait ? "" : "disabled"}>Waitlist · ${c.wait}</button><button type="button" data-v="all">Both · ${c.in + c.wait}</button></div>
+      <input class="field" id="msub" placeholder="Subject" maxlength="120" value="${esc(S.t.date ? `${S.t.name}: ${dayShort(S.t.date)} at ${fmtTime(S.t.start)}` : "")}">
+      <textarea class="field" id="mmsg" maxlength="4000" placeholder="Message" style="height:160px"></textarea>
+      <button class="primary" id="msend">Send</button><p class="err" id="merr"></p></form>`, () => {
+    let to = "in";
+    $("mto").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b || b.disabled) return; to = b.dataset.v; $("mto").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
+    const send = $("msend");
+    $("mf").onsubmit = (e) => e.preventDefault();
+    twice(send, "Send it?", async () => {
+      send.disabled = true;
+      try { S = await api("run", { op: "email", to, subject: $("msub").value, message: $("mmsg").value }); toast(S.note || "Sent"); closeSheet(); render(); }
+      catch (x) { $("merr").textContent = x.message; send.disabled = false; }
+    });
+  });
+}
+
+// ---------- start ----------
+load();
+// keep up with the room: the clock and the console every 4 seconds, the page every 15
+setInterval(() => { if (!document.hidden) load(); }, SUB === "clock" || SUB === "run" ? 4000 : 15000);
+setInterval(() => {
+  if (!S) return;
+  if (SUB === "clock") paintClock();
+  else if (SUB === "run") paintRunClock();
+  else if (!SUB && S.t.started && !S.t.ended) paintLive();
+}, 250);
+</script>
+</body>
+</html>
