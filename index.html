@@ -1156,8 +1156,8 @@ function totals(keep = () => true) {
 
 // ---------- seasons ----------
 // A season is a calendar month, except December and January (half of it winter break), which are one: Dec–Jan,
-// keyed by its December ("2026-12"). Each season starts everyone at $0: the Leaderboard and someone's page show
-// the season (someone's page also has an All time tab); all-time records are on Stats.
+// keyed by its December ("2026-12"). Each season starts everyone at $0: the Leaderboard and someone's page open on
+// the season, and each has an All time tab too; all-time records are on Stats.
 const seasonOf = (d) => { const [y, m] = d.split("-"); return m === "01" ? `${+y - 1}-12` : `${y}-${m}`; };
 // This season: today's in New York (a new one starts at midnight on the 1st; a game that runs past it still counts in its own night's).
 const thisSeason = () => seasonOf(board.nights.reduce((a, n) => (n.date > a ? n.date : a), latestNight()));
@@ -1182,6 +1182,8 @@ function seasonChamps() {
   }
   return out;
 }
+// What someone's won, from the seasons they were champion of (oldest first): "Nov champion", "Nov and Feb champion", "Won 3 seasons, latest Mar".
+const champTitle = (won) => (won.length <= 2 ? `${won.map((k) => seasonName(k)).join(" and ")} champion` : `Won ${won.length} seasons, latest ${seasonName(won.at(-1))}`);
 // 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 // Where everyone who played season k finished (this season: where they stand so far; "all": all time), in the
@@ -1217,7 +1219,7 @@ const SCREEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 let view = "games", ni = 0; // ni indexes sortedNights(), newest first
 let lbOpen = false; // the Leaderboard's who-hasn't-played-yet rows, opened (see render)
-let season = ""; // the season picked on the Leaderboard ("2026-11", "2026-12" for Dec–Jan), "" for this one
+let season = ""; // the season picked on the Leaderboard ("2026-11", "2026-12" for Dec–Jan, "all" for All time), "" for this one
 let part = { date: "", key: "" }; // a table picked on that night's results ("" is the whole night)
 // A refresh keeps your place: the night and table open in Results and how far down you were (this tab
 // only). Put back once the board has loaded (see load). A link opened in a new tab brings this tab's
@@ -1399,30 +1401,37 @@ function render() {
   if (view === "games") return renderGames();
   if (view === "stats") return renderStats();
   if (view === "admin") { $("list").innerHTML = ""; $("meta").textContent = ""; return renderAdmin(); }
-  // Seasons: this one (open first, even before anyone's played) and each earlier one with a night. No All time: that's on Stats.
+  // Tabs: this season (open first, even before anyone's played), each earlier one with a night, newest first, then All time
+  // (every night added up). With only one season so far there are no tabs: All time would be the same.
   const cur = thisSeason(), seasons = [...new Set([cur, ...board.nights.map((n) => seasonOf(n.date))])].sort().reverse();
-  if (!seasons.includes(season)) season = cur;
-  const now = season === cur, keep = (n) => seasonOf(n.date) === season;
+  if (!(seasons.includes(season) || (season === "all" && seasons.length > 1))) season = cur;
+  const all = season === "all", now = season === cur, keep = all ? () => true : (n) => seasonOf(n.date) === season;
   $("ntabs").hidden = seasons.length < 2;
-  $("ntabs").innerHTML = seasons.length < 2 ? "" : seasons.map((k) => `<button type="button" data-m="${k}" class="${k === season ? "on" : ""}">${seasonName(k)}</button>`).join("");
+  $("ntabs").innerHTML = seasons.length < 2 ? "" : [...seasons, "all"].map((k) => `<button type="button" data-m="${k}" class="${k === season ? "on" : ""}" aria-pressed="${k === season}">${k === "all" ? "All time" : seasonName(k)}</button>`).join("");
   const t = totals(keep), played = playedIds(keep), ever = playedIds();
   const off = sortedNights().filter((n) => keep(n) && nightSum(n) && !playing(n));
   const allSum = board.nights.filter(keep).reduce((a, n) => a + (playing(n) ? 0 : nightSum(n)), 0);
   // This season starts everyone who's ever played at $0 (in Admin, everyone on the board, so + works for anyone); an earlier
   // season shows who played in it. Last season's champion wears a crown all through this one; an earlier season's, on its tab.
   // Once someone's played this season, who hasn't yet folds into one line under everyone who has ("57 more haven't played
-  // yet"), Admin too; a tap opens them. Before anyone's played, everyone shows at $0.
+  // yet"), Admin too; a tap opens them. Before anyone's played, everyone shows at $0. All time ranks everyone who's ever
+  // played by every night added up (in Admin, who never has folds under them), with a crown on everyone who's won a season.
   const ps = board.people
-    .filter((p) => (now ? pin || ever.has(p.id) : played.has(p.id)))
+    .filter((p) => (now || all ? pin || ever.has(p.id) : played.has(p.id)))
     .sort((a, b) => played.has(b.id) - played.has(a.id) || t.get(b.id) - t.get(a.id) || a.name.localeCompare(b.name));
   const idle = played.size ? ps.filter((p) => !played.has(p.id)).length : 0;
-  const crownK = now ? seasons.find((k) => k < cur) : season, crowned = (crownK && seasonChamps().get(crownK)) || [];
+  const champs = seasonChamps(), crownK = now ? seasons.find((k) => k < cur) : season;
+  const crown = (id) => {
+    if (!all) return (champs.get(crownK) || []).includes(id) ? crownSvg(`${seasonName(crownK)} champion`) : "";
+    const won = [...champs.keys()].filter((k) => champs.get(k).includes(id));
+    return won.length ? crownSvg(champTitle(won)) : "";
+  };
   let place = 0;
   const short = pin ? board.people.filter(oneName).length : 0;
   const row = (p) => {
     const line = ever.has(p.id) ? "" : '<span class="delta">No games yet</span>';
-    if (played.has(p.id)) place++; // only who's played this season gets a place
-    const marks = (p.harvard ? VERIFIED : "") + (crowned.includes(p.id) ? crownSvg(`${seasonName(crownK)} champion`) : "") + tChampMark(p);
+    if (played.has(p.id)) place++; // only who's played this season (on All time, ever) gets a place
+    const marks = (p.harvard ? VERIFIED : "") + crown(p.id) + tChampMark(p);
     return `<li class="tap${played.has(p.id) ? "" : " idle"}" data-id="${p.id}"><a class="cover" href="${personUrl(p)}" aria-label="${esc(p.name)}"></a>
       <span class="rank">${played.has(p.id) ? place : ""}</span>
       <span class="who">${marks ? `<span class="name marked"><span>${esc(p.name)}</span>${marks}</span>` : `<span class="name">${esc(p.name)}</span>`}${line}</span>
@@ -2111,8 +2120,8 @@ function renderPerson() {
   // Admin: a deactivated account says so up top (deactivating is under Admin → Accounts)
   const acct = pin ? accounts.find((a) => a.status !== "pending" && byName(a.name) === p) : null, dead = acct?.status === "deactivated";
   const bio = prof?.bio?.trim() || "";
-  // A season's champion says so first, for good: "Nov champion", "Nov and Feb champion", "Won 3 seasons, latest Mar".
-  const champ = won.length && crownSvg() + (won.length <= 2 ? `${won.map((k) => seasonName(k)).join(" and ")} champion` : `Won ${won.length} seasons, latest ${seasonName(won.at(-1))}`);
+  // A season's champion says so first, for good (see champTitle).
+  const champ = won.length && crownSvg() + champTitle(won);
   const tc = tChamp()?.id === id && `<span class="tchamp">${ornSvg(`${tourney.t.name} champion`)}${esc(tourney.t.name)} champion</span>`;
   const sub = [dead && "Deactivated", champ, tc, role, aka.length && `${role || dead || champ ? "also" : "Also"} goes by ${esc(aka.join(", "))}`].filter(Boolean).join(" · ");
   // A one-line public note joins that line after a dot; a longer one keeps its own paragraph.
