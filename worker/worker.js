@@ -328,6 +328,27 @@ const NUMBERS_OFF = "numbers-off"; // numbersOff has run
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUS = ["in", "maybe", "out"];
 
+
+// ---------- Seat alerts (web push) ----------
+// Someone on a live table's waitlist can ask to be told when a seat opens (the page's Notify me). The push carries no
+// message (so nothing to encrypt): sw.js shows "A seat opened" and opens the site. Needs VAPID_KEY, a P-256 private JWK
+// (wrangler secret put VAPID_KEY); without it the button never shows.
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const vapidJwk = (env) => { try { return env.VAPID_KEY ? JSON.parse(env.VAPID_KEY) : null; } catch { return null; } };
+const vapidPublic = (jwk) => b64u(new Uint8Array([4, ...unb64u(jwk.x), ...unb64u(jwk.y)]));
+async function sendPush(env, sub) {
+  const jwk = vapidJwk(env); if (!jwk) return 0;
+  const aud = new URL(sub.endpoint).origin, enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const head = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "https://" + (env.HOME || "example.com").replace(/^https?:\/\//, "") });
+  const key = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, d: jwk.d }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(head));
+  const r = await fetch(sub.endpoint, { method: "POST", headers: { authorization: `vapid t=${head}.${b64u(sig)}, k=${vapidPublic(jwk)}`, ttl: "1800", urgency: "high", "content-length": "0" } });
+  return r.status;
+}
+const SW_JS = `self.addEventListener("push", (e) => e.waitUntil(self.registration.showNotification("A seat opened", { body: "You're up off the waitlist. Head to the table.", icon: "/icon.png", tag: "seat" })));
+self.addEventListener("notificationclick", (e) => { e.notification.close(); e.waitUntil(clients.matchAll({ type: "window" }).then((w) => (w[0] ? w[0].focus() : clients.openWindow("/")))); });`;
+
 export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -616,6 +637,36 @@ export class Store extends DurableObject {
   }
   // Archives whatever's due on the way (see archive below), so it happens on the first read after;
   // likewise tables' records of someone since merged (see fixSettled).
+  // Seat alerts: subscriptions by account name (lowercase), and who was waiting / seated at each live table at the last look.
+  async pushSave(name, sub) {
+    const all = (await this.ctx.storage.get("push")) || {}, k = name.toLowerCase();
+    all[k] = [...(all[k] || []).filter((x) => x.endpoint !== sub.endpoint), { endpoint: sub.endpoint }].slice(-5);
+    await this.ctx.storage.put("push", all); return { ok: true };
+  }
+  async pushDrop(name, endpoint) {
+    const all = (await this.ctx.storage.get("push")) || {}, k = name.toLowerCase();
+    all[k] = (all[k] || []).filter((x) => !endpoint || x.endpoint !== endpoint); if (!all[k].length) delete all[k];
+    await this.ctx.storage.put("push", all); return { ok: true };
+  }
+  // Anyone waiting at the last look who has a seat now gets a push. Runs on every save and every read (the page asks every
+  // few seconds), so a held seat running out (see HOLD) is caught too.
+  async #seatCheck(all) {
+    if (!vapidJwk(this.env)) return;
+    const was = (await this.ctx.storage.get("seatSeen")) || {}, now = {}, tell = [];
+    for (const g of all) {
+      if (g.archived || !g.rsvps.some((r) => r.status === "in" && r.here)) continue;
+      const { seated, waiting } = seating(g), lc = (r) => r.name.toLowerCase();
+      now[g.id] = waiting.map(lc);
+      for (const r of seated) if (was[g.id]?.includes(lc(r))) tell.push(lc(r));
+    }
+    if (JSON.stringify(now) !== JSON.stringify(was)) await this.ctx.storage.put("seatSeen", now);
+    if (!tell.length) return;
+    const subs = (await this.ctx.storage.get("push")) || {};
+    for (const k of tell) for (const sub of subs[k] || []) {
+      const st = await sendPush(this.env, sub).catch(() => 0);
+      if (st === 404 || st === 410) await this.pushDrop(k, sub.endpoint);
+    }
+  }
   async list() {
     await this.fixSettled(); // cheap when nothing needs it
     await this.zerosBack(); // once
@@ -644,6 +695,7 @@ export class Store extends DurableObject {
       const next = all.map((g) => (g.archived ? g : oneEach(g, same, canon)));
       if (next.some((g, i) => g !== all[i])) { all = next; await this.ctx.storage.put(GAMES, all); }
     }
+    await this.#seatCheck(all).catch((e) => console.error("seat check", e));
     return all;
   }
   // A game nobody said I'm in to, alone on its night (most of the ones that go up every morning), is
@@ -655,6 +707,7 @@ export class Store extends DurableObject {
     games = games.filter((g) => !empty(g) || games.some((x) => x !== g && x.date === g.date))
       .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)).slice(-300);
     await this.ctx.storage.put(GAMES, games);
+    await this.#seatCheck(games).catch((e) => console.error("seat check", e));
     return games;
   }
   // → { games } or { error, status }. gone: the names the host crossed off. The sheet changes the game's
@@ -1862,6 +1915,17 @@ const routes = {
     const v = /\/api(\/|$)/.test(path) && (await viewer(req, env));
     if (v === null) return json({ error: "Sign in" }, 401);
 
+    // Seat alerts: GET the key to subscribe with; POST { endpoint } to turn them on for this account, DELETE to turn off.
+    if (path.endsWith("/api/push")) {
+      const jwk = vapidJwk(env); if (!jwk) return json({ error: "Not found" }, 404);
+      if (req.method === "GET") return json({ key: vapidPublic(jwk) });
+      if (!v.name) return json({ error: "Sign in with your account" }, 401);
+      let body = {}; try { body = await req.json(); } catch {}
+      const ep = typeof body?.endpoint === "string" && /^https:\/\//.test(body.endpoint) && body.endpoint.length < 1000 ? body.endpoint : null;
+      if (req.method === "POST") return ep ? json(await store(env).pushSave(v.name, { endpoint: ep })) : json({ error: "Bad request" }, 400);
+      if (req.method === "DELETE") return json(await store(env).pushDrop(v.name, ep));
+      return json({ error: "Method not allowed" }, 405);
+    }
     // The Blitz tab (a site with BLITZ_URL): a signed id for this member, so the game (BLITZ_URL/blitz, framed) posts
     // every run under one player and this account's name. pid comes from when the account was made, so it survives a
     // rename; the signature lasts a week, and the game's server checks it with /api/blitz-check.
@@ -2410,6 +2474,7 @@ async function page(req, env) {
   // The home-screen app is the whole site and opens at its front page. Without this, iOS makes the app only the folder
   // of the page it was added from (/christmas/ from a tournament page), and shows the rest of the site with browser
   // buttons (an X, the address, a toolbar) instead of as the app.
+  if (rest === "sw.js") return new Response(SW_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
   if (rest === "manifest.webmanifest") return new Response(JSON.stringify({ name: site.name || "Poker", short_name: site.name || "Poker",
     id: dir, start_url: dir, scope: dir, display: "standalone", icons: [{ src: dir + "icon.png", sizes: "180x180", type: "image/png" }] }),
     { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } });
