@@ -482,7 +482,7 @@ button.pill { text-align: left; }
 .hsbar { display: flex; align-items: center; margin: -4px 0 16px; border-radius: 14px; background: var(--soft); }
 .hsbar[hidden] { display: none; }
 #hsgo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0 10px 10px; text-align: left; }
-#hsgo img { flex: none; width: 40px; height: 40px; border-radius: 9px; }
+#hsgo img { flex: none; width: 40px; height: 40px; border-radius: 9px; box-shadow: 0 0 0 1px var(--line); }
 #hsgo > span { display: flex; flex-direction: column; min-width: 0; }
 #hsgo b { font-size: 15px; font-weight: 600; line-height: 1.3; }
 #hsgo small { color: var(--muted); font-size: 13px; line-height: 1.3; margin-top: 1px; }
@@ -506,6 +506,8 @@ button.pill { text-align: left; }
 .aka .crown { margin: 0 4px 0 0; }
 .aka .hot { margin: 0 4px 0 0; }
 .h2h { margin-top: 18px; }
+.h2hl { margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
+.h2hl b { font-weight: 600; color: var(--fg); } .h2hl b.up { color: var(--up); } .h2hl b.down { color: var(--down); }
 #list li.recap { display: block; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px; background: var(--soft); border: 0; }
 .recap p { margin: 3px 0; font-size: 14px; line-height: 1.4; }
 .recap .plabel { margin: 0 0 6px; }
@@ -1092,7 +1094,8 @@ const dayBefore = (d) => { const x = new Date(d + "T12:00"); x.setDate(x.getDate
 const dateLabel = (d, opts = { weekday: "short", month: "short", day: "numeric" }) =>
   new Date(d + "T12:00").toLocaleDateString("en-US", opts);
 const nightName = (d) =>
-  d === tonight() ? "Tonight" : d === dayBefore(tonight()) ? "Last night" : d === latestNight() ? "Today" : d === shiftDate(tonight(), 1) ? "Tomorrow" : dateLabel(d);
+  // labels go by the game day, which turns over at 6am like the Games tab's (tonight() turns at noon: it's for what a new result defaults to)
+  d === gameToday() ? "Tonight" : d === dayBefore(gameToday()) ? "Last night" : d === latestNight() ? "Today" : d === shiftDate(gameToday(), 1) ? "Tomorrow" : dateLabel(d);
 const person = (id) => board.people.find((p) => p.id === id);
 // aka = other names someone shows up as (Venmo name, real name). Typing or importing any of
 // them counts as that person, and the board always shows their main name. So does any one
@@ -2169,8 +2172,8 @@ function headToHead(p) {
   }
   const first = (q) => esc(q.name.split(" ")[0]), them = vs === mineId ? "You" : first(person(vs));
   return `<div class="h2h"><p class="plabel">Head to head</p>${pick}
-    <p class="psum">${nightsWord(a + b + even)} together · <b>${first(p)}</b> ahead ${a} · <b>${them}</b> ahead ${b}${even ? ` · ${even} even` : ""}</p>
-    <p class="psum">Those nights: ${first(p)} <b class="${cls(ta)}">${fmt(ta)}</b> · ${them} <b class="${cls(tb)}">${fmt(tb)}</b></p></div>`;
+    <p class="h2hl">${nightsWord(a + b + even)} together · <b>${first(p)}</b> ahead ${a} · <b>${them}</b> ahead ${b}${even ? ` · ${even} even` : ""}</p>
+    <p class="h2hl">Those nights: ${first(p)} <b class="${cls(ta)}">${fmt(ta)}</b> · ${them} <b class="${cls(tb)}">${fmt(tb)}</b></p></div>`;
 }
 let pSeason = { id: null, k: "" }; // the tab picked on someone's page (a season, or "all"), kept until you open someone else's
 function renderPerson() {
