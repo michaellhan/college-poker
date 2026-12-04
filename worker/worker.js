@@ -140,6 +140,8 @@ import PREVIEW_PNG from "../preview.png";
 import TOURNEY_HTML from "../tournament.html";
 import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE } from "./tournament.js";
 export { Tourney };
+// Benched (Dec 2026): /christmas, its API, link atop Games and reminders are off. Set true to bring it back; its data stays.
+const TOURNEY_ON = false;
 
 const KEY = "board";
 const NOTES = "notes";
@@ -1848,6 +1850,7 @@ const routes = {
       return json({ ok });
     }
     // The tournament's API takes anyone (people outside the group register there); it decides what each one sees.
+    if (/\/api\/t(\/\w+)?$/.test(path) && !TOURNEY_ON) return new Response("Not found", { status: 404 });
     if (/\/api\/t(\/\w+)?$/.test(path)) return tourneyRoute(req, env, path, async (r) => {
       // admins direct it: Admin on (the PIN or an admin key), or simply signed in to an admin's (or the owner's) account
       const st = store(env), s = await st.session(tokenOf(r));
@@ -2283,7 +2286,7 @@ export default {
     await store(env).pruneLog();
     await store(env).nightly(today);
     // the tournament's day: a reminder to everyone registered
-    try { await tourneyCron(env, today, tourneySite(site, env)); } catch (e) { console.error("tournament cron", e); }
+    if (TOURNEY_ON) try { await tourneyCron(env, today, tourneySite(site, env)); } catch (e) { console.error("tournament cron", e); }
   },
 };
 
@@ -2410,6 +2413,7 @@ async function page(req, env) {
   if (rest === "manifest.webmanifest") return new Response(JSON.stringify({ name: site.name || "Poker", short_name: site.name || "Poker",
     id: dir, start_url: dir, scope: dir, display: "standalone", icons: [{ src: dir + "icon.png", sizes: "180x180", type: "image/png" }] }),
     { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } });
+  if (TOURNEY_PAGE.test(rest) && !TOURNEY_ON) return Response.redirect(new URL(dir, url), 302);
   if (TOURNEY_PAGE.test(rest)) return branded(await tourneyPage(req, env, TOURNEY_HTML, tourneySite(site, env, url)), site, env); // anyone, signed in or not
   const m = rest.match(/^([a-z0-9-]*)(\/?)$/);
   if (!m) return notFound();
