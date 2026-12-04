@@ -1,7 +1,8 @@
 # College Poker
 
 A website for running poker nights at your college: RSVPs for tonight's game, a table screen for buy-ins and
-cash-outs, who owes the bank what, a leaderboard by season, stats, and a tournament page with a blind clock.
+cash-outs, who owes the bank what (with Venmo links), a leaderboard by season with recaps and streaks, stats,
+head to head on everyone's page, and push alerts when a waitlisted seat opens.
 It runs free on Cloudflare, and setting it up takes about five minutes.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/michaellhan/college-poker)
@@ -66,6 +67,16 @@ to set it up.
 - **Import from photos**: Admin can read results from Venmo screenshots or a whiteboard photo using Claude. Get an
   API key at [console.anthropic.com](https://console.anthropic.com), then run `npx wrangler secret put
   ANTHROPIC_API_KEY` (or add it under the worker's **Settings → Variables and Secrets**).
+- **Seat alerts**: people on a full table's waitlist can tap **Notify me** to get a push when a seat opens (on
+  phones, from the home-screen app). Make a key once and store it:
+
+  ```bash
+  node --input-type=module -e 'const k=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]);const j=await crypto.subtle.exportKey("jwk",k.privateKey);process.stdout.write(JSON.stringify({x:j.x,y:j.y,d:j.d}))' | npx wrangler secret put VAPID_KEY
+  ```
+
+  Without it the button doesn't show.
+- **Tournament page** (`/christmas`, off by default): a sign-up page and blind clock. Set `TOURNEY_ON = true` in
+  `worker/worker.js` to turn it on.
 - **Tournament emails**: sign-up codes go to school email addresses. This needs your own domain on Cloudflare with
   Email Sending turned on. Then, in `wrangler.toml`, set `EMAIL_FROM` and take the `#` off the `[[send_email]]`
   lines.
