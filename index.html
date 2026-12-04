@@ -1584,9 +1584,10 @@ function renderStats() {
   const recs = sections.flatMap(([, r]) => r), rec = wantRec && recs.find((r) => !r.list && !r.waiting && slug(r.label) === wantRec);
   if (wantRec && !rec) return go(statUrl(scope), true); // a record nobody holds any more
   const holder = (r) => esc(r.night ? dateLabel(r.night) : person(r.id).name);
-  if (rec) return renderRecord(rec, holder, scope === "all" ? "All time" : seasonName(scope, "long") + (scope === cur ? " so far" : ""));
+  // the same season / All time tabs on a record's own page too: a tab keeps the record (or goes back to Stats if nobody has it there)
+  const tabs = `<div class="seg tabs ntabs stabs">${[...seasons, "all"].map((k) => `<button type="button" data-s="${k}"${rec ? ` data-r="${slug(rec.label)}"` : ""} class="${k === scope ? "on" : ""}" aria-pressed="${k === scope}">${k === "all" ? "All time" : seasonName(k)}</button>`).join("")}</div>`;
+  if (rec) return renderRecord(rec, holder, scope === "all" ? "All time" : seasonName(scope, "long") + (scope === cur ? " so far" : ""), tabs);
   document.title = `Stats · ${SITE.name}`;
-  const tabs = `<div class="seg tabs ntabs stabs">${[...seasons, "all"].map((k) => `<button type="button" data-s="${k}" class="${k === scope ? "on" : ""}" aria-pressed="${k === scope}">${k === "all" ? "All time" : seasonName(k)}</button>`).join("")}</div>`;
   if (!nights.length) { $("stats").innerHTML = tabs + '<p class="empty" style="display:block;text-align:center">No nights yet this season.</p>'; return; }
   const wonWhen = scope === "all" ? "won all time" : scope === cur ? "won this season" : `won in ${seasonName(scope)}`;
   $("stats").innerHTML = tabs + `<div class="stiles"><div><b>${nights.length}</b><span>${nights.length === 1 ? "night" : "nights"}</span></div><div><b>${players}</b><span>players</span></div><div><b>${usd(won)}</b><span>${wonWhen}</span></div></div>` +
@@ -1610,12 +1611,12 @@ function renderStats() {
     }).join("")}</ol>`).join("");
 }
 // One record, everyone who has it, best first. Ties share a place.
-function renderRecord(rec, holder, when) {
+function renderRecord(rec, holder, when, tabs) {
   document.title = `${rec.label} · Stats · ${SITE.name}`;
   const me = account && board.people.find((p) => isMe(p))?.id;
   let place = 0;
   const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
-  $("stats").innerHTML = `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
+  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
@@ -1626,7 +1627,7 @@ function renderRecord(rec, holder, when) {
 }
 $("stats").onclick = (e) => {
   const t = e.target.closest("[data-s]");
-  if (t) return go(statUrl(t.dataset.s), true); // a season tab (or All time)
+  if (t) return go(statUrl(t.dataset.s, t.dataset.r), true); // a season tab (or All time)
   const a = e.target.closest("a[data-id], a[data-night], a[data-rec]");
   if (!a || !inPage(e)) return;
   if (a.dataset.rec) return go(a.getAttribute("href"));
