@@ -1,8 +1,8 @@
 # College Poker
 
 A website for running poker nights at your college: RSVPs for tonight's game, a table screen for buy-ins and
-cash-outs, who owes the bank what (with Venmo links), a leaderboard by season with recaps and streaks, stats,
-head to head on everyone's page, and push alerts when a waitlisted seat opens.
+cash-outs, who owes the bank what (with Venmo links), a leaderboard by season, stats, and push alerts when a
+waitlisted seat opens.
 It runs free on Cloudflare, and setting it up takes about five minutes.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/michaellhan/college-poker)

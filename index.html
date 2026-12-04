@@ -505,14 +505,6 @@ button.pill { text-align: left; }
 .crown { flex: none; width: .9em; height: .9em; margin-left: 5px; color: var(--gold); vertical-align: -.08em; }
 .aka .crown { margin: 0 4px 0 0; }
 .aka .hot { margin: 0 4px 0 0; }
-.h2h { margin-top: 18px; }
-.h2hl { margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
-.h2hl b { font-weight: 600; color: var(--fg); } .h2hl b.up { color: var(--up); } .h2hl b.down { color: var(--down); }
-#list li.recap { display: block; padding: 12px 14px; margin: 4px 0 10px; border-radius: 12px; background: var(--soft); border: 0; }
-.recap p { margin: 3px 0; font-size: 14px; line-height: 1.4; }
-.recap .plabel { margin: 0 0 6px; }
-.recap .crown { margin: 0 5px 0 0; }
-.h2hpick { font: inherit; font-size: 14px; color: var(--fg, inherit); background: var(--soft); border: 0; border-radius: 10px; padding: 8px 10px; margin: 6px 0 4px; max-width: 100%; }
 .hot { flex: none; width: .9em; height: .9em; margin-left: 5px; color: #f97316; vertical-align: -.08em; }
 .pnote { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pnote b { color: var(--fg); font-weight: 600; margin-right: 8px; }
@@ -1193,27 +1185,6 @@ function seasonChamps() {
   }
   return out;
 }
-// A finished season's recap, atop the Leaderboard: on its own tab always, and on this season's tab for its first
-// two weeks (last season's). Champion, biggest night, most nights played, and how many nights and players.
-function seasonRecap(k, champs) {
-  const ns = board.nights.filter((n) => seasonOf(n.date) === k && !playing(n) && Object.keys(n.results).length);
-  if (!ns.length) return "";
-  const t = totals((n) => seasonOf(n.date) === k), ids = [...playedIds((n) => seasonOf(n.date) === k)].filter(person);
-  const nm = (id) => `<a class="plink" href="${personUrl(person(id))}" data-pid="${id}">${esc(person(id).name)}</a>`;
-  let big = null; const count = new Map();
-  for (const n of ns) for (const [id, c] of Object.entries(n.results)) if (person(id)) {
-    count.set(id, (count.get(id) || 0) + 1);
-    if (!big || c > big.c) big = { id, c, date: n.date };
-  }
-  const most = Math.max(...count.values()), busy = [...count].filter(([, k]) => k === most).map(([id]) => id);
-  const won = champs.get(k) || [];
-  const lines = [
-    won.length && `${crownSvg()}Champion · ${won.map(nm).join(", ")} <b class="up">${fmt(t.get(won[0]))}</b>`,
-    big && big.c > 0 && `Biggest night · ${nm(big.id)} <b class="up">${fmt(big.c)}</b> on ${esc(dayShort(big.date))}`,
-    `Most nights · ${busy.slice(0, 3).map(nm).join(", ")}${busy.length > 3 ? ` and ${busy.length - 3} more` : ""} (${most})`,
-  ].filter(Boolean);
-  return `<li class="recap"><p class="plabel">${esc(seasonName(k, "long"))} recap · ${nightsWord(ns.length)}, ${ids.length} players</p>${lines.map((l) => `<p>${l}</p>`).join("")}</li>`;
-}
 // What someone's won, from the seasons they were champion of (oldest first): "Nov champion", "Nov and Feb champion", "Won 3 seasons, latest Mar".
 const champTitle = (won) => (won.length <= 2 ? `${won.map((k) => seasonName(k)).join(" and ")} champion` : `Won ${won.length} seasons, latest ${seasonName(won.at(-1))}`);
 // 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st
@@ -1484,9 +1455,7 @@ function render() {
   };
   const fold = `<li class="fixnames lbfold"><button type="button" id="lbfold" aria-expanded="${lbOpen}">${lbOpen ? `<b>Hide</b> the ${idle} who haven't played yet` : `${idle} more haven't played yet · <b>Show</b>`}</button></li>`;
   const shownPs = idle && !lbOpen ? ps.slice(0, ps.length - idle) : ps;
-  const fresh = now && (new Date(latestNight()) - new Date(cur + "-01")) / 864e5 < 14;
-  const recap = all ? "" : !now ? seasonRecap(season, champs) : fresh && crownK ? seasonRecap(crownK, champs) : "";
-  $("list").innerHTML = recap + (short ? `<li class="fixnames"><button type="button" id="fullnames">${short} ${short > 1 ? "people go" : "person goes"} by one name · <b>Add full names</b></button></li>` : "") + (ps.length
+  $("list").innerHTML = (short ? `<li class="fixnames"><button type="button" id="fullnames">${short} ${short > 1 ? "people go" : "person goes"} by one name · <b>Add full names</b></button></li>` : "") + (ps.length
     ? shownPs.map((p, i) => (idle && i === ps.length - idle ? fold : "") + row(p)).join("") + (idle && !lbOpen ? fold : "") + (board.nights.some(keep) ? totalRows(allSum, off) : "")
     : `<li class="empty">${pin ? "Add your first person below." : "No one yet."}</li>`);
   if (idle) $("lbfold").onclick = () => { lbOpen = !lbOpen; render(); };
@@ -2154,27 +2123,6 @@ function toggleVerified(id, b, name) {
 // The latest few games, and the rest behind Show all (which stays open for that person through redraws).
 const HIST_SHOWN = 8;
 let histAll = null;
-// Head to head on someone's page: them against you (signed in), or whoever's picked, over every night both played.
-let h2h = { id: null, vs: null };
-function headToHead(p) {
-  const shared = new Map(); // other id → nights both played
-  for (const n of board.nights) if (!playing(n) && p.id in n.results) for (const o of Object.keys(n.results)) if (o !== p.id && person(o)) shared.set(o, (shared.get(o) || 0) + 1);
-  if (!shared.size) return "";
-  const mineId = me && personOf(me)?.id;
-  let vs = h2h.id === p.id && shared.has(h2h.vs) ? h2h.vs : shared.has(mineId) ? mineId : null;
-  const opts = [...shared.keys()].map(person).sort((a, b) => shared.get(b.id) - shared.get(a.id) || a.name.localeCompare(b.name));
-  const pick = `<select class="h2hpick" aria-label="Compare with">${vs ? "" : '<option value="">Compare with…</option>'}${opts.map((o) => `<option value="${o.id}"${o.id === vs ? " selected" : ""}>${o.id === mineId ? "You" : esc(o.name)} · ${nightsWord(shared.get(o.id))}</option>`).join("")}</select>`;
-  if (!vs) return `<div class="h2h"><p class="plabel">Head to head</p>${pick}</div>`;
-  let a = 0, b = 0, even = 0, ta = 0, tb = 0;
-  for (const n of board.nights) if (!playing(n) && p.id in n.results && vs in n.results) {
-    const x = n.results[p.id], y = n.results[vs]; ta += x; tb += y;
-    x > y ? a++ : y > x ? b++ : even++;
-  }
-  const first = (q) => esc(q.name.split(" ")[0]), them = vs === mineId ? "You" : first(person(vs));
-  return `<div class="h2h"><p class="plabel">Head to head</p>${pick}
-    <p class="h2hl">${nightsWord(a + b + even)} together · <b>${first(p)}</b> ahead ${a} · <b>${them}</b> ahead ${b}${even ? ` · ${even} even` : ""}</p>
-    <p class="h2hl">Those nights: ${first(p)} <b class="${cls(ta)}">${fmt(ta)}</b> · ${them} <b class="${cls(tb)}">${fmt(tb)}</b></p></div>`;
-}
 let pSeason = { id: null, k: "" }; // the tab picked on someone's page (a season, or "all"), kept until you open someone else's
 function renderPerson() {
   const p = routePerson(), id = p.id, prof = profileOf(p), own = accountOf(p), mine = isMe(p), aka = pageAka(p);
@@ -2232,7 +2180,6 @@ function renderPerson() {
       : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
     ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
     <div class="trend" tabindex="0"></div>` : ""}
-    ${headToHead(p)}
     ${all.length ? `<ol class="phist">${shown.map((h, i) => `${!i || seasonOf(h.date) !== seasonOf(shown[i - 1].date) ? seasonHead(seasonOf(h.date)) : ""}<li data-date="${h.date}"><a class="cover" href="${viewUrl("nights", h.date)}" aria-label="${esc(dateLabel(h.date))}"></a><span class="name">${esc(nightName(h.date) === dateLabel(h.date) ? dateLabel(h.date) : nightName(h.date) + " · " + dateLabel(h.date, { month: "short", day: "numeric" }))}${tableSplit(nightParts(nightOn(h.date)), id)}</span>
       <span class="amt ${cls(h.c)}">${fmt(h.c)}</span>${pin ? '<span class="pen">Edit</span>' : ""}</li>`).join("")}</ol>
     ${shown.length < all.length ? `<button type="button" class="link older" id="pall">Show all ${all.length} games</button>` : ""}` : '<p class="sub">No games yet.</p>'}
@@ -2243,8 +2190,6 @@ function renderPerson() {
   const tb = $("page").querySelector(".trend");
   if (tb) { drawTrend(tb, hist, id); new ResizeObserver(() => drawTrend(tb, hist, id)).observe(tb); if (held) tb.focus({ preventScroll: true }); }
   if ($("pall")) $("pall").onclick = () => { histAll = id; renderPerson(); };
-  const hp = $("page").querySelector(".h2hpick");
-  if (hp) hp.onchange = () => { h2h = { id, vs: hp.value || null }; renderPerson(); };
   for (const b of $("page").querySelectorAll("[data-ps]")) b.onclick = () => { pSeason = { id, k: b.dataset.ps }; renderPerson(); };
   const ph = $("page").querySelector(".phist");
   if (ph) ph.onclick = (e) => {
@@ -5731,8 +5676,6 @@ $("list").onclick = (e) => {
   if (addto) return editNight(true, null, { date: addto.dataset.addto, table: addto.dataset.t });
   const jump = e.target.closest("[data-jump]");
   if (jump) return setView("nights", sortedNights().findIndex((n) => n.date === jump.dataset.jump));
-  const pl = e.target.closest("a[data-pid]");
-  if (pl) { e.preventDefault(); return openPerson(pl.dataset.pid); }
   const li = e.target.closest("li[data-id]"); if (!li) return;
   if (e.target.closest(".qadd")) editResult(person(li.dataset.id));
   else if (pin && view === "nights" && person(li.dataset.id)) { const d = sortedNights()[ni].date; editResult(person(li.dataset.id), d, part.date === d ? part.key : ""); }
