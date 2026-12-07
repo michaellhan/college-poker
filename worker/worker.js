@@ -246,6 +246,8 @@ const isId = (x) => typeof x === "string" && x.length > 0 && x.length <= 20;
 const isName = (x) => typeof x === "string" && x.trim() && x.length <= 40;
 // A new name on a game has a letter in it: "26" typed into the name box is an amount, not a person.
 const wordy = (x) => /\p{L}/u.test(x);
+// A name typed all in lowercase ("kallie wang") gets capitals ("Kallie Wang"); any other is left as typed.
+const capName = (n) => (typeof n === "string" && wordy(n) && n === n.toLowerCase() ? n.replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : n);
 // aka: other names a person shows up as (Venmo name, real name), always shown as `name`.
 const validAka = (a) => a === undefined || (Array.isArray(a) && a.length <= 10 && a.every(isName));
 const cleanAka = (a) => [...new Set((a || []).map((x) => x.trim()))].filter(Boolean);
@@ -325,6 +327,7 @@ const GAMES = "games";
 const ZEROS = "zeros-back"; // zerosBack has run
 const BANKER_BACK = "banker-back"; // bankerBack has run
 const NUMBERS_OFF = "numbers-off"; // numbersOff has run
+const CAPS_ON = "caps-on"; // capsOn has run
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUS = ["in", "maybe", "out"];
 
@@ -437,7 +440,7 @@ export class Store extends DurableObject {
         const a = cleanAka(aka).filter((x) => x.toLowerCase() !== name.trim().toLowerCase());
         bio = typeof bio === "string" ? bio.trim().slice(0, BIO_MAX) : "";
         note = typeof note === "string" ? note.trim().slice(0, NOTE_MAX) : "";
-        return { id, name: name.trim(), ...(a.length ? { aka: a } : {}), ...(venmo ? { venmo } : {}), ...(zelle ? { zelle } : {}), ...(bio ? { bio } : {}), ...(note ? { note } : {}), ...(harvard === true ? { harvard } : {}) };
+        return { id, name: capName(name.trim()), ...(a.length ? { aka: a } : {}), ...(venmo ? { venmo } : {}), ...(zelle ? { zelle } : {}), ...(bio ? { bio } : {}), ...(note ? { note } : {}), ...(harvard === true ? { harvard } : {}) };
       }),
       nights: tidy(body.nights),
       rev: cur.rev + 1,
@@ -623,6 +626,21 @@ export class Store extends DurableObject {
   // Once: before a name needed a letter, "26" typed into a table's name box went on the table and the board as a person.
   // Anyone on the board without a letter in their name and no nights comes off, and off the tables where they never
   // bought in or cashed out. A flag says it's done.
+  // Names already saved in all lowercase get capitals (see capName): on the board, accounts, sign-ins and tables.
+  // Only the case changes, and names match without case everywhere, so nothing else needs to follow.
+  async capsOn() {
+    if (await this.ctx.storage.get(CAPS_ON)) return;
+    const cur = await this.board(), games = (await this.ctx.storage.get(GAMES)) || [], all = (await this.ctx.storage.get(ACCOUNTS)) || [];
+    const low = cur.people.filter((p) => capName(p.name) !== p.name);
+    if (low.length) await this.#saveBoard(cur, { ...cur, people: cur.people.map((p) => ({ ...p, name: capName(p.name) })), rev: cur.rev + 1, updated: new Date().toISOString(), note: `Capitalized ${low.map((p) => capName(p.name)).join(", ")}` });
+    if (all.some((a) => capName(a.name) !== a.name)) await this.ctx.storage.put(ACCOUNTS, all.map((a) => ({ ...a, name: capName(a.name) })));
+    if (games.some((g) => g.rsvps.some((r) => capName(r.name) !== r.name))) {
+      for (const g of games) g.rsvps = g.rsvps.map((r) => ({ ...r, name: capName(r.name) }));
+      await this.ctx.storage.put(GAMES, games);
+    }
+    for (const [k, v] of await this.ctx.storage.list({ prefix: "s:" })) if (v.name && capName(v.name) !== v.name) await this.ctx.storage.put(k, { ...v, name: capName(v.name) });
+    await this.ctx.storage.put(CAPS_ON, true);
+  }
   async numbersOff() {
     if (await this.ctx.storage.get(NUMBERS_OFF)) return;
     const cur = await this.board(), games = (await this.ctx.storage.get(GAMES)) || [];
@@ -672,6 +690,7 @@ export class Store extends DurableObject {
     await this.zerosBack(); // once
     await this.bankerBack(); // once
     await this.numbersOff(); // once
+    await this.capsOn(); // once
     let all = (await this.ctx.storage.get(GAMES)) || [];
     const now = Date.now();
     if (all.some((g) => archiveDue(g, now))) {
@@ -840,7 +859,7 @@ export class Store extends DurableObject {
     // and the banker squaring up with people afterwards (paid out, buy-ins received), which money() below checks is theirs
     const squaring = (body.confirm || body.paid) && !body.buy && !body.record && body.cashout === undefined;
     if (g.archived && !((body.host && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid) || squaring) && !body.checkin && !body.switch)) return ARCHIVED;
-    const name = body.name.trim().replace(/\s+/g, " "), people = (await this.board()).people, accounts = await this.accounts();
+    const name = capName(body.name.trim().replace(/\s+/g, " ")), people = (await this.board()).people, accounts = await this.accounts();
     const mine = (x) => samePerson(people, x, name, accounts); // under any of their names
     // Someone deactivated can't be put on a game. An admin can still fix the money of one they were on, or take them off it.
     const d = deadOf(people, accounts), onGame = (x) => g.rsvps.some((r) => samePerson(people, r.name, x, accounts));
@@ -878,7 +897,7 @@ export class Store extends DurableObject {
       }
       if (j < 0) {
         if (g.rsvps.length >= 60) return { error: "Too many RSVPs", status: 400 };
-        j = g.rsvps.push({ name: body.record.trim().replace(/\s+/g, " ") }) - 1;
+        j = g.rsvps.push({ name: capName(body.record.trim().replace(/\s+/g, " ")) }) - 1;
       }
       g.rsvps[j] = recorded(g.rsvps[j], body.by, g.rsvps[j].name.toLowerCase() === g.banker?.toLowerCase(), Date.now(), !g.later);
       if (body.by > 0) reopen(g);
@@ -1014,7 +1033,7 @@ export class Store extends DurableObject {
   // personOf) under the leaderboard's spelling of their name. → { status: "pending" } or { error, status }
   async signup(name, password) {
     const all = await this.accounts(), people = (await this.board()).people, known = personOf(people, name, all);
-    if (known) name = known.name;
+    name = known ? known.name : capName(name);
     if (all.some((a) => samePerson(people, a.name, name, all))) return { error: "That name already has an account", status: 409 };
     if (all.length >= 500) return { error: "Too many accounts", status: 400 };
     const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
