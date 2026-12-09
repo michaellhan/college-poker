@@ -19,7 +19,7 @@ It runs free on Cloudflare, and setting it up takes about five minutes.
    - your time zone
    - your name and a password. **You're the owner.**
 3. **Send the link to your group chat.** People make an account with their first and last name, and you approve
-   them: tap **Admin** at the top, enter your password, and they're under **Accounts**.
+   them: tap the lock at the top (**Admin**), enter your password, and they're under **Accounts**.
 
 That's it. A game for tonight goes up every morning, and people RSVP to it.
 
@@ -36,9 +36,9 @@ That's it. A game for tonight goes up every morning, and people RSVP to it.
 - **House rules**: `/rules`, the one page anyone can see without an account. Write your own in **Admin → Tools →
   Site settings** (until you do, it shows a sample set of rules).
 - **Admins**: in **Admin → Accounts**, tap someone, then **Make admin**. Only the owner can.
-- **Tournament**: `/christmas` has registration, seating, payouts and a blind clock for a screen at the venue.
-  Directors run it from `/christmas/run`; set a date there and turn registration on. Without email set up (see
-  below), members register with one tap while signed in.
+- **Tournament** (off until you turn it on, see Extras): `/christmas` has registration, seating, payouts and a
+  blind clock for a screen at the venue. Directors run it from `/christmas/run`; set a date there and turn
+  registration on. Without email set up (see below), members register with one tap while signed in.
 
 ## Change the settings later
 
@@ -62,6 +62,11 @@ to set it up.
 
 ## Extras (all optional)
 
+The `npx wrangler secret put` commands below run in a copy of your repo on your computer (`git clone` it, then
+`npm install`). If you used the button and named the project something other than `poker`, add `--name` and your
+worker's name to each one, or add the secret in the dashboard instead (the worker → **Settings → Variables and
+Secrets**).
+
 - **Your own domain**: in the Cloudflare dashboard, open the worker → **Settings → Domains & Routes → Add → Custom
   domain**. Then set `HOME` in `wrangler.toml` to it.
 - **Import from photos**: Admin can read results from Venmo screenshots or a whiteboard photo using Claude. Get an
@@ -75,8 +80,8 @@ to set it up.
   ```
 
   Without it the button doesn't show.
-- **Tournament page** (`/christmas`, off by default): a sign-up page and blind clock. Set `TOURNEY_ON = true` in
-  `worker/worker.js` to turn it on.
+- **Tournament page** (`/christmas`, off by default): a sign-up page and blind clock. In `wrangler.toml`, take the `#`
+  off `[vars]` and `TOURNEY_ON = true`, then deploy again.
 - **Tournament emails**: sign-up codes go to school email addresses. This needs your own domain on Cloudflare with
   Email Sending turned on. Then, in `wrangler.toml`, set `EMAIL_FROM` and take the `#` off the `[[send_email]]`
   lines.
@@ -86,15 +91,19 @@ to set it up.
 
 ## Getting updates
 
-Your copy doesn't update on its own. To pull in fixes from this repo:
+Your copy doesn't update on its own. To pull in fixes from this repo, copy its site files over yours (this leaves
+your `wrangler.toml` alone):
 
 ```bash
 git remote add upstream https://github.com/michaellhan/college-poker.git
-git pull upstream main
+git fetch upstream
+git checkout upstream/main -- index.html tournament.html icon.png worker/
+git commit -m "Update from college-poker"
 git push
 ```
 
-If you used the button, the push redeploys the site. From the terminal, run `npx wrangler deploy` after it.
+(Skip the `git remote add` line after the first time.) If you used the button, the push redeploys the site. From
+the terminal, run `npx wrangler deploy` after it.
 
 ## Cost
 

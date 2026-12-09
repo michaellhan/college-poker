@@ -61,5 +61,8 @@ new_sqlite_classes = ["Tourney"]
 # Visit counts (goatcounter.com, free): your GoatCounter code, the part before .goatcounter.com.
 # GOATCOUNTER = "yalepoker"
 #
+# The tournament page (/christmas): registration, seating, payouts and a blind clock.
+# TOURNEY_ON = true
+#
 # [[send_email]]
 # name = "EMAIL"

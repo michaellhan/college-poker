@@ -140,8 +140,9 @@ import PREVIEW_PNG from "../preview.png";
 import TOURNEY_HTML from "../tournament.html";
 import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE } from "./tournament.js";
 export { Tourney };
-// Benched (Dec 2026): /christmas, its API, link atop Games and reminders are off. Set true to bring it back; its data stays.
-const TOURNEY_ON = false;
+// The tournament (/christmas, its API, the link atop Games and its reminders): off unless wrangler.toml's [vars] has
+// TOURNEY_ON = true. (Off, a site's tournament data stays.)
+const tourneyOn = (env) => env.TOURNEY_ON === true || env.TOURNEY_ON === "true";
 
 const KEY = "board";
 const NOTES = "notes";
@@ -1886,14 +1887,15 @@ const routes = {
       if (env.OWNER) return json({ error: "This site is already set up. Sign in instead" }, 409);
       const site = cleanSite({ name: "", ...(body?.site && typeof body.site === "object" ? body.site : {}) }, env);
       if (site.error) return json(site, 400);
-      const name = typeof body?.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
+      const name = typeof body?.name === "string" ? capName(body.name.trim().replace(/\s+/g, " ")) : "";
       if (!isName(name) || name.includes("@") || !/\p{L}.*\s.*\p{L}/u.test(name)) return json({ error: "Enter your first and last name" }, 400);
       if (typeof body.password !== "string" || body.password.length < 4 || body.password.length > 100) return json({ error: "Password needs at least 4 characters" }, 400);
       const out = await store(env).setup(site, name, body.password);
       if (out.error) return json({ error: out.error }, out.status);
       siteMemo = null;
-      // tonight's game, so there's something on Games from the start (the cron puts up the rest)
-      await store(env).nightly(new Date(Date.now() - 6 * 3600e3).toLocaleDateString("en-CA", { timeZone: (await siteOf(env)).tz }));
+      // tonight's game, so there's something on Games from the start (the cron puts up the rest). Until 1am that's the night
+      // still going (its game ends at 1); after that, today's, so a site set up at 3am doesn't start with last night's, already over.
+      await store(env).nightly(new Date(Date.now() - 1 * 3600e3).toLocaleDateString("en-CA", { timeZone: (await siteOf(env)).tz }));
       return signedIn({ name: out.name }, out.token, req.url);
     }
     // The site's settings: admins see them, the owner changes them. locked: the ones wrangler.toml sets.
@@ -1922,7 +1924,7 @@ const routes = {
       return json({ ok });
     }
     // The tournament's API takes anyone (people outside the group register there); it decides what each one sees.
-    if (/\/api\/t(\/\w+)?$/.test(path) && !TOURNEY_ON) return new Response("Not found", { status: 404 });
+    if (/\/api\/t(\/\w+)?$/.test(path) && !tourneyOn(env)) return new Response("Not found", { status: 404 });
     if (/\/api\/t(\/\w+)?$/.test(path)) return tourneyRoute(req, env, path, async (r) => {
       // admins direct it: Admin on (the PIN or an admin key), or simply signed in to an admin's (or the owner's) account
       const st = store(env), s = await st.session(tokenOf(r));
@@ -2369,7 +2371,7 @@ export default {
     await store(env).pruneLog();
     await store(env).nightly(today);
     // the tournament's day: a reminder to everyone registered
-    if (TOURNEY_ON) try { await tourneyCron(env, today, tourneySite(site, env)); } catch (e) { console.error("tournament cron", e); }
+    if (tourneyOn(env)) try { await tourneyCron(env, today, tourneySite(site, env)); } catch (e) { console.error("tournament cron", e); }
   },
 };
 
@@ -2497,7 +2499,7 @@ async function page(req, env) {
   if (rest === "manifest.webmanifest") return new Response(JSON.stringify({ name: site.name || "Poker", short_name: site.name || "Poker",
     id: dir, start_url: dir, scope: dir, display: "standalone", icons: [{ src: dir + "icon.png", sizes: "180x180", type: "image/png" }] }),
     { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } });
-  if (TOURNEY_PAGE.test(rest) && !TOURNEY_ON) return Response.redirect(new URL(dir, url), 302);
+  if (TOURNEY_PAGE.test(rest) && !tourneyOn(env)) return Response.redirect(new URL(dir, url), 302);
   if (TOURNEY_PAGE.test(rest)) return branded(await tourneyPage(req, env, TOURNEY_HTML, tourneySite(site, env, url)), site, env); // anyone, signed in or not
   const m = rest.match(/^([a-z0-9-]*)(\/?)$/);
   if (!m) return notFound();

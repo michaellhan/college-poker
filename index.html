@@ -4816,6 +4816,7 @@ async function identify() {
   } catch {}
 }
 async function start() {
+  if (SITE.down) return showGate(); // a brand-new site whose storage isn't up yet: "Starting up", which retries on its own
   let r = await fetch(API + "/me", { cache: "no-store" }).catch(() => null);
   if (savedPin) { // remembered on this device, even if Admin's off: forgotten if it's been changed since; with nobody signed in, it's what lets the host in
     const u = await fetch(API + "/unlock", { method: "POST", headers: { "x-pin": savedPin } }).catch(() => null);
@@ -4868,7 +4869,7 @@ function drawSetup(msg = "") {
     <input class="field" name="name" placeholder="First and last name" aria-label="Your name" autocomplete="username" autocapitalize="words" autocorrect="off" spellcheck="false">
     <input class="field" name="password" type="password" placeholder="Password, at least 4 characters" aria-label="Password" autocomplete="new-password" style="margin-top:10px">
     <button class="primary" type="submit">Create the site</button><p class="err" role="alert">${esc(msg)}</p>
-    <p class="dnote" style="margin-top:12px">The school shows on the check mark admins give verified students; the school email is what tournament sign-ups use. You can change all of it later in Admin → Tools.</p>`;
+    <p class="dnote" style="margin-top:12px">The school shows on the check mark admins give verified students; the school email limits who can sign up for a tournament, if you run one. You can change all of it later in Admin → Tools.</p>`;
   f.onsubmit = async (e) => {
     e.preventDefault();
     const err = f.querySelector(".err"), btn = f.querySelector(".primary"), name = f.name.value.trim().replace(/\s+/g, " ");
