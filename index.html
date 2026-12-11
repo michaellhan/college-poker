@@ -1469,31 +1469,55 @@ function render() {
 }
 
 // ---------- Rating ----------
-// A skill rating from profit, nights played and how much someone's nights swing: what they'd expect to win a
-// night once luck is taken out, as an Elo-style number where 1500 is breaking even.
-// One night is mostly luck, so their average night gets pulled toward $0 by made-up even nights:
-//   expected a night = total ÷ (nights + 16 × (their swing ÷ everyone's swing)²)
+// A skill rating: what someone would expect to win a night against an even table, once luck is taken out, as an
+// Elo-style number where 1000 is breaking even. It weighs profit, nights played, how much their nights swing, who
+// they played against, and how recent each night is.
+// Who they played: a night is zero-sum, so winning at a table of strong players is worth more. Each result counts
+// as what they won plus the average strength of the others at their tables that night (the whole night where it
+// has no tables), and everyone's strength is worked out again from that until it settles.
+// Recent nights count more: a night 60 days before the latest one counts half, 120 days a quarter.
+// One night is mostly luck, so their average night is pulled toward $0 by made-up even nights:
+//   expected a night = weighted total ÷ (weighted nights + 16 × (their swing ÷ everyone's swing)²)
 // With everyday swings they count halfway at 16 nights; nights that swing twice as wide need four times as many.
 // Their swing (the spread of their nights) is itself pulled toward everyone's by 5 made-up nights, so a few calm
-// nights can't fake a steady player. Then rating = 1500 + 400 × expected a night ÷ everyone's swing: a Sharpe
+// nights can't fake a steady player. Then rating = 1000 + 400 × expected a night ÷ everyone's swing: a Sharpe
 // ratio, luck taken out, in Elo's 400s. Dividing by the swing leaves the stakes out, so it reads the same anywhere.
 // nights: the ones that count (a season, or all). → Map id → { r: rating, est: cents a night, n: nights }
-const RATING_PRIOR = 16, SWING_PRIOR = 5;
+const RATING_BASE = 1000, RATING_PRIOR = 16, SWING_PRIOR = 5, HALF_LIFE = 60;
 function ratings(nights) {
-  const hs = new Map();
-  for (const n of nights) for (const [id, c] of Object.entries(n.results)) (hs.get(id) || hs.set(id, []).get(id)).push(c);
-  const mean = (cs) => cs.reduce((a, c) => a + c, 0) / cs.length, sq = (cs, m) => cs.reduce((a, c) => a + (c - m) ** 2, 0);
-  let ss = 0, df = 0;
-  for (const cs of hs.values()) if (cs.length > 1) { ss += sq(cs, mean(cs)); df += cs.length - 1; }
-  const all = [...hs.values()].flat();
-  const s2 = (df >= 10 ? ss / df : all.length ? sq(all, 0) / all.length : 0) || 4000 ** 2; // everyone's swing², pooled within each person
-  const out = new Map();
-  for (const [id, cs] of hs) {
-    const n = cs.length, own = n > 1 ? sq(cs, mean(cs)) : 0, v = (own + SWING_PRIOR * s2) / (n - 1 + SWING_PRIOR);
-    const est = mean(cs) * n / (n + (RATING_PRIOR * v) / s2);
-    out.set(id, { r: Math.round(1500 + (400 * est) / Math.sqrt(s2)), est, n });
+  if (!nights.length) return new Map();
+  const end = Math.max(...nights.map((n) => dayNo(n.date))), rows = []; // one per person per night: { id, c, w, opp }
+  for (const n of nights) {
+    const w = 0.5 ** ((end - dayNo(n.date)) / HALF_LIFE), ids = Object.keys(n.results);
+    const tables = tableParts(n).map((p) => Object.keys(p.results));
+    for (const id of ids) {
+      const at = tables.filter((t) => t.includes(id));
+      rows.push({ id, c: n.results[id], w, opp: [...new Set(at.length ? at.flat() : ids)].filter((x) => x !== id) });
+    }
   }
-  return out;
+  // everyone's swing², pooled within each person (weighted like their nights)
+  const fit = (val) => {
+    const g = new Map();
+    for (const r of rows) { const x = g.get(r.id) || g.set(r.id, { W: 0, S: 0, n: 0, xs: [] }).get(r.id); const a = val(r); x.W += r.w; x.S += r.w * a; x.n++; x.xs.push([a, r.w]); }
+    for (const x of g.values()) { x.m = x.S / x.W; x.ss = x.xs.reduce((t, [a, w]) => t + w * (a - x.m) ** 2, 0); }
+    return g;
+  };
+  const raw = [...fit((r) => r.c).values()], many = raw.filter((x) => x.n > 1);
+  const df = many.reduce((t, x) => t + x.W - 1, 0), rowsN = many.reduce((t, x) => t + x.n - 1, 0);
+  const s2 = (rowsN >= 10 && df > 0 ? many.reduce((t, x) => t + x.ss, 0) / df : rows.reduce((t, r) => t + r.c ** 2, 0) / rows.length) || 4000 ** 2;
+  let est = new Map(), g;
+  for (let it = 0; it < 30; it++) {
+    g = fit((r) => r.c + (r.opp.length ? r.opp.reduce((t, j) => t + (est.get(j) || 0), 0) / r.opp.length : 0));
+    const next = new Map();
+    for (const [id, x] of g) {
+      const v = (x.ss + SWING_PRIOR * s2) / (Math.max(x.W - 1, 0) + SWING_PRIOR);
+      next.set(id, x.S / (x.W + (RATING_PRIOR * v) / s2));
+    }
+    const moved = Math.max(...[...next].map(([id, e]) => Math.abs(e - (est.get(id) || 0))));
+    est = next;
+    if (moved < 1) break; // under a cent
+  }
+  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE + (400 * e) / Math.sqrt(s2)), est: e, n: g.get(id).n }]));
 }
 
 // ---------- Stats: records, a season at a time or all time ----------
@@ -1542,8 +1566,8 @@ function statRecords(scope = "all") {
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
   const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
-  const rating = { label: "Rating", show: 3, note: "skill, luck taken out", about: "What each would expect to win a night, from their profit, how many nights they've played and how much their nights swing, as an Elo-style number: 1500 is breaking even. A few big nights count for little until there are more of them.",
-    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - 1500), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
+  const rating = { label: "Rating", show: 3, note: "skill, luck taken out", about: "What each would expect to win a night against an even table, as an Elo-style number: 1000 is breaking even. It weighs profit, nights played, how much their nights swing, how strong the others at their tables were, and how recent each night is (60 days back counts half). A few big nights count for little until there are more of them.",
+    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_BASE), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
     // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
