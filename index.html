@@ -215,8 +215,15 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 }
 .sheet h2 { font-size: 20px; margin: 0 0 4px; }
 .qhelp { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 0 0 8px; padding: 0; vertical-align: 3px; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
-.rhelp { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; margin: 0 0 20px; font-size: 15px; }
+.rhelp { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0 0 18px; font-size: 15px; }
 .rhelp dt, .rhelp dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.rhelp dt { padding-right: 16px; }
+.rfh { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.rform { margin: 0 0 20px; padding: 4px 14px; border-radius: 12px; background: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.rform p { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.rform p:last-child { border-bottom: 0; }
+.rform i { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.rform sup { font-size: 10px; }
 .rhelp dt { font-weight: 600; } .rhelp dd { color: var(--muted); }
 .rhelp dt:last-of-type, .rhelp dd:last-of-type { border-bottom: 0; }
 .hlink { display: inline-flex; align-items: center; gap: 6px; }
@@ -1018,9 +1025,9 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <h3>Etiquette</h3>
   <p><b>Act in turn.</b> Acting early tips off everyone still to act. The one exception: <b>before the flop</b>, you can fold out of turn.</p>
   <p><b>One player to a hand.</b> No advice, and don't say what you folded until the hand is over.</p>
-  <p><b>Waitlist.</b> It goes by who's here in person. When the table's full, tap <b>Join waitlist</b> on the game once you arrive. Texting that you're on your way doesn't hold a spot.</p>
-  <p><b>Eight to a table.</b> Once 4 or more people are on the waitlist, they can start a second table.</p>
-  <p><b>Stepping away.</b> We hold your seat for 30 minutes. After that, if anyone's waiting, it goes to the next person on the waitlist.</p>
+  <p><b>Freshmen first.</b> When seats are tight, freshmen get priority.</p>
+  <p><b>Waitlist.</b> Everyone else goes by who's here in person. When the table's full, tap <b>Join waitlist</b> on the game once you arrive. Texting that you're on your way doesn't hold a spot.</p>
+  <p><b>Eight to a table.</b> Once 4 or more people are waiting, they can start a second table.</p>
 
   <h3>Last hand of the night</h3>
   <div class="rlast"><b>$1</b><div><strong>PLO double-board bomb pot</strong><span>Everyone at the table is in</span></div></div>
@@ -1705,6 +1712,12 @@ function ratingHelp() {
       <dt>Opponents</dt><dd>beat higher, gain more</dd>
       <dt>New</dt><dd>first ${ELO_NEW} nights count double</dd>
     </dl>
+    <p class="rfh">Formula · each night, against each player at your table</p>
+    <div class="rform">
+      <p><b>Score</b> = ½ + ½ × (your result − theirs) ÷ buy-in<i>kept between 0 and 1</i></p>
+      <p><b>Expected</b> = 1 ÷ (1 + 10<sup>(their rating − yours) ÷ ${ELO_D}</sup>)</p>
+      <p><b>Change</b> = ${ELO_K} × avg (Score − Expected)<i>× 2 in your first ${ELO_NEW} nights · never below ${ELO_FLOOR}</i></p>
+    </div>
     <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
 $("stats").onclick = (e) => {
