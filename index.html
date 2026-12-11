@@ -214,6 +214,13 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
   .seg button.on:hover, .bar button:hover, .primary:not(:disabled):hover { opacity: .88; }
 }
 .sheet h2 { font-size: 20px; margin: 0 0 4px; }
+.qhelp { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 0 0 8px; padding: 0; vertical-align: 3px; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
+.rhelp { list-style: none; margin: 0 0 14px; padding: 0; }
+.rhelp li { display: block; min-height: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rhelp li:last-child { border-bottom: 0; }
+.rhelp b { display: block; font-size: 15px; font-weight: 600; }
+.rhelp span { color: var(--muted); font-size: 14px; }
+.rform { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.7; font-variant-numeric: tabular-nums; }
 .hlink { display: inline-flex; align-items: center; gap: 6px; }
 .hlink span { color: var(--muted); font-weight: 500; }
 @media (hover: hover) { .hlink:hover { text-decoration: underline; text-underline-offset: 3px; } }
@@ -1520,7 +1527,9 @@ function ratings(nights) {
     est = next;
     if (moved < 1) break; // under a cent
   }
-  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
+  const out = new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
+  out.doubles = RATING_DOUBLE * Math.sqrt(s2); // cents a night that double the rating
+  return out;
 }
 
 // ---------- Stats: records, a season at a time or all time ----------
@@ -1569,7 +1578,7 @@ function statRecords(scope = "all") {
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
   const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
-  const rating = { label: "Rating", show: 3, note: "skill, luck taken out",
+  const rating = { label: "Rating", show: 3, note: "skill, luck taken out", help: rt.doubles,
     rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_BASE), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
@@ -1692,7 +1701,7 @@ function renderRecord(rec, holder, when, tabs) {
   const me = account && board.people.find((p) => isMe(p))?.id;
   let place = 0;
   const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
-  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
+  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}${rec.help ? `<button type="button" class="qhelp" id="rhelp" data-d="${rec.help}" aria-label="How the rating works">?</button>` : ""}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
@@ -1701,7 +1710,24 @@ function renderRecord(rec, holder, when, tabs) {
         <b class="amt ${r.cls || ""}">${esc(r.val)}</b></li>`;
     }).join("")}</ol>`;
 }
+// The Rating page's ?: what goes into it, and the formula
+function ratingHelp(doubles) {
+  const d = usd(Math.round(doubles / 100) * 100);
+  openSheet(`<h2>Rating</h2>
+    <p class="sub">What someone would expect to win a night against an even table, luck taken out. 1000 is breaking even; every +${d} a night doubles it, every −${d} halves it.</p>
+    <ul class="rhelp">
+      <li><b>Profit</b><span>What they've won or lost, night by night.</span></li>
+      <li><b>Nights played</b><span>Everyone starts with ${RATING_PRIOR} made-up even nights, so a few big nights count for little.</span></li>
+      <li><b>Swing</b><span>Wild nights take longer to trust: twice the swing needs four times the nights.</span></li>
+      <li><b>Tables</b><span>Winning at a table of strong players counts for more.</span></li>
+      <li><b>Recent nights</b><span>A night ${HALF_LIFE} days old counts half.</span></li>
+    </ul>
+    <p class="rform">expected a night = profit ÷ (nights + ${RATING_PRIOR} × (their swing ÷ everyone's)²)<br>rating = ${RATING_BASE} × 2<sup>expected ÷ ${d}</sup></p>
+    <button type="button" class="primary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
+}
 $("stats").onclick = (e) => {
+  const q = e.target.closest("#rhelp");
+  if (q) return ratingHelp(+q.dataset.d);
   const t = e.target.closest("[data-s]");
   if (t) return go(statUrl(t.dataset.s, t.dataset.r), true); // a season tab (or All time)
   const a = e.target.closest("a[data-id], a[data-night], a[data-rec]");
