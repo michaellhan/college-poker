@@ -1478,57 +1478,39 @@ function render() {
 }
 
 // ---------- Rating ----------
-// A skill rating: what someone would expect to win a night against an even table, once luck is taken out, as an
-// Elo-style number where 1000 is breaking even. It weighs profit, nights played, how much their nights swing, who
-// they played against, and how recent each night is.
-// Who they played: a night is zero-sum, so winning at a table of strong players is worth more. Each result counts
-// as what they won plus the average strength of the others at their tables that night (the whole night where it
-// has no tables), and everyone's strength is worked out again from that until it settles.
-// Recent nights count more: a night 60 days before the latest one counts half, 120 days a quarter.
-// One night is mostly luck, so their average night is pulled toward $0 by made-up even nights:
-//   expected a night = weighted total ÷ (weighted nights + 8 × (their swing ÷ everyone's swing)²)
-// With everyday swings they count halfway at 8 nights; nights that swing twice as wide need four times as many.
-// Their swing (the spread of their nights) is itself pulled toward everyone's by 5 made-up nights, so a few calm
-// nights can't fake a steady player. Then rating = 1000 × 2^(expected a night ÷ everyone's swing ÷ 0.35): that ratio
-// is a Sharpe ratio with luck taken out, and every 0.35 of it doubles the rating (halves it below even), so the
-// best regulars are near 2000, breaking even is 1000 and nobody goes below 0 (at $20 buy-ins, about every +$23 a
-// night doubles it). Dividing by the swing leaves the stakes out, so it reads the same anywhere.
-// nights: the ones that count (a season, or all). → Map id → { r: rating, est: cents a night, n: nights }
-const RATING_BASE = 1000, RATING_DOUBLE = 0.35, RATING_PRIOR = 8, SWING_PRIOR = 5, HALF_LIFE = 60;
+// Elo with margins. Everyone starts at 1000. After each night, everyone at a table is matched against everyone
+// else there: finishing ahead of someone is a win, and by how much counts, so a buy-in or more ahead is a full win
+// (1), even is a draw (½), and in between is part of a win. Against each opponent they gain or lose
+// K × (that score − the score Elo expected, 1 / (1 + 10^((their rating − yours) / D))), averaged over the table, so
+// beating someone rated higher gains more and losing to someone rated lower costs more. Their first 10 nights move
+// twice as fast, so newcomers find their level. Tables that night come from the games (the whole night where it
+// has none); each night's changes all use the ratings from before it. D and K are Elo's 400 and 32 scaled up 8.5×,
+// which puts the best regulars near 2000 instead of bunched within a few hundred of 1000. Nobody goes below 100
+// (chess's floor), so a rough start to a season can't take someone to 0.
+// nights: the ones that count (a season, or all). → Map id → { r: rating, n: nights, last: change on their latest night, on: its date }
+const RATING_START = 1000, ELO_D = 3400, ELO_K = 272, ELO_NEW = 10, ELO_FLOOR = 100;
 function ratings(nights) {
-  if (!nights.length) return new Map();
-  const end = Math.max(...nights.map((n) => dayNo(n.date))), rows = []; // one per person per night: { id, c, w, opp }
-  for (const n of nights) {
-    const w = 0.5 ** ((end - dayNo(n.date)) / HALF_LIFE), ids = Object.keys(n.results);
-    const tables = tableParts(n).map((p) => Object.keys(p.results));
-    for (const id of ids) {
-      const at = tables.filter((t) => t.includes(id));
-      rows.push({ id, c: n.results[id], w, opp: [...new Set(at.length ? at.flat() : ids)].filter((x) => x !== id) });
+  const R = new Map(), out = new Map(), at = (id) => R.get(id) ?? RATING_START;
+  for (const n of [...nights].sort((a, b) => a.date.localeCompare(b.date))) {
+    const parts = tableParts(n), tables = parts.length ? parts.map((p) => ({ res: p.results, full: p.g ? buyin(p.g) : 2000 })) : [{ res: n.results, full: 2000 }];
+    const delta = new Map();
+    for (const { res, full } of tables) {
+      const ids = Object.keys(res); if (ids.length < 2) continue;
+      for (const i of ids) {
+        let s = 0;
+        for (const j of ids) if (j !== i) s += 0.5 + 0.5 * Math.max(-1, Math.min(1, (res[i] - res[j]) / full)) - 1 / (1 + 10 ** ((at(j) - at(i)) / ELO_D));
+        const k = ELO_K * ((out.get(i)?.n || 0) < ELO_NEW ? 2 : 1);
+        delta.set(i, (delta.get(i) || 0) + (k * s) / (ids.length - 1));
+      }
+    }
+    for (const id of Object.keys(n.results)) {
+      const d = delta.get(id) || 0, o = out.get(id) || { n: 0 };
+      R.set(id, Math.max(ELO_FLOOR, at(id) + d));
+      out.set(id, { n: o.n + 1, last: d, on: n.date });
     }
   }
-  // everyone's swing², pooled within each person (weighted like their nights)
-  const fit = (val) => {
-    const g = new Map();
-    for (const r of rows) { const x = g.get(r.id) || g.set(r.id, { W: 0, S: 0, n: 0, xs: [] }).get(r.id); const a = val(r); x.W += r.w; x.S += r.w * a; x.n++; x.xs.push([a, r.w]); }
-    for (const x of g.values()) { x.m = x.S / x.W; x.ss = x.xs.reduce((t, [a, w]) => t + w * (a - x.m) ** 2, 0); }
-    return g;
-  };
-  const raw = [...fit((r) => r.c).values()], many = raw.filter((x) => x.n > 1);
-  const df = many.reduce((t, x) => t + x.W - 1, 0), rowsN = many.reduce((t, x) => t + x.n - 1, 0);
-  const s2 = (rowsN >= 10 && df > 0 ? many.reduce((t, x) => t + x.ss, 0) / df : rows.reduce((t, r) => t + r.c ** 2, 0) / rows.length) || 4000 ** 2;
-  let est = new Map(), g;
-  for (let it = 0; it < 30; it++) {
-    g = fit((r) => r.c + (r.opp.length ? r.opp.reduce((t, j) => t + (est.get(j) || 0), 0) / r.opp.length : 0));
-    const next = new Map();
-    for (const [id, x] of g) {
-      const v = (x.ss + SWING_PRIOR * s2) / (Math.max(x.W - 1, 0) + SWING_PRIOR);
-      next.set(id, x.S / (x.W + (RATING_PRIOR * v) / s2));
-    }
-    const moved = Math.max(...[...next].map(([id, e]) => Math.abs(e - (est.get(id) || 0))));
-    est = next;
-    if (moved < 1) break; // under a cent
-  }
-  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
+  for (const [id, o] of out) o.r = Math.round(at(id));
+  return out;
 }
 
 // ---------- Stats: records, a season at a time or all time ----------
@@ -1576,9 +1558,9 @@ function statRecords(scope = "all") {
   }
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
-  const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
+  const rt = ratings(nights), moved = (d) => (Math.round(d) > 0 ? "+" : Math.round(d) < 0 ? "−" : "±") + Math.abs(Math.round(d));
   const rating = { label: "Rating", show: 3, help: true,
-    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_BASE), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
+    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_START), sub: `${moved(x.last)} on ${dayShort(x.on)} · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
     // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
@@ -1714,13 +1696,12 @@ function renderRecord(rec, holder, when, tabs) {
 // The Rating page's ?: what goes into it, and the formula
 function ratingHelp() {
   openSheet(`<h2>Rating</h2>
-    <p class="sub">How well someone plays, luck taken out. 1000 is breaking even.</p>
+    <p class="sub">Elo from every night. Everyone starts at ${RATING_START}.</p>
     <dl class="rhelp">
-      <dt>Profit</dt><dd>won or lost each night</dd>
-      <dt>Nights</dt><dd>a few nights count for little</dd>
-      <dt>Swing</dt><dd>wild nights count for less</dd>
-      <dt>Tables</dt><dd>tough tables count for more</dd>
-      <dt>Recent</dt><dd>${HALF_LIFE} days ago counts half</dd>
+      <dt>Win</dt><dd>finish ahead of someone at your table</dd>
+      <dt>Margin</dt><dd>a buy-in ahead or more is a full win</dd>
+      <dt>Opponents</dt><dd>beating higher ratings gains more</dd>
+      <dt>New</dt><dd>your first ${ELO_NEW} nights move twice as fast</dd>
     </dl>
     <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
