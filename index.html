@@ -1578,7 +1578,7 @@ function statRecords(scope = "all") {
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
   const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
-  const rating = { label: "Rating", show: 3, note: "skill, luck taken out", help: rt.doubles,
+  const rating = { label: "Rating", show: 3, help: rt.doubles,
     rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_BASE), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
