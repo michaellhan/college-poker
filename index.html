@@ -302,6 +302,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .trend .grid { stroke: var(--line); } .trend .base { stroke: var(--muted); stroke-opacity: .45; }
 .trend .ln { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .trend .ln.even { stroke: var(--muted); }
+.trend .ln.gap { stroke-dasharray: 0.5 5; stroke-width: 2.5; }
 .trend .cross { stroke: var(--muted); stroke-opacity: .6; }
 .trend .dot { fill: currentColor; stroke: var(--bg); stroke-width: 2; }
 .trend:focus-visible .cross { stroke: var(--fg); }
@@ -2276,76 +2277,95 @@ function renderPerson() {
 }
 
 
-// Someone's running total over time (from $0 the day before their first night), drawn to fit its box: green
-// above $0, red below. The x axis is the calendar, not one step per game: weeks away stay flat, and the line runs
-// on to today (a past season's tab: to the season's end). Hovering, dragging a finger along it or the arrow keys
-// pick a night (the latest one on or before that day); the line above says how that night went and where it left
-// them. The night picked stays picked when the page redraws (every 15 seconds, or turning the phone).
+// Someone's running total, night by night (oldest first, from $0), drawn to fit its box: green above $0, red
+// below. One step per night they played, like a poker tracker's graph; a break of more than a week between nights
+// (or since their last one, to today, or to a past season's end) is a short dotted flat stretch, the same length
+// however long they were away. Hovering, dragging a finger along it or the arrow keys pick a night; the line above
+// says how that night went and where it left them (on a break: how long they were away). The night picked stays
+// picked when the page redraws (every 15 seconds, or turning the phone).
 const niceStep = (raw) => { const p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw); };
 const tickFmt = (c) => { const d = Math.abs(c) / 100; return (c < 0 ? "−" : "") + "$" + (d >= 1000 ? +(d / 1000).toFixed(1) + "K" : d); };
 const dayNo = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5; // "2026-12-10" → days since 1970
 // The last day of season k ("2026-12" is Dec–Jan: Jan 31)
 const seasonEnd = (k) => { const [y, m] = k.split("-").map(Number), e = new Date(Date.UTC(y, m === 12 ? 13 : m, 0)); return e.toISOString().slice(0, 10); };
+const BREAK_DAYS = 7; // more days than this between nights is a break
 let trendAt = null; // { id, date } of the night picked
 function drawTrend(box, hist, id, until) {
   const W = box.clientWidth; if (!W) return;
   const pts = [{ t: 0 }];
   for (const h of [...hist].reverse()) pts.push({ date: h.date, d: dayNo(h.date), c: h.c, t: pts.at(-1).t + h.c });
-  const n = pts.length - 1, H = 160, L = 46, R = 8, T = 8, B = 24;
-  pts[0].d = pts[1].d - 1;
-  const d1 = Math.max(pts[n].d, dayNo(until)), d0 = pts[0].d;
+  const n = pts.length - 1, H = 160, L = 46, R = 8, T = 8, B = 24, Wp = W - L - R, last = pts[n];
+  const endD = Math.max(last.d, dayNo(until)), tail = endD - last.d > BREAK_DAYS;
+  const brk = (i) => i > 1 && pts[i].d - pts[i - 1].d > BREAK_DAYS; // a break just before night i
+  const g = pts.filter((p, i) => brk(i)).length + tail;
+  const G = g ? Math.min(Math.max(Wp * 0.08, 22), 40, (Wp * 0.4) / g) : 0, slot = (Wp - g * G) / n;
+  const pos = [L], gaps = []; // gaps: { a, b, t, from (date of the night before), to (the night after, or the end) }
+  for (let i = 1; i <= n; i++) {
+    let p = pos[i - 1];
+    if (brk(i)) { gaps.push({ a: p, b: p + G, t: pts[i - 1].t, from: pts[i - 1].d, to: pts[i].d }); p += G; }
+    pos.push(p + slot);
+  }
+  if (tail) gaps.push({ a: pos[n], b: pos[n] + G, t: last.t, from: last.d, to: endD + 1 });
+  const xEnd = tail ? pos[n] + G : pos[n];
   let lo = Math.min(0, ...pts.map((p) => p.t)), hi = Math.max(0, ...pts.map((p) => p.t));
   if (lo === hi) hi = 2000;
   const step = niceStep(Math.max(100, (hi - lo) / 4)), pad = (hi - lo) * 0.06;
   lo = lo < 0 ? lo - pad : 0; hi = hi > 0 ? hi + pad : 0;
-  const x = (d) => L + ((W - L - R) * (d - d0)) / (d1 - d0), y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo), y0 = y(0);
-  // flat until the day before each night, then up or down to it (nights a day apart: one straight line, as before)
-  let line = `M${x(d0).toFixed(1)},${y0.toFixed(1)}`;
+  const y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo), y0 = y(0), f = (v) => v.toFixed(1);
+  // the line, night to night; a break picks it up again after its dotted stretch. Anything flat at exactly $0 runs
+  // along the line between the green and red halves (half of each: olive), so it's drawn grey, even, on its own.
+  let line = "", dots = "", even = "", evenDots = "", from = 0;
   for (let i = 1; i <= n; i++) {
-    if (pts[i].d - 1 > pts[i - 1].d) line += `H${x(pts[i].d - 1).toFixed(1)}`;
-    line += `L${x(pts[i].d).toFixed(1)},${y(pts[i].t).toFixed(1)}`;
+    const gp = brk(i) && gaps.find((x) => x.to === pts[i].d), a = gp ? gp.b : pos[i - 1], ta = pts[i - 1].t;
+    if (gp) { const seg = `M${f(gp.a)},${f(y(ta))}H${f(gp.b)}`; if (ta === 0) evenDots += seg; else dots += seg; }
+    if (!line || gp) line += `M${f(a)},${f(y(ta))}`;
+    line += `L${f(pos[i])},${f(y(pts[i].t))}`;
+    if (ta === 0 && pts[i].t === 0) even += `M${f(a)},${f(y0)}H${f(pos[i])}`;
   }
-  if (d1 > pts[n].d) line += `H${x(d1).toFixed(1)}`;
-  // a stretch away at exactly $0 runs along the line between the green and red halves (half of each: olive), so it's grey, even
-  let even = "";
-  for (let i = 1; i <= n + 1; i++) {
-    const from = pts[i - 1], to = i <= n ? pts[i].d - 1 : d1;
-    if (from.t === 0 && to > from.d) even += `M${x(from.d).toFixed(1)},${y0.toFixed(1)}H${x(to).toFixed(1)}`;
-  }
+  if (tail) { const seg = `M${f(pos[n])},${f(y(last.t))}H${f(xEnd)}`; if (last.t === 0) evenDots += seg; else dots += seg; }
   const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
-  const span = d1 - d0 > 200; // Dec–Jan crosses New Year without needing years
-  const endDate = new Date(d1 * 864e5).toISOString().slice(0, 10), today = endDate === gameToday();
+  const span = endD - pts[1].d > 200; // Dec–Jan crosses New Year without needing years
+  const endDate = new Date(endD * 864e5).toISOString().slice(0, 10);
   const day = (d) => dateLabel(d, span ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" });
-  const last = pts[n];
-  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Running total over ${n} game${n > 1 ? "s" : ""}, from ${esc(day(pts[1].date))} to ${today ? "today" : esc(day(endDate))}: ${fmt(last.t)}">
+  const endLabel = !tail ? day(last.date) : endDate === gameToday() ? "Today" : day(endDate);
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Running total over ${n} game${n > 1 ? "s" : ""}, from ${esc(day(pts[1].date))} to ${esc(day(last.date))}: ${fmt(last.t)}">
     <defs><clipPath id="tr-up"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath>
       <clipPath id="tr-dn"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>
     ${ticks.map((v) => `<line class="${v ? "grid" : "base"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
       <text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${tickFmt(v)}</text>`).join("")}
-    <text x="${Math.max(x(pts[1].d), L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>
-    <text x="${W - R}" y="${H - 6}" text-anchor="end">${today ? "Today" : esc(day(endDate))}</text>
-    ${[["up", "tr-up"], ["down", "tr-dn"]].map(([c, id]) => `<g class="${c}" clip-path="url(#${id})"><path class="ln" d="${line}"/></g>`).join("")}
-    ${even ? `<path class="ln even" d="${even}"/>` : ""}
+    ${n > 1 || tail ? `<text x="${Math.max(pos[1], L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>` : ""}
+    <text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(endLabel)}</text>
+    ${[["up", "tr-up"], ["down", "tr-dn"]].map(([c, id]) => `<g class="${c}" clip-path="url(#${id})"><path class="ln" d="${line}"/>${dots ? `<path class="ln gap" d="${dots}"/>` : ""}</g>`).join("")}
+    ${even ? `<path class="ln even" d="${even}"/>` : ""}${evenDots ? `<path class="ln gap even" d="${evenDots}"/>` : ""}
     <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/>
-    <circle class="dot ${cls(last.t)}" r="4.5" cx="${x(d1)}" cy="${y(last.t)}"/>
+    <circle class="dot ${cls(last.t)}" r="4.5" cx="${xEnd}" cy="${y(last.t)}"/>
   </svg>`;
   const svg = box.firstChild, cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot");
   const read = box.parentNode.querySelector(".trend-read");
+  const mark = (px, t, hover) => {
+    dot.setAttribute("cx", px); dot.setAttribute("cy", y(t)); dot.setAttribute("class", `dot ${cls(t)}`);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", hover ? "visible" : "hidden");
+  };
   let at = n;
   const show = (i, hover) => {
     at = i = Math.max(1, Math.min(n, i));
-    const p = pts[i], px = hover ? x(p.d) : x(d1); // resting: the dot sits at the end (today), where they stand now
+    const p = pts[i];
     trendAt = hover ? { id, date: p.date } : null;
-    dot.setAttribute("cx", px); dot.setAttribute("cy", y(p.t)); dot.setAttribute("class", `dot ${cls(p.t)}`);
-    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", hover ? "visible" : "hidden");
+    mark(hover ? pos[i] : xEnd, p.t, hover); // resting: the dot sits at the end, where they stand now
     // only while someone's on the graph: the total's already at the top of the page
     read.innerHTML = !hover ? "" : `${esc(dateLabel(p.date, { weekday: "short", month: "short", day: "numeric", ...(span && { year: "numeric" }) }))}
       <b class="${cls(p.c)}">${fmt(p.c)}</b> · <b>${fmt(p.t)}</b> total`;
   };
-  // the night in effect on the day under the finger: the latest one on or before it
+  // on a break: how long they were away ("Away 3 weeks · Nov 13 – Dec 3"), at the total they stayed on
+  const away = (gp, px) => {
+    trendAt = null; mark(px, gp.t, true);
+    const days = gp.to - gp.from - 1, iso = (d) => new Date(d * 864e5).toISOString().slice(0, 10);
+    read.innerHTML = `Away ${days >= 14 ? Math.round(days / 7) + " weeks" : days + " days"} · ${esc(dayRange(iso(gp.from + 1), iso(gp.to - 1)))} · <b>${fmt(gp.t)}</b>`;
+  };
   const pick = (e) => {
-    const d = d0 + ((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * (d1 - d0);
-    let i = 1; while (i < n && pts[i + 1].d <= d + 0.5) i++;
+    const px = e.clientX - svg.getBoundingClientRect().left, gp = gaps.find((x) => px > x.a + 2 && px < x.b - 2);
+    if (gp) return away(gp, px);
+    let i = 1; for (let j = 2; j <= n; j++) if (Math.abs(pos[j] - px) < Math.abs(pos[i] - px)) i = j;
     show(i, true);
   };
   svg.onpointerdown = svg.onpointermove = pick;
