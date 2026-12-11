@@ -1482,10 +1482,12 @@ function render() {
 //   expected a night = weighted total ÷ (weighted nights + 8 × (their swing ÷ everyone's swing)²)
 // With everyday swings they count halfway at 8 nights; nights that swing twice as wide need four times as many.
 // Their swing (the spread of their nights) is itself pulled toward everyone's by 5 made-up nights, so a few calm
-// nights can't fake a steady player. Then rating = 1000 + 1000 × expected a night ÷ everyone's swing: a Sharpe
-// ratio, luck taken out (at $20 buy-ins, +$1 a night is about +15). Dividing by the swing leaves the stakes out, so it reads the same anywhere.
+// nights can't fake a steady player. Then rating = 1000 × 2^(expected a night ÷ everyone's swing ÷ 0.35): that ratio
+// is a Sharpe ratio with luck taken out, and every 0.35 of it doubles the rating (halves it below even), so the
+// best regulars are near 2000, breaking even is 1000 and nobody goes below 0 (at $20 buy-ins, about every +$23 a
+// night doubles it). Dividing by the swing leaves the stakes out, so it reads the same anywhere.
 // nights: the ones that count (a season, or all). → Map id → { r: rating, est: cents a night, n: nights }
-const RATING_BASE = 1000, RATING_SCALE = 1000, RATING_PRIOR = 8, SWING_PRIOR = 5, HALF_LIFE = 60;
+const RATING_BASE = 1000, RATING_DOUBLE = 0.35, RATING_PRIOR = 8, SWING_PRIOR = 5, HALF_LIFE = 60;
 function ratings(nights) {
   if (!nights.length) return new Map();
   const end = Math.max(...nights.map((n) => dayNo(n.date))), rows = []; // one per person per night: { id, c, w, opp }
@@ -1519,7 +1521,7 @@ function ratings(nights) {
     est = next;
     if (moved < 1) break; // under a cent
   }
-  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE + (RATING_SCALE * e) / Math.sqrt(s2)), est: e, n: g.get(id).n }]));
+  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
 }
 
 // ---------- Stats: records, a season at a time or all time ----------
