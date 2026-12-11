@@ -293,6 +293,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .rhead { margin: 4px 0 10px; }
 .rhead p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 .rank-list li { gap: 12px; }
+.lbrt i { font-style: normal; opacity: .7; }
 .rank-list .name a { color: inherit; text-decoration: none; }
 .rank-list li.me .name, .rank-list li.hl .name { font-weight: 700; }
 .rank-list li.hl { background: var(--soft); margin: 0 -12px; padding: 0 12px; border-radius: 12px; border-bottom-color: transparent; }
@@ -1435,6 +1436,7 @@ function render() {
   $("ntabs").hidden = seasons.length < 2;
   $("ntabs").innerHTML = seasons.length < 2 ? "" : [...seasons, "all"].map((k) => `<button type="button" data-m="${k}" class="${k === season ? "on" : ""}" aria-pressed="${k === season}">${k === "all" ? "All time" : seasonName(k)}</button>`).join("");
   const t = totals(keep), played = playedIds(keep), ever = playedIds();
+  const rt = ratings(board.nights.filter((n) => keep(n) && !playing(n))); // each Rating sits quietly under the name
   const off = sortedNights().filter((n) => keep(n) && nightSum(n) && !playing(n));
   const allSum = board.nights.filter(keep).reduce((a, n) => a + (playing(n) ? 0 : nightSum(n)), 0);
   // This season starts everyone who's ever played at $0 (in Admin, everyone on the board, so + works for anyone); an earlier
@@ -1455,7 +1457,7 @@ function render() {
   let place = 0;
   const short = pin ? board.people.filter(oneName).length : 0;
   const row = (p) => {
-    const line = ever.has(p.id) ? "" : '<span class="delta">No games yet</span>';
+    const line = !ever.has(p.id) ? '<span class="delta">No games yet</span>' : rt.has(p.id) ? `<span class="delta lbrt">${rt.get(p.id).r}<i> rating</i></span>` : "";
     if (played.has(p.id)) place++; // only who's played this season (on All time, ever) gets a place
     const marks = (p.harvard ? VERIFIED : "") + crown(p.id) + tChampMark(p) + (hot.has(p.id) ? hotSvg(hot.get(p.id)) : "");
     return `<li class="tap${played.has(p.id) ? "" : " idle"}" data-id="${p.id}"><a class="cover" href="${personUrl(p)}" aria-label="${esc(p.name)}"></a>
