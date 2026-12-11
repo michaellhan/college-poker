@@ -1698,10 +1698,10 @@ function ratingHelp() {
   openSheet(`<h2>Rating</h2>
     <p class="sub">Elo from every night. Everyone starts at ${RATING_START}.</p>
     <dl class="rhelp">
-      <dt>Win</dt><dd>finish ahead of someone at your table</dd>
-      <dt>Margin</dt><dd>a buy-in ahead or more is a full win</dd>
-      <dt>Opponents</dt><dd>beating higher ratings gains more</dd>
-      <dt>New</dt><dd>your first ${ELO_NEW} nights move twice as fast</dd>
+      <dt>Win</dt><dd>finish ahead of someone</dd>
+      <dt>Margin</dt><dd>a buy-in ahead is a full win</dd>
+      <dt>Opponents</dt><dd>beat higher, gain more</dd>
+      <dt>New</dt><dd>first ${ELO_NEW} nights count double</dd>
     </dl>
     <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
