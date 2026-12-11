@@ -215,12 +215,10 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 }
 .sheet h2 { font-size: 20px; margin: 0 0 4px; }
 .qhelp { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 0 0 8px; padding: 0; vertical-align: 3px; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
-.rhelp { list-style: none; margin: 0 0 14px; padding: 0; }
-.rhelp li { display: block; min-height: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.rhelp li:last-child { border-bottom: 0; }
-.rhelp b { display: block; font-size: 15px; font-weight: 600; }
-.rhelp span { color: var(--muted); font-size: 14px; }
-.rform { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.rhelp { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; margin: 0 0 20px; font-size: 15px; }
+.rhelp dt, .rhelp dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.rhelp dt { font-weight: 600; } .rhelp dd { color: var(--muted); }
+.rhelp dt:last-of-type, .rhelp dd:last-of-type { border-bottom: 0; }
 .hlink { display: inline-flex; align-items: center; gap: 6px; }
 .hlink span { color: var(--muted); font-weight: 500; }
 @media (hover: hover) { .hlink:hover { text-decoration: underline; text-underline-offset: 3px; } }
@@ -296,7 +294,8 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .rhead p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 .rank-list li { gap: 12px; }
 .rank-list .name a { color: inherit; text-decoration: none; }
-.rank-list li.me .name { font-weight: 700; }
+.rank-list li.me .name, .rank-list li.hl .name { font-weight: 700; }
+.rank-list li.hl { background: var(--soft); margin: 0 -12px; padding: 0 12px; border-radius: 12px; border-bottom-color: transparent; }
 /* someone's running total over time (drawTrend) */
 .trend-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 20px; margin: 22px 0 6px; }
 .trend-head .plabel { margin: 0; }
@@ -317,7 +316,9 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .ptotal { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 18px 0 18px; }
 .psum { margin: -10px 0 0; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .psum b { font-weight: 600; } .psum span { white-space: nowrap; }
-.psum .prate { color: inherit; text-decoration: none; } .psum .prate b { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.ptotal { position: relative; }
+.ptotal .prate { position: absolute; right: 0; bottom: 3px; text-align: right; font-size: 24px; font-weight: 600; color: var(--fg); text-decoration: none; }
+.ptotal .prate span { text-align: right; }
 .ptabs { margin: 14px 0 -10px; } /* someone's seasons, right over the total they pick */
 .ptotal span { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--muted); letter-spacing: 0; }
 .plabel { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 2px; }
@@ -1527,9 +1528,7 @@ function ratings(nights) {
     est = next;
     if (moved < 1) break; // under a cent
   }
-  const out = new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
-  out.doubles = RATING_DOUBLE * Math.sqrt(s2); // cents a night that double the rating
-  return out;
+  return new Map([...est].map(([id, e]) => [id, { r: Math.round(RATING_BASE * 2 ** (e / Math.sqrt(s2) / RATING_DOUBLE)), est: e, n: g.get(id).n }]));
 }
 
 // ---------- Stats: records, a season at a time or all time ----------
@@ -1578,14 +1577,15 @@ function statRecords(scope = "all") {
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
   const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
-  const rating = { label: "Rating", show: 3, help: rt.doubles,
+  const rating = { label: "Rating", show: 3, help: true,
     rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_BASE), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
     // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
+    ...(scope === "all" ? [["Leaders", [{ label: "All-time total", show: 3, note: "every night added up", rows: each(seasonTotal) }, rating]]] : []),
     scope === "all"
       ? ["Champions", [{ label: "Champions", list: true, rows: [...seasonChamps()].reverse().map(([k, won]) => { const t = totals((n) => seasonOf(n.date) === k).get(won[0]); return { k, ids: won, v: t, ...money(t) }; }) }]]
-      : [seasonName(scope, "long") + (past ? "" : " so far"), [{ label: past ? "Final standings" : "Standings", show: 3, rows: each(seasonTotal) }]],
+      : [seasonName(scope, "long") + (past ? "" : " so far"), [{ label: past ? "Final standings" : "Standings", show: 3, rows: each(seasonTotal) }, rating]],
     ["Single nights", [
       { label: "Biggest win", top: 20, rows: eachNight((x) => (x.c > 0 ? { v: x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
       { label: "Biggest loss", top: 20, rows: eachNight((x) => (x.c < 0 ? { v: -x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
@@ -1602,8 +1602,6 @@ function statRecords(scope = "all") {
       { label: past ? "Weakest finish" : "Coldest lately", min: true, note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return t < 0 ? { v: -t, ...money(t), sub: `since ${dayShort(last[0].date)}` } : {}; }, regulars) },
     ]],
     [scope === "all" ? "All time" : "Over the season", [
-      rating,
-      ...(scope === "all" ? [{ label: "All-time total", show: 3, note: "every night added up", rows: each(seasonTotal) }] : []),
       { label: "Most nights played", rows: each((h, id) => ({ v: h.length, val: nightsWord(h.length), sub: `since ${dayShort(firstOn.get(id))}` })) },
       { label: "Most nights on top", note: "biggest winner of the night", rows: each((h) => { const k = h.filter((x) => x.c > 0 && x.c === tops.get(x.date)).length; return k ? { v: k + k / h.length / 1e3, val: nightsWord(k), cls: "up", sub: `of ${nightsWord(h.length)}` } : {}; }) },
       { label: "Most nights as bottom", note: "biggest loser of the night", rows: each((h) => { const k = h.filter((x) => x.c < 0 && x.c === lows.get(x.date)).length; return k ? { v: k + k / h.length / 1e3, val: nightsWord(k), cls: "down", sub: `of ${nightsWord(h.length)}` } : {}; }) },
@@ -1696,38 +1694,39 @@ function renderStats() {
     }).join("")}</ol>`).join("");
 }
 // One record, everyone who has it, best first. Ties share a place.
+let recScrolled = "";
 function renderRecord(rec, holder, when, tabs) {
+  const from = new URLSearchParams(location.search).get("p"); // came from someone's page: mark them
   document.title = `${rec.label} · Stats · ${SITE.name}`;
   const me = account && board.people.find((p) => isMe(p))?.id;
   let place = 0;
   const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
-  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}${rec.help ? `<button type="button" class="qhelp" id="rhelp" data-d="${rec.help}" aria-label="How the rating works">?</button>` : ""}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
+  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}${rec.help ? '<button type="button" class="qhelp" id="rhelp" aria-label="How the rating works">?</button>' : ""}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
-      return `<li class="tap${r.id && r.id === me ? " me" : ""}"><a class="cover" href="${href}" ${r.night ? `data-night="${r.night}"` : `data-id="${r.id}"`} aria-label="${holder(r)}"></a>
+      return `<li class="tap${r.id && r.id === me ? " me" : ""}${r.id && r.id === from ? " hl" : ""}"${r.id && r.id === from ? ' id="rfrom"' : ""}><a class="cover" href="${href}" ${r.night ? `data-night="${r.night}"` : `data-id="${r.id}"`} aria-label="${holder(r)}"></a>
         <span class="rank">${place}</span><div class="who"><span class="name">${holder(r)}</span>${r.sub ? `<span class="delta">${esc(r.sub)}</span>` : ""}</div>
         <b class="amt ${r.cls || ""}">${esc(r.val)}</b></li>`;
     }).join("")}</ol>`;
+  if (from && recScrolled !== location.search) { recScrolled = location.search; $("rfrom")?.scrollIntoView({ block: "center" }); }
 }
 // The Rating page's ?: what goes into it, and the formula
-function ratingHelp(doubles) {
-  const d = usd(Math.round(doubles / 100) * 100);
+function ratingHelp() {
   openSheet(`<h2>Rating</h2>
-    <p class="sub">What someone would expect to win a night against an even table, luck taken out. 1000 is breaking even; every +${d} a night doubles it, every −${d} halves it.</p>
-    <ul class="rhelp">
-      <li><b>Profit</b><span>What they've won or lost, night by night.</span></li>
-      <li><b>Nights played</b><span>Everyone starts with ${RATING_PRIOR} made-up even nights, so a few big nights count for little.</span></li>
-      <li><b>Swing</b><span>Wild nights take longer to trust: twice the swing needs four times the nights.</span></li>
-      <li><b>Tables</b><span>Winning at a table of strong players counts for more.</span></li>
-      <li><b>Recent nights</b><span>A night ${HALF_LIFE} days old counts half.</span></li>
-    </ul>
-    <p class="rform">expected a night = profit ÷ (nights + ${RATING_PRIOR} × (their swing ÷ everyone's)²)<br>rating = ${RATING_BASE} × 2<sup>expected ÷ ${d}</sup></p>
-    <button type="button" class="primary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
+    <p class="sub">How well someone plays, luck taken out. 1000 is breaking even.</p>
+    <dl class="rhelp">
+      <dt>Profit</dt><dd>won or lost each night</dd>
+      <dt>Nights</dt><dd>a few nights count for little</dd>
+      <dt>Swing</dt><dd>wild nights count for less</dd>
+      <dt>Tables</dt><dd>tough tables count for more</dd>
+      <dt>Recent</dt><dd>${HALF_LIFE} days ago counts half</dd>
+    </dl>
+    <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
 $("stats").onclick = (e) => {
   const q = e.target.closest("#rhelp");
-  if (q) return ratingHelp(+q.dataset.d);
+  if (q) return ratingHelp();
   const t = e.target.closest("[data-s]");
   if (t) return go(statUrl(t.dataset.s, t.dataset.r), true); // a season tab (or All time)
   const a = e.target.closest("a[data-id], a[data-night], a[data-rec]");
@@ -2224,7 +2223,7 @@ function renderPerson() {
   const hist = ever ? all : all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
   const stat = (label, c) => `<span>${label} <b class="${cls(c)}">${fmt(c)}</b></span>`;
   const rated = ratings(board.nights.filter((n) => !playing(n) && (ever || seasonOf(n.date) === k))).get(id);
-  const rateLink = rated ? `<a class="prate" href="${statUrl(ever ? "all" : k, "rating")}" data-rate="${ever ? "all" : k}"><span>Rating <b>${rated.r}</b></span></a> · ` : "";
+  const rateLink = rated ? `<a class="prate" href="${statUrl(ever ? "all" : k, "rating")}&p=${encodeURIComponent(id)}" data-rate aria-label="Rating ${rated.r}: see everyone's"><span>Rating ›</span>${rated.r}</a>` : "";
   const places = new Map(), placeIn = (s) => { const pl = places.get(s) || places.set(s, seasonPlaces(s)).get(s); return { at: pl.at.get(id), of: pl.of }; };
   const pk = placeIn(k), placeLine = pk.at ? (now || ever ? `${ordinal(pk.at)} of ${pk.of}${now ? " so far" : ""}` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
   // Their games, newest first under each season's name, with where they finished and how they did that season (a crown if they won it).
@@ -2264,8 +2263,8 @@ function renderPerson() {
     ${bio ? `<p class="plabel pbiol">Bio</p><p class="pbio">${esc(bio)}</p>` : ""}
     ${mine && !filled ? `<button type="button" class="pedit" id="pfill"><b>+ Add a bio and how to pay you</b></button>` : ""}
     ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${s === "all" ? "All time" : seasonName(s)}</button>`).join("")}</div>` : ""}
-    <div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}</div>
-    ${hist.length > 1 ? `<p class="psum">${rateLink}${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
+    <div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}${rateLink}</div>
+    ${hist.length > 1 ? `<p class="psum">${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
       : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
     ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
     <div class="trend" tabindex="0"></div>` : ""}
