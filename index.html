@@ -287,6 +287,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .chev { color: var(--muted); opacity: .6; font-size: 20px; line-height: 1; margin-left: -4px; }
 .rhead { margin: 4px 0 10px; }
 .rhead p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+.rhead .about { margin-top: 8px; font-size: 14px; line-height: 1.45; text-wrap: pretty; }
 .rank-list li { gap: 12px; }
 .rank-list .name a { color: inherit; text-decoration: none; }
 .rank-list li.me .name { font-weight: 700; }
@@ -308,6 +309,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .ptotal { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 18px 0 18px; }
 .psum { margin: -10px 0 0; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .psum b { font-weight: 600; } .psum span { white-space: nowrap; }
+.psum .prate { color: inherit; text-decoration: none; } .psum .prate b { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .ptabs { margin: 14px 0 -10px; } /* someone's seasons, right over the total they pick */
 .ptotal span { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--muted); letter-spacing: 0; }
 .plabel { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 2px; }
@@ -1466,6 +1468,34 @@ function render() {
   if (pin && board.updated) $("history").onclick = historySheet;
 }
 
+// ---------- Rating ----------
+// A skill rating from profit, nights played and how much someone's nights swing: what they'd expect to win a
+// night once luck is taken out, as an Elo-style number where 1500 is breaking even.
+// One night is mostly luck, so their average night gets pulled toward $0 by made-up even nights:
+//   expected a night = total ÷ (nights + 16 × (their swing ÷ everyone's swing)²)
+// With everyday swings they count halfway at 16 nights; nights that swing twice as wide need four times as many.
+// Their swing (the spread of their nights) is itself pulled toward everyone's by 5 made-up nights, so a few calm
+// nights can't fake a steady player. Then rating = 1500 + 400 × expected a night ÷ everyone's swing: a Sharpe
+// ratio, luck taken out, in Elo's 400s. Dividing by the swing leaves the stakes out, so it reads the same anywhere.
+// nights: the ones that count (a season, or all). → Map id → { r: rating, est: cents a night, n: nights }
+const RATING_PRIOR = 16, SWING_PRIOR = 5;
+function ratings(nights) {
+  const hs = new Map();
+  for (const n of nights) for (const [id, c] of Object.entries(n.results)) (hs.get(id) || hs.set(id, []).get(id)).push(c);
+  const mean = (cs) => cs.reduce((a, c) => a + c, 0) / cs.length, sq = (cs, m) => cs.reduce((a, c) => a + (c - m) ** 2, 0);
+  let ss = 0, df = 0;
+  for (const cs of hs.values()) if (cs.length > 1) { ss += sq(cs, mean(cs)); df += cs.length - 1; }
+  const all = [...hs.values()].flat();
+  const s2 = (df >= 10 ? ss / df : all.length ? sq(all, 0) / all.length : 0) || 4000 ** 2; // everyone's swing², pooled within each person
+  const out = new Map();
+  for (const [id, cs] of hs) {
+    const n = cs.length, own = n > 1 ? sq(cs, mean(cs)) : 0, v = (own + SWING_PRIOR * s2) / (n - 1 + SWING_PRIOR);
+    const est = mean(cs) * n / (n + (RATING_PRIOR * v) / s2);
+    out.set(id, { r: Math.round(1500 + (400 * est) / Math.sqrt(s2)), est, n });
+  }
+  return out;
+}
+
 // ---------- Stats: records, a season at a time or all time ----------
 // Every night that's done counts (one still being played waits until it's settled). Each record shows who
 // holds it; tapping one shows everyone. Averages, rates and recent form need MIN_NIGHTS, so one lucky night can't top them.
@@ -1511,6 +1541,9 @@ function statRecords(scope = "all") {
   }
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
+  const rt = ratings(nights), dollars = (c) => fmt(Math.round(c / 100) * 100);
+  const rating = { label: "Rating", show: 3, note: "skill, luck taken out", about: "What each would expect to win a night, from their profit, how many nights they've played and how much their nights swing, as an Elo-style number: 1500 is breaking even. A few big nights count for little until there are more of them.",
+    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - 1500), sub: `${dollars(x.est)} a night expected · ${nightsWord(x.n)}` }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
     // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
@@ -1533,6 +1566,7 @@ function statRecords(scope = "all") {
       { label: past ? "Weakest finish" : "Coldest lately", min: true, note: `their last ${MIN_NIGHTS} nights`, rows: each((h) => { const last = h.slice(-MIN_NIGHTS), t = last.reduce((a, x) => a + x.c, 0); return t < 0 ? { v: -t, ...money(t), sub: `since ${dayShort(last[0].date)}` } : {}; }, regulars) },
     ]],
     [scope === "all" ? "All time" : "Over the season", [
+      rating,
       ...(scope === "all" ? [{ label: "All-time total", show: 3, note: "every night added up", rows: each(seasonTotal) }] : []),
       { label: "Most nights played", rows: each((h, id) => ({ v: h.length, val: nightsWord(h.length), sub: `since ${dayShort(firstOn.get(id))}` })) },
       { label: "Most nights on top", note: "biggest winner of the night", rows: each((h) => { const k = h.filter((x) => x.c > 0 && x.c === tops.get(x.date)).length; return k ? { v: k + k / h.length / 1e3, val: nightsWord(k), cls: "up", sub: `of ${nightsWord(h.length)}` } : {}; }) },
@@ -1631,7 +1665,7 @@ function renderRecord(rec, holder, when, tabs) {
   const me = account && board.people.find((p) => isMe(p))?.id;
   let place = 0;
   const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
-  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
+  $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p>${rec.about ? `<p class="about">${esc(rec.about)}</p>` : ""}</div>
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
@@ -2136,6 +2170,8 @@ function renderPerson() {
   const k = pSeason.k, now = k === cur, ever = k === "all";
   const hist = ever ? all : all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
   const stat = (label, c) => `<span>${label} <b class="${cls(c)}">${fmt(c)}</b></span>`;
+  const rated = ratings(board.nights.filter((n) => !playing(n) && (ever || seasonOf(n.date) === k))).get(id);
+  const rateLink = rated ? `<a class="prate" href="${statUrl(ever ? "all" : k, "rating")}" data-rate="${ever ? "all" : k}"><span>Rating <b>${rated.r}</b></span></a> · ` : "";
   const places = new Map(), placeIn = (s) => { const pl = places.get(s) || places.set(s, seasonPlaces(s)).get(s); return { at: pl.at.get(id), of: pl.of }; };
   const pk = placeIn(k), placeLine = pk.at ? (now || ever ? `${ordinal(pk.at)} of ${pk.of}${now ? " so far" : ""}` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
   // Their games, newest first under each season's name, with where they finished and how they did that season (a crown if they won it).
@@ -2176,7 +2212,7 @@ function renderPerson() {
     ${mine && !filled ? `<button type="button" class="pedit" id="pfill"><b>+ Add a bio and how to pay you</b></button>` : ""}
     ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${s === "all" ? "All time" : seasonName(s)}</button>`).join("")}</div>` : ""}
     <div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}</div>
-    ${hist.length > 1 ? `<p class="psum">${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
+    ${hist.length > 1 ? `<p class="psum">${rateLink}${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
       : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
     ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
     <div class="trend" tabindex="0"></div>` : ""}
@@ -2188,8 +2224,10 @@ function renderPerson() {
       : mine && filled ? `<div class="pacts"><button id="pedit" class="wide">Edit profile</button></div>`
       : keepsNotes(p) ? `<div class="pacts"><button id="pnotes" class="wide">${myNotes[p.id] ? "Edit your note" : "Add a note"}</button></div>` : ""}`;
   const tb = $("page").querySelector(".trend");
-  if (tb) { drawTrend(tb, hist, id); new ResizeObserver(() => drawTrend(tb, hist, id)).observe(tb); if (held) tb.focus({ preventScroll: true }); }
+  if (tb) { const until = now || ever ? gameToday() : seasonEnd(k); drawTrend(tb, hist, id, until); new ResizeObserver(() => drawTrend(tb, hist, id, until)).observe(tb); if (held) tb.focus({ preventScroll: true }); }
   if ($("pall")) $("pall").onclick = () => { histAll = id; renderPerson(); };
+  const pr = $("page").querySelector("[data-rate]");
+  if (pr) pr.onclick = (e) => { if (!inPage(e)) return; e.preventDefault(); go(pr.getAttribute("href")); };
   for (const b of $("page").querySelectorAll("[data-ps]")) b.onclick = () => { pSeason = { id, k: b.dataset.ps }; renderPerson(); };
   const ph = $("page").querySelector(".phist");
   if (ph) ph.onclick = (e) => {
@@ -2213,58 +2251,76 @@ function renderPerson() {
 }
 
 
-// Someone's running total, game by game (oldest first, from $0), drawn to fit its box: green above $0, red
-// below. Hovering, dragging a finger along it or the arrow keys pick a night; the line above says how that
-// night went and where it left them (the latest night until then). The night picked stays picked when the page
-// redraws (every 15 seconds, or turning the phone).
+// Someone's running total over time (from $0 the day before their first night), drawn to fit its box: green
+// above $0, red below. The x axis is the calendar, not one step per game: weeks away stay flat, and the line runs
+// on to today (a past season's tab: to the season's end). Hovering, dragging a finger along it or the arrow keys
+// pick a night (the latest one on or before that day); the line above says how that night went and where it left
+// them. The night picked stays picked when the page redraws (every 15 seconds, or turning the phone).
 const niceStep = (raw) => { const p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw); };
 const tickFmt = (c) => { const d = Math.abs(c) / 100; return (c < 0 ? "−" : "") + "$" + (d >= 1000 ? +(d / 1000).toFixed(1) + "K" : d); };
+const dayNo = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5; // "2026-12-10" → days since 1970
+// The last day of season k ("2026-12" is Dec–Jan: Jan 31)
+const seasonEnd = (k) => { const [y, m] = k.split("-").map(Number), e = new Date(Date.UTC(y, m === 12 ? 13 : m, 0)); return e.toISOString().slice(0, 10); };
 let trendAt = null; // { id, date } of the night picked
-function drawTrend(box, hist, id) {
+function drawTrend(box, hist, id, until) {
   const W = box.clientWidth; if (!W) return;
   const pts = [{ t: 0 }];
-  for (const h of [...hist].reverse()) pts.push({ date: h.date, c: h.c, t: pts.at(-1).t + h.c });
+  for (const h of [...hist].reverse()) pts.push({ date: h.date, d: dayNo(h.date), c: h.c, t: pts.at(-1).t + h.c });
   const n = pts.length - 1, H = 160, L = 46, R = 8, T = 8, B = 24;
+  pts[0].d = pts[1].d - 1;
+  const d1 = Math.max(pts[n].d, dayNo(until)), d0 = pts[0].d;
   let lo = Math.min(0, ...pts.map((p) => p.t)), hi = Math.max(0, ...pts.map((p) => p.t));
   if (lo === hi) hi = 2000;
   const step = niceStep(Math.max(100, (hi - lo) / 4)), pad = (hi - lo) * 0.06;
   lo = lo < 0 ? lo - pad : 0; hi = hi > 0 ? hi + pad : 0;
-  const x = (i) => L + ((W - L - R) * i) / n, y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo), y0 = y(0);
-  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.t).toFixed(1)}`).join("");
+  const x = (d) => L + ((W - L - R) * (d - d0)) / (d1 - d0), y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo), y0 = y(0);
+  // flat until the day before each night, then up or down to it (nights a day apart: one straight line, as before)
+  let line = `M${x(d0).toFixed(1)},${y0.toFixed(1)}`;
+  for (let i = 1; i <= n; i++) {
+    if (pts[i].d - 1 > pts[i - 1].d) line += `H${x(pts[i].d - 1).toFixed(1)}`;
+    line += `L${x(pts[i].d).toFixed(1)},${y(pts[i].t).toFixed(1)}`;
+  }
+  if (d1 > pts[n].d) line += `H${x(d1).toFixed(1)}`;
   const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
-  const span = new Date(pts[n].date) - new Date(pts[1].date) > 200 * 864e5; // Dec–Jan crosses New Year without needing years
+  const span = d1 - d0 > 200; // Dec–Jan crosses New Year without needing years
+  const endDate = new Date(d1 * 864e5).toISOString().slice(0, 10), today = endDate === gameToday();
   const day = (d) => dateLabel(d, span ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" });
   const last = pts[n];
-  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Running total over ${n} games, from ${esc(day(pts[1].date))} to ${esc(day(last.date))}: ${fmt(last.t)}">
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Running total over ${n} game${n > 1 ? "s" : ""}, from ${esc(day(pts[1].date))} to ${today ? "today" : esc(day(endDate))}: ${fmt(last.t)}">
     <defs><clipPath id="tr-up"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath>
       <clipPath id="tr-dn"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>
     ${ticks.map((v) => `<line class="${v ? "grid" : "base"}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
       <text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${tickFmt(v)}</text>`).join("")}
-    ${n > 1 ? `<text x="${Math.max(x(1), L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>` : ""}
-    <text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(day(last.date))}</text>
+    <text x="${Math.max(x(pts[1].d), L + 22)}" y="${H - 6}" text-anchor="middle">${esc(day(pts[1].date))}</text>
+    <text x="${W - R}" y="${H - 6}" text-anchor="end">${today ? "Today" : esc(day(endDate))}</text>
     ${[["up", "tr-up"], ["down", "tr-dn"]].map(([c, id]) => `<g class="${c}" clip-path="url(#${id})"><path class="ln" d="${line}"/></g>`).join("")}
     <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/>
-    <circle class="dot ${cls(last.t)}" r="4.5" cx="${x(n)}" cy="${y(last.t)}"/>
+    <circle class="dot ${cls(last.t)}" r="4.5" cx="${x(d1)}" cy="${y(last.t)}"/>
   </svg>`;
   const svg = box.firstChild, cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot");
   const read = box.parentNode.querySelector(".trend-read");
   let at = n;
   const show = (i, hover) => {
     at = i = Math.max(1, Math.min(n, i));
-    const p = pts[i];
+    const p = pts[i], px = hover ? x(p.d) : x(d1); // resting: the dot sits at the end (today), where they stand now
     trendAt = hover ? { id, date: p.date } : null;
-    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.t)); dot.setAttribute("class", `dot ${cls(p.t)}`);
-    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", hover ? "visible" : "hidden");
+    dot.setAttribute("cx", px); dot.setAttribute("cy", y(p.t)); dot.setAttribute("class", `dot ${cls(p.t)}`);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", hover ? "visible" : "hidden");
     // only while someone's on the graph: the total's already at the top of the page
     read.innerHTML = !hover ? "" : `${esc(dateLabel(p.date, { weekday: "short", month: "short", day: "numeric", ...(span && { year: "numeric" }) }))}
       <b class="${cls(p.c)}">${fmt(p.c)}</b> · <b>${fmt(p.t)}</b> total`;
   };
-  const pick = (e) => show(Math.round(((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * n), true);
+  // the night in effect on the day under the finger: the latest one on or before it
+  const pick = (e) => {
+    const d = d0 + ((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * (d1 - d0);
+    let i = 1; while (i < n && pts[i + 1].d <= d + 0.5) i++;
+    show(i, true);
+  };
   svg.onpointerdown = svg.onpointermove = pick;
   svg.onpointerleave = (e) => e.pointerType === "mouse" && show(n);
   box.onkeydown = (e) => {
-    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return;
-    e.preventDefault(); show(at + d, true);
+    const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!k) return;
+    e.preventDefault(); show(at + k, true);
   };
   box.onblur = () => show(n);
   const k = trendAt?.id === id ? pts.findIndex((p) => p.date === trendAt.date) : -1;
