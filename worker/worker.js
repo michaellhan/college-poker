@@ -732,7 +732,7 @@ export class Store extends DurableObject {
   }
   // → { games } or { error, status }. gone: the names the host crossed off. The sheet changes the game's
   // details and who's on it; what's happened at the table since it was opened stays (see keepTable).
-  async put(game, gone = []) {
+  async put(game, gone = [], rebuy) {
     const all = await this.list(), was = all.find((x) => x.id === game.id);
     if (was?.archived) return ARCHIVED;
     // a game sent back with names hidden (see DEACT) would put "Deactivated" in place of who they are
@@ -741,9 +741,14 @@ export class Store extends DurableObject {
     const d = await this.dead(), had = (n) => !!was && names(was).some((x) => x.toLowerCase() === n.trim().toLowerCase());
     const added = d.any && names(game).find((n) => d.is(n) && !had(n));
     if (added) return { error: `${added}'s account is deactivated`, status: 403 };
-    // every buy-in on the table is counted at the game's buy-in, so changing it would change them all
-    if (was && (game.buyin || 2000) !== (was.buyin || 2000) && was.rsvps.some((r) => r.buys || r.out !== undefined))
-      return { error: "People have bought in, so the buy-in can't change. Take their buy-ins back first", status: 409 };
+    // Every buy-in on the table is counted at the game's buy-in, so changing it once people have bought in says which:
+    // rebuy "keep" (the stakes went up or down: what they're in for stays, new buy-ins are at the new one) or "all" (it was
+    // set wrong: every buy-in is at the new one). Cash-outs stay as they are either way.
+    const from = was?.buyin || 2000, to = game.buyin || 2000;
+    if (was && from !== to && was.rsvps.some((r) => r.buys || r.ok || r.out !== undefined)) {
+      if (rebuy !== "keep" && rebuy !== "all") return { error: "People have bought in: reload the page and try again", status: 409 };
+      if (rebuy === "keep") rescale(was, from / to);
+    }
     return { games: await this.#save([...all.filter((x) => x.id !== game.id), was ? keepTable(game, was, gone) : game]) };
   }
   async remove(id) { return this.#save((await this.list()).filter((x) => x.id !== id)); }
@@ -1453,6 +1458,14 @@ const stake = (r) => r.status === "in" && !!(r.buys || r.cashed || r.out !== und
 // A game saved from the Edit sheet (game, from when it was opened) over how it is now (was): buy-ins,
 // cash-outs, who's at the table and what's on the board stay as they are now, and anyone who's joined
 // since stays on it.
+// The stakes changed at a table (k: the old buy-in over the new one): everyone's buy-ins, those the bank got and the
+// table's record of them, in buy-ins at the new one, so the dollars stay what they were.
+function rescale(g, k) {
+  for (const r of g.rsvps) {
+    for (const f of ["buys", "ok"]) if (r[f]) r[f] = units(r[f] * k);
+    if (r.log) r.log = r.log.map((e) => (e.by ? { ...e, by: units(e.by * k) } : e));
+  }
+}
 function keepTable(game, was, gone) {
   const key = (n) => n.toLowerCase(), now = new Map(was.rsvps.map((r) => [key(r.name), r])), off = new Set(gone.map(key));
   const table = (r) => Object.fromEntries([...TABLE, "log"].filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
@@ -1735,8 +1748,10 @@ async function accountRoutes(req, env, path) {
   return out.token ? signedIn({ name: out.name }, out.token, req.url) : json(out);
 }
 
+// a buy-in on the table's record: one at a time is up to BUY, but a change of buy-in counts them all again (see rescale)
+const LOGBY = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 1e4;
 const validLog = (l) => Array.isArray(l) && l.length <= 200 && l.every((e) => e && Number.isFinite(e.t) &&
-  (BUY(e.by) ? !("out" in e) : e.by === undefined && (e.out === null || Number.isInteger(e.out))));
+  (LOGBY(e.by) ? !("out" in e) : e.by === undefined && (e.out === null || Number.isInteger(e.out))));
 const role = (x) => x === null || x === undefined || isName(x);
 const validAt = (x) => x === null || x === undefined || x === "later" || TIME.test(x);
 function validGame(g) {
@@ -1849,7 +1864,7 @@ async function games(req, env, path, v) {
     }
     if (!validGame(body.game)) return json({ error: "Bad game" }, 400);
     const gone = Array.isArray(body.gone) && body.gone.length <= 60 && body.gone.every(isName) ? body.gone : [];
-    const out = await store(env).put(tidyGame(body.game), gone);
+    const out = await store(env).put(tidyGame(body.game), gone, body.rebuy);
     if (out.error) return json({ error: out.error }, out.status);
     // pay at the end turned on or off changes what counts, so a table already on the board posts again (nothing, if nothing changed)
     if (out.games.find((x) => x.id === body.game.id)?.settled) {
@@ -2071,17 +2086,18 @@ function boardChanges(a, b) {
 }
 
 const GAME_FIELDS = [["date", "date", dayOf], ["start", "start", (t) => fmtTime(t)], ["end", "end", (t) => fmtTime(t)], ["table", "table"], ["seats", "seats"], ["buyin", "buy-in", dollars], ["banker", "banker"], ["chips", "chips"], ["later", "pay at the end", (v) => (v ? "on" : "off"), "off"]];
-function personChanges(x, y, unit) {
+// ux, uy: the game's buy-in before and after (what a buy-in was worth on each side)
+function personChanges(x, y, ux, uy = ux) {
   const name = (y || x).name, rows = [];
   if (!y) return [`${name} off the game`];
-  const buys = (r) => dollars(Math.round((r.buys || 0) * unit));
+  const $ = (r, k) => Math.round((r?.[k] || 0) * (r === x ? ux : uy)), buys = (r) => dollars($(r, "buys"));
   const had = (k) => !!x?.[k] !== !!y[k];
   if (!x || x.status !== y.status) rows.push(`${name} ${x ? `${x.status} → ` : ""}${y.status}`);
   if ((x?.at ?? null) !== (y.at ?? null)) rows.push(`${name} coming at ${!y.at ? "the start" : y.at === "later" ? "later" : fmtTime(y.at)}`);
-  if ((x?.buys || 0) !== (y.buys || 0)) rows.push(`${name} buy-ins ${x ? buys(x) : "$0"} → ${buys(y)}`);
+  if ($(x, "buys") !== $(y, "buys")) rows.push(`${name} buy-ins ${x ? buys(x) : "$0"} → ${buys(y)}`);
   // the banker's own buy-ins count as received as they go in: no need to say so twice
-  if ((y.ok || 0) - (x?.ok || 0) !== (y.buys || 0) - (x?.buys || 0)) rows.push(`${name} buy-ins received ${dollars(Math.round((x?.ok || 0) * unit))} → ${dollars(Math.round((y.ok || 0) * unit))}`);
-  if (x?.out !== undefined && y.out === undefined && (y.buys || 0) > (x.buys || 0)) rows.push(`${name} bought back in, keeping the ${dollars(x.out)} cash-out`);
+  if ($(y, "ok") !== $(x, "ok") && $(y, "ok") - $(x, "ok") !== $(y, "buys") - $(x, "buys")) rows.push(`${name} buy-ins received ${dollars($(x, "ok"))} → ${dollars($(y, "ok"))}`);
+  if (x?.out !== undefined && y.out === undefined && $(y, "buys") > $(x, "buys")) rows.push(`${name} bought back in, keeping the ${dollars(x.out)} cash-out`);
   else if (x?.out !== y.out) rows.push(`${name} cash-out ${x?.out === undefined ? "none" : dollars(x.out)} → ${y.out === undefined ? "none" : dollars(y.out)}`);
   if (had("paid") && !(y.gave > (x?.gave || 0))) rows.push(`${name} ${y.paid ? "paid out" : "not paid out"}`);
   if (had("here")) rows.push(`${name} ${y.here ? "checked in" : "not checked in"}`);
@@ -2099,7 +2115,7 @@ function gameChanges(a, b) {
     if (!o.settled && g.settled) rows.push("settled");
     if (!sameAs(o.hand, g.hand)) rows.push("results by hand changed");
     const key = (r) => r.name.toLowerCase(), was = new Map(o.rsvps.map((r) => [key(r), r])), now = new Map(g.rsvps.map((r) => [key(r), r]));
-    for (const k of new Set([...was.keys(), ...now.keys()])) rows.push(...personChanges(was.get(k), now.get(k), g.buyin ?? 2000));
+    for (const k of new Set([...was.keys(), ...now.keys()])) rows.push(...personChanges(was.get(k), now.get(k), o.buyin ?? 2000, g.buyin ?? 2000));
     if (rows.length) out.push(`${l}: ${rows.join(", ")}`);
   }
   for (const g of a) if (!b.some((x) => x.id === g.id)) out.push(`Deleted the game ${label(g, a)}`);
@@ -2243,12 +2259,15 @@ function unGames(all, u, exact, skip) {
       continue;
     }
     if (!g) { skip.push("That game has been deleted since"); continue; }
+    // a buy-in change that kept what people were in for (their buy-ins counted again at the new one) goes back the
+    // same way, buy-ins since included, so the dollars stay put; one that recounted them just puts the buy-in back
+    const kept = e.f.buyin && Object.values(e.r).some(([from, to]) => from && to && (from.buys || 0) !== (to.buys || 0));
+    if (kept && sameAs(g.buyin ?? null, e.f.buyin[1])) { rescale(g, (e.f.buyin[1] || 2000) / (e.f.buyin[0] || 2000)); touched.add(g.id); }
     for (const [k, [from, to]] of Object.entries(e.f)) {
       if (k === "archived") { if (!from && g.archived) skip.push(`${l} stays ended`); continue; }
       if ((k === "settled" || k === "hand") && !exact) continue;
       const c = g[k] ?? null;
       if (!sameAs(c, to)) { if (!sameAs(c, from)) skip.push(`${l}: the ${k === "buyin" ? "buy-in" : k} stays as now: changed since`); continue; }
-      if (k === "buyin" && g.rsvps.some((r) => r.buys || r.out !== undefined)) { skip.push(`${l}: people have bought in, so the buy-in stays ${dollars(c)}`); continue; }
       if (from === null && k !== "banker" && k !== "chips") delete g[k]; else g[k] = from;
     }
     for (const [k, [from, to]] of Object.entries(e.r)) {
@@ -2265,6 +2284,7 @@ function unGames(all, u, exact, skip) {
         // all of it as that change left it, or none: half a cash-out put back on a buy-in taken back since adds up to nothing
         const moved = ks.filter((f) => !sameAs(from[f], to[f])), as = (x) => ks.every((f) => f === "t" || sameAs(c[f], x[f]));
         if (!moved.length || as(from)) continue;
+        if (kept && moved.every((f) => f === "buys" || f === "ok")) continue; // rescaled back above
         if (!as(to)) { skip.push(`${l}: ${who}'s ${what} stay as now: changed since`); continue; }
         for (const f of moved) if (from[f] === undefined) delete r[f]; else r[f] = from[f];
       }
