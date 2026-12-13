@@ -1825,7 +1825,13 @@ $("stats").onclick = (e) => {
   const a = e.target.closest("a[data-id], a[data-night], a[data-rec]");
   if (!a || !inPage(e)) return;
   if (a.dataset.rec) return go(a.getAttribute("href"));
-  if (a.dataset.id) return openPerson(a.dataset.id);
+  if (a.dataset.id) {
+    // from the Rating list, their page opens with its graph on Rating (for this visit; their own pick isn't overwritten)
+    // and on the same span (that season, or All time) when they played in it
+    const q = new URLSearchParams(location.search);
+    if (q.get("r") === "rating") { trendMode = "rating"; pSeason = { id: a.dataset.id, k: q.get("s") || thisSeason() }; }
+    return openPerson(a.dataset.id);
+  }
   setView("nights", sortedNights().findIndex((n) => n.date === a.dataset.night));
 };
 
