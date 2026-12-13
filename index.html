@@ -215,17 +215,16 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 }
 .sheet h2 { font-size: 20px; margin: 0 0 4px; }
 .qhelp { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 0 0 8px; padding: 0; vertical-align: 3px; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
-.rhelp { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0 0 18px; font-size: 15px; }
-.rhelp dt, .rhelp dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
-.rhelp dt { padding-right: 16px; }
-.rfh { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
-.rform { margin: 0 0 20px; padding: 4px 14px; border-radius: 12px; background: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
-.rform p { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.rform p:last-child { border-bottom: 0; }
-.rform i { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 2px; }
-.rform sup { font-size: 10px; }
-.rhelp dt { font-weight: 600; } .rhelp dd { color: var(--muted); }
-.rhelp dt:last-of-type, .rhelp dd:last-of-type { border-bottom: 0; }
+.rfh { margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.rsteps { list-style: none; margin: 0 0 20px; padding: 0; counter-reset: rs; }
+.rsteps li { display: block; position: relative; padding: 13px 0 13px 28px; border-bottom: 1px solid var(--line); counter-increment: rs; }
+.rsteps li:last-child { border-bottom: 0; }
+.rsteps li::before { content: counter(rs); position: absolute; left: 0; top: 13px; width: 18px; font-size: 14px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rsteps p { margin: 0 0 8px; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.rsteps p b { font-weight: 600; color: var(--fg); }
+.rsteps code { display: inline-block; padding: 5px 10px; border-radius: 8px; background: var(--soft); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; }
+.rsteps code sup { font-size: 10px; }
+.rsteps i { display: block; margin-top: 6px; font-style: normal; font-size: 12.5px; color: var(--muted); }
 .hlink { display: inline-flex; align-items: center; gap: 6px; }
 .hlink span { color: var(--muted); font-weight: 500; }
 @media (hover: hover) { .hlink:hover { text-decoration: underline; text-underline-offset: 3px; } }
@@ -1738,23 +1737,18 @@ function spark(hist) {
 }
 // The Rating page's ?: what goes into it, and the formula
 function ratingHelp() {
+  // one step per line: its name and what it is in plain words, then how it's worked out
+  const step = (name, what, f, note) => `<li><p><b>${name}</b> ${what}</p><code>${f}</code>${note ? `<i>${note}</i>` : ""}</li>`;
   openSheet(`<h2>Rating</h2>
     <p class="sub">Elo from every night. Everyone starts at ${RATING_START}.</p>
-    <dl class="rhelp">
-      <dt>Win</dt><dd>finish ahead, per dollar put in</dd>
-      <dt>Margin</dt><dd>a buy-in's worth ahead is a full win</dd>
-      <dt>Big nights</dt><dd>more bought in, bigger swings</dd>
-      <dt>Opponents</dt><dd>beat higher, gain more</dd>
-      <dt>New</dt><dd>first ${ELO_NEW} nights count double</dd>
-    </dl>
-    <p class="rfh">Formula · each night, against each player at your table</p>
-    <div class="rform">
-      <p><b>Return</b> = your profit ÷ what you bought in<i>up $20 on $20 is 1 · lost it all is −1</i></p>
-      <p><b>Score</b> = ½ + ½ × (your Return − theirs)<i>kept between 0 and 1</i></p>
-      <p><b>Weight</b> = 1 + ln (the two's average buy-ins)<i>1 when you both bought in once</i></p>
-      <p><b>Expected</b> = 1 ÷ (1 + 10<sup>(their rating − yours) ÷ ${ELO_D}</sup>)</p>
-      <p><b>Change</b> = ${ELO_K} × average of Weight × (Score − Expected)<i>× 2 in your first ${ELO_NEW} nights · never below ${ELO_FLOOR}</i></p>
-    </div>
+    <p class="rfh">Each night, against each player at your table</p>
+    <ol class="rsteps">
+      ${step("Return", "is your profit per dollar bought in.", "profit ÷ buy-ins", "up $20 on $20 is 1 · lost it all is −1")}
+      ${step("Score", "is how far ahead of them you finished. A buy-in's worth ahead is a full win, level is a draw.", "½ + ½ × (your Return − theirs)", "kept between 0 and 1")}
+      ${step("Expected", "is the score your ratings predicted, so beating someone rated higher gains more.", `1 ÷ (1 + 10<sup>(their rating − yours) ÷ ${ELO_D}</sup>)`)}
+      ${step("Weight", "makes big nights count more.", "1 + ln (the two's average buy-ins)", "1 when you both bought in once")}
+      ${step("Change", "is how far your rating moves, averaged over the table.", `${ELO_K} × Weight × (Score − Expected)`, `doubled in your first ${ELO_NEW} nights · ratings stop at ${ELO_FLOOR}`)}
+    </ol>
     <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
 $("stats").onclick = (e) => {
