@@ -2247,11 +2247,12 @@ let pSeason = { id: null, k: "" }; // the tab picked on someone's page (a season
 function renderPerson() {
   const p = routePerson(), id = p.id, prof = profileOf(p), own = accountOf(p), mine = isMe(p), aka = pageAka(p);
   // Their page is one season at a time: its total (everyone starts a season at $0), place, average, best and worst, and graph.
-  // Two tabs (once they've ever played): this season, or their latest if they haven't played in this one yet, then
-  // All time, whose total, place and graph run from their first night. It opens on the season.
+  // Tabs (once they've ever played): each season they played in, newest first (this one, if they've played in it), so
+  // any month's total, place and graph is a tap away, then All time, whose total, place and graph run from their first
+  // night. It opens on their latest season.
   const cur = thisSeason(), all = sortedNights().filter((n) => id in n.results).map((n) => ({ date: n.date, c: n.results[id] }));
-  const sk = all.length && !all.some((h) => seasonOf(h.date) === cur) ? seasonOf(all[0].date) : cur;
-  const theirs = all.length ? [sk, "all"] : [];
+  const played = [...new Set(all.map((h) => seasonOf(h.date)))], sk = played[0] || cur; // all is newest first
+  const theirs = all.length ? [...played, "all"] : [];
   if (pSeason.id !== id || !theirs.includes(pSeason.k)) pSeason = { id, k: sk };
   const k = pSeason.k, now = k === cur, ever = k === "all";
   const hist = ever ? all : all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
