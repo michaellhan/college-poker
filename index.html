@@ -574,6 +574,19 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .review input { width: 96px; height: 40px; border-radius: 10px; border: 0; background: var(--soft); text-align: right;
   padding: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; outline: none; font-size: 16px; }
 .review .x { width: 32px; height: 40px; color: var(--muted); font-size: 22px; }
+/* Fix amounts: each name with how they come out under it, then what they were in for and cashed out with */
+.fxhead { display: flex; gap: 10px; margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.fxhead span:first-child { flex: 1; }
+.fxhead span + span { width: 80px; text-align: right; }
+.fixamt li { gap: 10px; }
+.fixamt .who { min-width: 0; }
+.fixamt input { width: 80px; flex: none; padding: 0 8px; }
+.fixamt input.chg { box-shadow: inset 0 0 0 1.5px var(--fg); }
+.fixamt input.bad { box-shadow: inset 0 0 0 1.5px var(--down); }
+.fixamt .fxbank { width: 80px; flex: none; font-size: 13px; color: var(--muted); text-align: right; line-height: 1.2; }
+.fixamt li.hit .name { font-weight: 700; }
+.fixamt .delta s, .foot .sum s { color: var(--muted); font-weight: 400; }
+.fxmore { margin: 12px 2px 0; font-size: 13px; }
 .datep { display: flex; align-items: center; gap: 8px; }
 .datep .dstep { width: 54px; height: 54px; border-radius: 14px; background: var(--soft); font-size: 22px; flex: none; }
 .datep .dstep:disabled { opacity: .3; }
@@ -1274,6 +1287,7 @@ function setResult(nights, date, id, cents) {
 
 // ---------- render ----------
 const PLUS = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 2v10M2 7h10"/></svg>';
+const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
 const SCREEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 let view = "games", ni = 0; // ni indexes sortedNights(), newest first
@@ -3331,6 +3345,7 @@ function drawGameCard(g, solo = false) {
     : lc(r.name) === lc(g.banker) && r.out !== undefined && bankerLast(g) ? bankOf(g).net // cashed out as the last one with chips
     : over && lc(r.name) === lc(g.banker) && g.settled?.final ? g.settled.ids[personOf(r.name)?.id] ?? null : null;
   const played = over ? ins.filter(playedAt).sort((a, b) => (net(b) ?? -Infinity) - (net(a) ?? -Infinity) || a.name.localeCompare(b.name)) : [];
+  const fix = !!pin && played.length > 0; // Admin, a table that's over: a name opens Fix amounts on them
   const sat = played.length ? { seated: played, waiting: [], coming: [], left: [] } : seating(g), on = live(g);
   // Before anyone's here nobody has a place in line: seats go to whoever gets there first (the house rules).
   const { seated, waiting, coming, left } = on || played.length ? sat : { ...sat, seated: [...sat.seated, ...sat.waiting], waiting: [] };
@@ -3347,9 +3362,10 @@ function drawGameCard(g, solo = false) {
     const money = over && !played.length ? "" : (n$ !== null ? `<i class="${cls(n$)}">${fmt(n$)}</i>` : "") + in$;
     const inner = `${n ? `<i class="n">${n}</i>` : ""}${escName(r.name)}${n && on && r.here ? `<i>${span(Date.now() - r.here)}</i>` : ""}${
       atOf(g, r) && !r.here && !over ? `<i>${atLabel(r.at)}</i>` : ""}${!over && awayTag(r) ? `<i>${awayTag(r)}</i>` : ""}${tags(r.name)}${money}`;
-    return nameTap(r.name, pc, inner);
+    return fix && playedAt(r) ? `<button type="button" class="${pc}" data-g="${g.id}" data-fix="${esc(r.name)}" title="Fix ${escName(r.name)}'s amounts">${inner}</button>` : nameTap(r.name, pc, inner);
   };
-  // A name opens their page; in Admin mode it opens what the admin can change about them at this game.
+  // A name opens their page; in Admin mode it opens what the admin can change about them at this game (once it's over,
+  // what they were in for and cashed out with: see pill).
   const nameTap = (name, cls, inner = esc(name)) => {
     const p = byName(name);
     if (pin && !over) return `<button type="button" class="${cls}" data-g="${g.id}" data-who="${esc(name)}">${inner}</button>`;
@@ -3399,8 +3415,10 @@ function drawGameCard(g, solo = false) {
       pin && !over ? `<p><button type="button" class="link" data-g="${g.id}" data-add>+ Add someone</button></p>` : ""}</div>` : ""}
     ${over && checkinOpen(g) && wrapped(g) && !ended(g) && mine?.status === "in" && !holds(g, "banker") ? tableRow(g) : ""}
     ${over ? squareBlock(g) : ""}
-    ${over ? `<p class="also">This game is ${g.archived ? "archived" : "over"}.${nightOn(g.date) ? ` <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>See results</a>` : ""}${canSettle(g) ? ` <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}</p>
-    ${pin && g.rsvps.some((r) => r.status === "in") ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>Fix buy-ins and cash-outs ›</span></a>`
+    ${over ? `<p class="also">This game is ${g.archived ? "archived" : "over"}.${nightOn(g.date) ? ` <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>See results</a>` : ""}${canSettle(g) ? ` <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}${
+      fix ? ` <a href="${gameUrl(g)}?screen" class="link" data-g="${g.id}" data-screen>Table screen</a>` : ""}</p>
+    ${fix ? `<button type="button" class="tsbtn" data-g="${g.id}" data-fix>${PENCIL}<b>Fix amounts</b><span>Buy-ins and cash-outs ›</span></button>`
+      : pin && g.rsvps.some((r) => r.status === "in") ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>Fix buy-ins and cash-outs ›</span></a>`
       : wrapped(g) && !ended(g) ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}` : `
     ${roles ? `<div class="rolesline">${roles}</div>` : ""}
     ${myPlace && !(open && mine.here && !mine.away && !mine.left && !paidIn(mine)) ? `<p class="also">You're #${myPlace} for the next seat.${pushOffer()}</p>` : ""}${joinRow}
@@ -3440,6 +3458,7 @@ function doneLine(g) {
   const settle = canSettle(g);
   return `<p class="tdone"><a href="${gameUrl(g)}" data-g="${g.id}" data-open>${esc(tableName(g))}</a> ended${played ? ` · ${played} played` : ""}${
     settle ? ` · <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}${
+    pin && played ? ` · <button type="button" class="link" data-g="${g.id}" data-fix>Fix amounts</button>` : ""}${
     nightOn(g.date) ? ` · <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>Results</a>` : ""}</p>`;
 }
 let pastShown = 5;
@@ -3514,6 +3533,7 @@ function gameClick(e) {
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
   const d = b.dataset;
   if (d.open !== undefined) openGame(g);
+  else if (d.fix !== undefined) fixAmounts(g, d.fix);
   else if (d.st) me ? quickRsvp(g, d.st) : rsvpSheet(g, d.st);
   else if (d.role) me ? toggleRole(g, d.role) : rsvpSheet(g, null, d.role);
   else if (d.at) setArrival(g, d.at);
@@ -3600,9 +3620,9 @@ function post(g, body) {
       if (!r.ok) throw Object.assign(new Error(out.error || "Couldn't save"), { status: r.status });
       reached();
       track(body.status ? "rsvp" : "table_action", body.status ? { status: body.status, for_self: lc(body.name || "") === lc(me || ""), banker: !!body.banker, chips: !!body.chips }
-        : { action: ["checkin", "record", "cashout", "confirm", "paid"].find((k) => body[k] !== undefined) || "other", table_screen: screenMode() });
+        : { action: ["checkin", "record", "cashout", "confirm", "paid", "fixes"].find((k) => body[k] !== undefined) || "other", table_screen: screenMode() });
       if (seq === rsvpSeq) { games = out; render(); }
-      if (body.cashout !== undefined || body.paid || g.settled) refreshBoard(); // cash-outs go straight onto the leaderboard (and the last paid out settles it)
+      if (body.cashout !== undefined || body.paid || body.fixes || g.settled) refreshBoard(); // cash-outs go straight onto the leaderboard (and the last paid out settles it)
     })
     .catch((e) => {
       if (seq === rsvpSeq) { games = prev; render(); load(); } // load: it may have saved anyway
@@ -3678,6 +3698,29 @@ function fixed(was, by, banker, now, paid = true) {
   logged(r, now, { by, fix: true });
   return r;
 }
+// An admin's fixes to a table, all at once (Fix amounts): [{ who, in?, out? }], in and out the cents they should be.
+// → { rsvps } or { error }. Same as fixesOn() in the worker.
+function fixesOn(g, fixes, now) {
+  const b = buyin(g), rsvps = [...g.rsvps];
+  for (const f of fixes) {
+    const j = rsvps.findIndex((r) => r.status === "in" && lc(r.name) === lc(f.who.trim()));
+    if (j < 0) return { error: `${f.who} isn't on this game` };
+    let r = rsvps[j];
+    if (f.in !== undefined) {
+      if (f.in > 100 * b) return { error: `${r.name}: that's more than 100 buy-ins. Check the amount` };
+      const by = units(f.in / b - (r.buys || 0));
+      if (by) r = fixed(r, by, banks(g, r.name), now, !g.later);
+    }
+    if (f.out === null) { if (r.out !== undefined) r = tableAction(r, r.name, { cashout: null }, now); }
+    else if (f.out !== undefined) {
+      const out = f.out - (r.cashed || 0);
+      if (out < 0) return { error: `${r.name} cashed out ${usd(r.cashed)} before buying back in, so at least that` };
+      if (out !== r.out) r = tableAction(r, r.name, { cashout: out }, now);
+    }
+    rsvps[j] = r;
+  }
+  return { rsvps };
+}
 
 function backOut(r, now) {
   let by = 0;
@@ -3699,8 +3742,9 @@ function answer(g, body) {
   const x = answerAt(g, body);
   return x.archived ? { ...x, rsvps: x.rsvps.map((r) => (r.status === "in" && r.here && !r.left ? { ...r, left: r.here } : r)) } : x;
 }
-function answerAt(g, { name, status, banker, bank, at, checkin, buy, cashout, confirm, paid, record, by, less, fix }) {
+function answerAt(g, { name, status, banker, bank, at, checkin, buy, cashout, confirm, paid, record, by, less, fix, fixes }) {
   g = { ...g, rsvps: [...g.rsvps] };
+  if (fixes) { const out = fixesOn(g, fixes, Date.now()); if (out.rsvps) g.rsvps = out.rsvps; return g; }
   if (bank !== undefined) { // same as the server's bank
     if (bank && (!g.banker || samePerson(g.banker, name))) g.banker = rsvpOf(g, name)?.name || name;
     else if (!bank && samePerson(g.banker, name)) g.banker = null;
@@ -4335,7 +4379,8 @@ function renderScreen(g) {
     <div class="sstats">${g.later ? `${stat("Bought in", boughtIn, "", unpaid < boughtIn && unpaid > 0 ? `${usd(boughtIn - unpaid)} paid already` : "", true)}${stat("Cashed out", paidOut)}${
       stat("To pay out", payOut, "", collect > 0 ? `${usd(collect)} to collect` : toSquare.length || !out.length ? "" : "everyone's squared up", !collect)}`
       : `${stat("Bought in", boughtIn, "", unpaid > 0 ? `${usd(unpaid)} not paid yet` : "")}${stat("Cashed out", paidOut, "", owed > 0 ? `${usd(owed)} not paid out` : "")}${bank < 0 ? stat("Bank is short", -bank, ' class="down"') : stat("In the bank", bank)}`}</div></div>
-    ${done ? `<p class="sended"><b>This table has ended.</b> As an admin you can still fix what anyone bought in for or cashed out with. ${
+    ${done ? `<p class="sended"><b>This table has ended.</b> As an admin you can still fix what anyone bought in for or cashed out with${
+      edit && ins.some(playedAt) ? ` (<button type="button" class="link" data-fixall>all at once</button>)` : ""}. ${
       g.settled?.final ? "Its results on the leaderboard follow." : g.banker ? "Cash-outs go straight onto the leaderboard; Settle up puts the banker's result there too." : "Cash-outs go straight onto the leaderboard."}</p>` : ""}
     ${!done && (waiting.length || (live(g) && tableFull(g))) ? `<p class="swait"><b>Waitlist</b> ${waiting.length ? waiting.map((r, i) => `<span>#${i + 1} ${escName(r.name)} · ${span(Date.now() - r.here)}</span>`).join("") : "<span>nobody yet</span>"}${
       edit ? `<button type="button" class="link" data-addwait>+ Add to waitlist</button>` : ""}</p>` : ""}
@@ -4438,6 +4483,110 @@ function fixIn(g, name) {
   });
 }
 
+// Admin: what everyone at a table that's over was in for and cashed out with, fixed in one sheet, right from the game's
+// card: tap a name there (it opens on them, ready to type) or Fix amounts. Type the right amounts; how each person comes
+// out, and what the banker keeps, follow as you type, and Save sends only what changed, in one go (one entry on
+// Activity, one Undo). Results on the leaderboard and the square-up follow, as with the table screen's change links.
+const plainUsd = (c) => (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
+function fixAmounts(g0, focus = "") {
+  const g = games.find((x) => x.id === g0.id) || g0, b = buyin(g);
+  const rows = g.rsvps.filter(playedAt).sort((x, y) => x.name.localeCompare(y.name));
+  if (!rows.length) return toast("Nobody played at this table");
+  // what each was in for and cashed out with (everything that night, an earlier round's too); had: they cashed out at all
+  const was = new Map(rows.map((r) => [r.name, { in: Math.round(paidIn(r) * b), out: cashOf(r), had: r.out !== undefined || !!r.cashed }]));
+  // how each comes out, as the leaderboard gets it: their cash-out less the buy-ins that count; the banker keeps the bank
+  const nets = (x) => Object.fromEntries(x.rsvps.filter((r) => r.status === "in").map((r) => [r.name, banks(x, r.name) ? bankOf(x).net : cashOf(r) - countedIn(x, r) * b]));
+  const before = nets(g), first = (n) => (personOf(n)?.name || n).split(" ")[0];
+  const row = (r) => {
+    const w = was.get(r.name), bk = banks(g, r.name);
+    return `<li data-n="${esc(r.name)}"><div class="who"><span class="name">${escName(r.name)}${bk ? ' <span class="delta tag">banker</span>' : ""}</span><span class="delta" data-net></span></div>
+      <input data-k="in" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${plainUsd(w.in)}" placeholder="0" aria-label="${escName(r.name)} was in for">${
+      bk ? '<span class="fxbank">keeps the bank</span>' : `<input data-k="out" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${w.had ? plainUsd(w.out) : ""}" placeholder="0" aria-label="${escName(r.name)} cashed out">`}</li>`;
+  };
+  openSheet(`<h2>Fix amounts</h2><p class="sub">${esc(gameName(g))} · ${usd(b)} buy-in. Type what each person was really in for and cashed out with; results${
+    g.banker ? `, what ${esc(first(g.banker))} keeps` : ""} and who pays whom follow.</p>
+    <div class="fxhead"><span></span><span>In for</span><span>Out</span></div>
+    <ol class="review fixamt">${rows.map(row).join("")}</ol>
+    ${screenMode() ? "" : `<p class="sub fxmore">Someone missing? Add them on the <a href="${gameUrl(g)}?screen" class="link" data-fxscreen>Table screen</a>.</p>`}
+    <div class="foot"><p class="sum"></p><form class="stack" id="fxf"><button class="primary" type="submit" disabled>Save</button><p class="err"></p></form></div>`, (root) => {
+    const list = root.querySelector(".fixamt"), sum = root.querySelector(".sum"), f = root.querySelector("#fxf"), go = f.querySelector(".primary"), err = f.querySelector(".err");
+    const inputs = [...list.querySelectorAll("input")];
+    // → { fixes, error }: only what's different from now (a blank box is $0), leaving out a box that can't be right
+    // (error says which) so the rest still shows how it comes out
+    const read = () => {
+      const fixes = [];
+      let error = "";
+      for (const li of list.children) {
+        const n = li.dataset.n, w = was.get(n), r = rsvpOf(g, n), fx = { who: n };
+        for (const el of li.querySelectorAll("input")) {
+          const c = el.value.trim() ? parse(el.value) : 0, k = el.dataset.k;
+          const bad = c === null ? `Check ${first(n)}'s ${k === "in" ? "buy-in" : "cash-out"}: dollars, like 40`
+            : k === "in" && c > 100 * b ? `${first(n)}'s buy-in is more than ${usd(100 * b)}. Check the amount`
+            : k === "out" && c < (r.cashed || 0) ? `${first(n)} cashed out ${usd(r.cashed)} before buying back in, so at least that` : "";
+          el.classList.toggle("chg", c !== w[k]);
+          el.classList.toggle("bad", !!bad);
+          if (bad) error ||= bad; else if (c !== w[k]) fx[k] = c;
+        }
+        if (fx.in !== undefined || fx.out !== undefined) fixes.push(fx);
+      }
+      return { fixes, error };
+    };
+    const says = (fx) => {
+      const w = was.get(fx.who), part = (k, l) => (fx[k] === undefined ? "" : `${l} ${usd(w[k])} → ${usd(fx[k])}`);
+      return `${first(fx.who)} ${[part("in", "in"), part("out", "out")].filter(Boolean).join(", ")}`;
+    };
+    const draw = () => {
+      const { fixes, error } = read(), out = fixesOn(g, fixes, Date.now());
+      err.textContent = error || out.error || "";
+      const after = out.rsvps ? nets({ ...g, rsvps: out.rsvps }) : before;
+      for (const li of list.children) {
+        const n = li.dataset.n, a = after[n] ?? 0, o = before[n] ?? 0;
+        li.querySelector("[data-net]").innerHTML = `<b class="${cls(a)}">${fmt(a)}</b>${a !== o ? ` <s>${fmt(o)}</s>` : ""}`;
+      }
+      // the bank: what everyone put in and took out, and what the banker keeps (before → after, once anything's changed)
+      const x = out.rsvps ? { ...g, rsvps: out.rsvps } : g, all = x.rsvps.filter((r) => r.status === "in");
+      const inn = all.reduce((t, r) => t + paidIn(r) * b, 0), took = all.reduce((t, r) => t + gotOut(x, r), 0);
+      const kept = g.banker ? bankOf(x).net : null, kept0 = g.banker ? bankOf(g).net : null;
+      sum.innerHTML = `${fixes.length ? `${fixes.length > 3 ? `${fixes.length} people` : esc(fixes.map(says).join(" · "))}<br>` : ""}In ${usd(inn)} · out ${usd(took)}${
+        g.banker ? ` · ${esc(first(g.banker))} <b class="${cls(kept)}">${fmt(kept)}</b>${kept !== kept0 ? ` <s>${fmt(kept0)}</s>` : ""}` : ""}`;
+      go.disabled = !fixes.length || !!err.textContent;
+      go.textContent = fixes.length ? `Save ${fixes.length === 1 ? "1 change" : `${fixes.length} changes`}` : "Save";
+      return fixes;
+    };
+    list.oninput = draw;
+    // Return (Next on a phone) goes to the next box
+    list.onkeydown = (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const i = inputs.indexOf(e.target), next = inputs[i + 1];
+      if (next) { next.focus(); next.select(); } else e.target.blur();
+    };
+    // tapping a box selects what's in it, so typing replaces it: the tap that focused it doesn't then drop the caret
+    // where it landed (a second tap does)
+    let fresh = null;
+    const all = (el) => document.activeElement === el && el.setSelectionRange(0, el.value.length);
+    list.addEventListener("focusin", (e) => { const el = e.target, v = el.value; if (!el.select) return; fresh = el; all(el); setTimeout(() => el.value === v && all(el), 0); });
+    list.onmouseup = (e) => { if (e.target === fresh) { e.preventDefault(); all(fresh); } fresh = null; };
+    const ts = root.querySelector("[data-fxscreen]");
+    if (ts) ts.onclick = (e) => { e.preventDefault(); closeSheet(); setTimeout(() => openScreen(g), 280); };
+    draw();
+    const hit = focus && [...list.children].find((li) => lc(li.dataset.n) === lc(focus));
+    if (hit) {
+      hit.classList.add("hit");
+      setTimeout(() => { hit.scrollIntoView({ block: "center" }); const el = hit.querySelector("input"); el.focus(); el.select(); }, 260);
+    }
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const fixes = draw();
+      if (!fixes.length || err.textContent) return;
+      const undo = fixes.map((fx) => { const w = was.get(fx.who); return { who: fx.who, ...(fx.in !== undefined ? { in: w.in } : {}), ...(fx.out !== undefined ? { out: w.had ? w.out : null } : {}) }; });
+      closeSheet();
+      post(g, { id: g.id, name: fixes[0].who, fixes });
+      toast(fixes.length === 1 ? says(fixes[0]) : `Fixed ${fixes.length} people's amounts`, () => post(g, { id: g.id, name: fixes[0].who, fixes: undo }));
+    };
+  });
+}
+
 // Admin: pay upfront or at the end, from the table screen (also on Edit game).
 async function payWhen(g) {
   const later = !g.later, owing = g.rsvps.some((r) => paidIn(r) > confirmed(r));
@@ -4495,6 +4644,7 @@ $("screen").addEventListener("click", (e) => {
   if (d.buy) return screenBuy(g, d.n, +d.buy);
   if (d.other !== undefined) return screenOther(g, d.n);
   if (d.fixin !== undefined) return fixIn(g, d.n);
+  if (d.fixall !== undefined) return fixAmounts(g);
   if (d.cash !== undefined) return cashOut(g, d.n, true);
   if (d.unout !== undefined) {
     const r = rsvpOf(g, d.n);

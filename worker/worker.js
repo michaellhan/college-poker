@@ -53,6 +53,10 @@
 //   banker or the host: squaring up the next day;
 //   { id, name, record: who, by, fix: true } from the admin: what who was in for was wrong, so by buy-ins (either way) on top,
 //   counted as paid, with their cash-out left as it is (not a rebuy, nor a take-back); their result on the board follows.
+//   { id, name, fixes: [{ who, in?: cents, out?: cents|null }] } from the admin: what each of them was really in for
+//   and cashed out with (the amounts they should be, not changes), all at once on a table that's over (one Activity
+//   entry, one Undo). in is fixed as record+fix is; out as a changed cash-out (not paid out yet; null takes it back).
+//   The table's results on the board follow, the banker's too.
 //   { id, name, record: who, by: 1|0.5|-1|-0.5|other } likewise: a buy-in (or rebuy, half, or other amount) for who, already confirmed
 //   (who needn't be on the game yet: buying in puts them in, as on the table screen);
 //   with screen: true (the table screen, one computer everyone at the table uses), anyone signed in can
@@ -863,19 +867,19 @@ export class Store extends DurableObject {
     if (!g) return { error: "That game is gone", status: 404 };
     // an ended table: only an admin fixing what someone bought in for or cashed out with (and the bank's side of it)
     // and the banker squaring up with people afterwards (paid out, buy-ins received), which money() below checks is theirs
-    const squaring = (body.confirm || body.paid) && !body.buy && !body.record && body.cashout === undefined;
-    if (g.archived && !((body.host && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid) || squaring) && !body.checkin && !body.switch)) return ARCHIVED;
+    const squaring = (body.confirm || body.paid) && !body.buy && !body.record && body.cashout === undefined && !body.fixes;
+    if (g.archived && !((body.host && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid || body.fixes) || squaring) && !body.checkin && !body.switch)) return ARCHIVED;
     const name = capName(body.name.trim().replace(/\s+/g, " ")), people = (await this.board()).people, accounts = await this.accounts();
     const mine = (x) => samePerson(people, x, name, accounts); // under any of their names
     // Someone deactivated can't be put on a game. An admin can still fix the money of one they were on, or take them off it.
     const d = deadOf(people, accounts), onGame = (x) => g.rsvps.some((r) => samePerson(people, r.name, x, accounts));
-    const fixing = body.host && !body.switch && !body.checkin && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid || body.status === "remove" || body.status === "out");
+    const fixing = body.host && !body.switch && !body.checkin && (body.buy || body.record || body.fixes || body.cashout !== undefined || body.confirm || body.paid || body.status === "remove" || body.status === "out");
     if ([name, body.record].some((x) => x && (isDeact(x) || (d.is(x) && !(fixing && onGame(x)))))) return { error: "That account is deactivated", status: 403 };
     const going = body.status === "in" || body.status === "maybe";
     const onTable = (x) => g.rsvps.some((r) => r.name.toLowerCase() === x.trim().toLowerCase());
     for (const x of [name, body.record]) if (x && !wordy(x) && !onTable(x)) return { error: `"${x.trim()}" isn't a name`, status: 400 };
     // Buy-ins and cash-outs are the admin's alone, from anywhere: not the player's own, the banker's or the table screen's.
-    if ((body.buy || body.record || body.cashout !== undefined) && !body.host) return { error: "Only an admin can change buy-ins and cash-outs", status: 403 };
+    if ((body.buy || body.record || body.fixes || body.cashout !== undefined) && !body.host) return { error: "Only an admin can change buy-ins and cash-outs", status: 403 };
     // the table screen: one computer everyone at the table uses, whoever's signed in on it. Without Admin, all it does for
     // someone else is mark a player who stepped away back at the table (the only button it shows for that). Leaving, taking
     // someone's seat away, adding someone and anything about the banker are theirs, the banker's or an admin's.
@@ -885,6 +889,12 @@ export class Store extends DurableObject {
     // and everything else about someone (their answer, roles, check-in, switching) is theirs, the banker's or the host's
     if (!body.record && !body.confirm && !body.paid && !(await money(name))) return { error: g.banker && mine(g.banker) ? `Only ${g.banker} or an admin can change that` : `Only ${name} (or ${g.banker || "the banker"}) can change that`, status: 403 };
     if (body.switch) return this.#switch(all, g, name, body, mine);
+    if (body.fixes) {
+      const out = fixesOn(g, body.fixes, Date.now());
+      if (out.error) return out;
+      g.rsvps = out.rsvps;
+      return { games: await this.#save(all) };
+    }
     if (body.bank !== undefined) {
       if (body.bank) {
         if (g.banker && !mine(g.banker)) return { error: `${g.banker} is banking`, status: 409 };
@@ -1317,6 +1327,10 @@ const HOLD = 30 * 60e3;
 // a buy-in, a half, another amount (from the table screen: a fraction of a buy-in, $15 of $20 is 0.75), or taking one back
 const BUY = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 100; // up to 100 buy-ins at once ($2,000 at $20): more is a typo
 // marking buy-ins received: squaring up marks all of someone's at once (27½ on a long night), clamped to what they bought
+// An admin's fixes (see fixes above): up to 60 people, each with an in and/or out in cents ($100,000 at most).
+const FIXES = (x) => Array.isArray(x) && x.length >= 1 && x.length <= 60 && x.every((f) => f && typeof f === "object" && isName(f.who) &&
+  (f.in !== undefined || f.out !== undefined) && (f.in === undefined || (Number.isInteger(f.in) && f.in >= 0 && f.in <= 1e7)) &&
+  (f.out === undefined || f.out === null || (Number.isInteger(f.out) && f.out >= 0 && f.out <= 1e7)));
 const OKS = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 1000;
 // buy-ins rounded so adding one and taking it back comes to exactly 0. Same as units() on the page.
 const units = (x) => Math.round(x * 1e9) / 1e9;
@@ -1372,6 +1386,31 @@ function fixed(was, by, banker, now, paid = true) {
   if (!r.ok) delete r.ok;
   logged(r, now, { by, fix: true });
   return r;
+}
+// An admin's fixes to a table, all at once: [{ who, in?, out? }], in and out the cents they should be (not changes).
+// in: fixed() by the difference (their cash-out stays). out: everything they cashed out that night, so a round from
+// before they bought back in (cashed) stays and only the last one changes; null takes their cash-out back. Nothing
+// that's already right changes. → { rsvps } or { error, status }. Same as fixesOn() on the page.
+function fixesOn(g, fixes, now) {
+  const b = g.buyin || 2000, rsvps = [...g.rsvps], banker = (r) => r.name.toLowerCase() === (g.banker || "").toLowerCase();
+  for (const f of fixes) {
+    const j = rsvps.findIndex((r) => r.status === "in" && r.name.toLowerCase() === f.who.trim().toLowerCase());
+    if (j < 0) return { error: `${f.who} isn't on this game`, status: 404 };
+    let r = rsvps[j];
+    if (f.in !== undefined) {
+      if (f.in > 100 * b) return { error: `${r.name}: that's more than 100 buy-ins. Check the amount`, status: 400 };
+      const by = units(f.in / b - (r.buys || 0));
+      if (by) r = fixed(r, by, banker(r), now, !g.later);
+    }
+    if (f.out === null) { if (r.out !== undefined) r = tableAction(r, r.name, { cashout: null }, now); }
+    else if (f.out !== undefined) {
+      const out = f.out - (r.cashed || 0);
+      if (out < 0) return { error: `${r.name} cashed out ${dollars(r.cashed)} before buying back in, so at least that`, status: 400 };
+      if (out !== r.out) r = tableAction(r, r.name, { cashout: out }, now);
+    }
+    rsvps[j] = r;
+  }
+  return { rsvps };
 }
 
 // Someone buying (back) in at a table that had settled itself (everyone had cashed out and been paid): it's going
@@ -1790,26 +1829,27 @@ async function games(req, env, path, v) {
       const out = await store(env).post({ id: body.id, as: v.name, host });
       return out.error ? json({ error: out.error }, out.status) : json(out);
     }
-    if (body && ["checkin", "buy", "cashout", "confirm", "paid", "record", "switch"].some((k) => body[k] !== undefined)) {
+    if (body && ["checkin", "buy", "cashout", "confirm", "paid", "record", "switch", "fixes"].some((k) => body[k] !== undefined)) {
       const ok = isName(body.name) && (body.switch === undefined || isId(body.switch)) && (body.checkin === undefined || ["here", "away", "left", "none"].includes(body.checkin)) &&
         (body.buy === undefined || BUY(body.buy)) &&
         (body.cashout === undefined || body.cashout === null || (Number.isInteger(body.cashout) && body.cashout >= 0 && body.cashout <= 1e7)) &&
         (body.confirm === undefined || (isName(body.confirm) && OKS(body.by))) &&
         (body.paid === undefined || (isName(body.paid) && typeof body.by === "boolean" && (body.less === undefined || (Number.isInteger(body.less) && body.less > 0 && body.less <= 1e7)))) &&
-        (body.record === undefined || (isName(body.record) && BUY(body.by))) && (body.fix === undefined || (body.fix === true && body.record !== undefined));
+        (body.record === undefined || (isName(body.record) && BUY(body.by))) && (body.fix === undefined || (body.fix === true && body.record !== undefined)) &&
+        (body.fixes === undefined || FIXES(body.fixes));
       if (!ok) return json({ error: "Bad request" }, 400);
-      const { id, name, checkin, buy, cashout, confirm, paid, record, by, less, fix } = body;
-      const out = await store(env).rsvp({ id, name, checkin, buy, cashout, confirm, paid, record, by, less, fix, switch: body.switch, screen: body.screen === true, as: v.name, host });
+      const { id, name, checkin, buy, cashout, confirm, paid, record, by, less, fix, fixes } = body;
+      const out = await store(env).rsvp({ id, name, checkin, buy, cashout, confirm, paid, record, by, less, fix, fixes, switch: body.switch, screen: body.screen === true, as: v.name, host });
       if (out.error) return json({ error: out.error }, out.status);
       // A cash-out (or undoing one, or a buy-in changing after posting) goes straight onto the board.
       // The answer itself is saved by now: if posting fails, say so but don't report it as unsaved
       // (the page's next load posts it again).
       // (a buy-back-in taken back too: the table that reopened for it is done again)
-      if (paid || cashout !== undefined || confirm || buy < 0 || (record && by < 0 && !fix)) {
+      if (paid || cashout !== undefined || confirm || buy < 0 || (record && by < 0 && !fix) || fixes?.some((f) => f.out !== undefined)) {
         try { const p = await store(env).settleIfDone(id); if (p && !p.error) return json(p.games); } catch {}
       }
       const posted = out.games.find((x) => x.id === id);
-      if (cashout !== undefined || fix || (posted?.settled && (buy || record || confirm))) {
+      if (cashout !== undefined || fix || fixes || (posted?.settled && (buy || record || confirm))) {
         // (the rsvp above already checked a confirm is the banker's or an admin's, an ended table's too)
         try { const p = await store(env).post({ id, live: true, host: host || !!confirm }); if (!p.error) return json(p.games); } catch {}
       }
