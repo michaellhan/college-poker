@@ -1310,7 +1310,7 @@ const TABLE = ["here", "away", "left", "buys", "ok", "out", "cashed", "paid", "l
 // How long a seat is held for someone who steps away (the house rules): after that it goes to the next person waiting.
 const HOLD = 30 * 60e3;
 // a buy-in, a half, another amount (from the table screen: a fraction of a buy-in, $15 of $20 is 0.75), or taking one back
-const BUY = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 20;
+const BUY = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 100; // up to 100 buy-ins at once ($2,000 at $20): more is a typo
 // marking buy-ins received: squaring up marks all of someone's at once (27½ on a long night), clamped to what they bought
 const OKS = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 1000;
 // buy-ins rounded so adding one and taking it back comes to exactly 0. Same as units() on the page.

@@ -4255,7 +4255,7 @@ function screenAdd(g) {
 
 // A buy-in that isn't a whole or half one ($15, $50): typed in dollars, saved as that fraction of the buy-in.
 function screenOther(g, name) {
-  const b = buyin(g), r = rsvpOf(g, name), who = r?.name || name, max = 20 * b;
+  const b = buyin(g), r = rsvpOf(g, name), who = r?.name || name, max = 100 * b; // same as BUY in the worker
   openSheet(`<h2>Buy in ${esc(who)}</h2><p class="sub">${esc(tableName(g))} · how much?</p>
     <form class="stack" autocomplete="off"><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="${usd(b).slice(1)}"></div>
       <p class="err"></p><button class="primary" type="submit">Buy in</button></form>`, (root) => {
@@ -4277,7 +4277,7 @@ function screenOther(g, name) {
 // Admin: what someone who's cashed out was really in for (2 buy-ins, not 3), typed in dollars. Their cash-out stays;
 // only what they were in for, and so how they did, changes (the server's fix).
 function fixIn(g, name) {
-  const b = buyin(g), r = rsvpOf(g, name), was = Math.round(paidIn(r) * b), c = cashOf(r), max = 20 * b;
+  const b = buyin(g), r = rsvpOf(g, name), was = Math.round(paidIn(r) * b), c = cashOf(r), max = 100 * b;
   openSheet(`<h2>${escName(r.name)} was in for</h2><p class="sub">${esc(tableName(g))} · ${usd(b)} buy-in · cashed out ${usd(c)}, which stays</p>
     <form class="stack" autocomplete="off"><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" value="${(was / 100).toFixed(was % 100 ? 2 : 0)}"></div>
       <div class="row2"><button class="secondary" type="button" data-step="-1">− ${usd(b)}</button><button class="secondary" type="button" data-step="1">+ ${usd(b)}</button></div>
