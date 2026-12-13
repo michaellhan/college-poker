@@ -324,9 +324,6 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 /* someone's running total over time (drawTrend) */
 .trend-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 20px; margin: 22px 0 6px; }
 .trend-head .plabel { margin: 0; }
-.tmodes { display: flex; gap: 14px; }
-.tmodes button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; padding: 6px 0; margin: -6px 0; }
-.tmodes button.on { color: var(--fg); }
 .trend-read { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trend-read b { font-weight: 600; } .trend-read b:not([class]) { color: var(--fg); }
 .trend { height: 160px; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; cursor: crosshair; }
@@ -343,11 +340,16 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .ptitle { font-size: 24px; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 0; overflow-wrap: anywhere; }
 .ptotal { font-size: 40px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; margin: 18px 0 18px; }
 .psum { margin: -10px 0 0; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.psum b { font-weight: 600; } .psum span { white-space: nowrap; }
+.psum b { font-weight: 600; } .psum span { white-space: nowrap; } .psum b:not([class]) { color: var(--fg); }
 .ptotal { position: relative; }
 .ptotal .prate { position: absolute; right: 0; bottom: 3px; text-align: right; font-size: 24px; font-weight: 600; color: var(--fg); text-decoration: none; }
 .ptotal .prate span { text-align: right; }
-.ptabs { margin: 14px 0 -10px; } /* someone's seasons, right over the total they pick */
+.ptabrow { display: flex; align-items: center; margin: 14px 0 -10px; } /* someone's seasons, right over the total they pick; then Money / Rating */
+.ptabrow .seg { margin: 0; }
+.ptabs::after { content: ""; flex: none; width: 1px; margin-left: -8px; } /* room past the last season, so it clears the fade */
+.ptabs { flex: 1; min-width: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); } /* more seasons than fit scroll, fading out at the bar */
+.ptabrow .pmode { flex: none; position: relative; gap: 18px; margin-left: 4px; padding-left: 17px; }
+.pmode::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--muted); opacity: .3; } /* the faint bar between the two */
 .ptotal span { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--muted); letter-spacing: 0; }
 .plabel { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 22px 0 2px; }
 /* edit mode: small + after each total to add tonight's amount */
@@ -2323,9 +2325,15 @@ function renderPerson() {
   const k = pSeason.k, now = k === cur, ever = k === "all";
   const hist = ever ? all : all.filter((h) => seasonOf(h.date) === k), cs = hist.map((h) => h.c), total = cs.reduce((a, c) => a + c, 0);
   const stat = (label, c) => `<span>${label} <b class="${cls(c)}">${fmt(c)}</b></span>`;
-  const rated = ratings(board.nights.filter((n) => !playing(n) && (ever || seasonOf(n.date) === k))).get(id);
-  const tm = rated?.hist.length > 1 ? trendMode : "money"; // the graph: money, or (picked above it, and kept) their rating
-  const rateLink = rated ? `<a class="prate" href="${statUrl(ever ? "all" : k, "rating")}&p=${encodeURIComponent(id)}" data-rate aria-label="Rating ${rated.r}: see everyone's"><span>Rating ›</span>${rated.r}</a>` : "";
+  const rmap = ratings(board.nights.filter((n) => !playing(n) && (ever || seasonOf(n.date) === k))), rated = rmap.get(id);
+  // Money or Rating, picked beside the seasons (and kept): Rating turns the big number, the line under it and the graph
+  // to their rating for the span, with where that puts them (a tap: everyone's).
+  const tm = rated ? trendMode : "money";
+  const rateUrl = `${statUrl(ever ? "all" : k, "rating")}&p=${encodeURIComponent(id)}`;
+  const rrs = tm === "rating" ? [...rmap].filter(([i]) => person(i)).map(([, x]) => x.r).sort((a, b) => b - a) : [];
+  const rs = tm === "rating" ? rated.hist.map((h) => h.r) : [];
+  const rankLink = tm === "rating" ? `<a class="prate" href="${rateUrl}" data-rate aria-label="${ordinal(rrs.indexOf(rated.r) + 1)} of ${rrs.length} by rating: see everyone's"><span>Rank of ${rrs.length} ›</span>${ordinal(rrs.indexOf(rated.r) + 1)}</a>` : "";
+  const rateLink = rated ? `<a class="prate" href="${rateUrl}" data-rate aria-label="Rating ${rated.r}: see everyone's"><span>Rating ›</span>${rated.r}</a>` : "";
   const places = new Map(), placeIn = (s) => { const pl = places.get(s) || places.set(s, seasonPlaces(s)).get(s); return { at: pl.at.get(id), of: pl.of }; };
   const pk = placeIn(k), placeLine = pk.at ? (now || ever ? `${ordinal(pk.at)} of ${pk.of}${now ? " so far" : ""}` : `Finished ${ordinal(pk.at)} of ${pk.of}`) : "";
   // Their games, newest first under each season's name, with where they finished and how they did that season (a crown if they won it).
@@ -2364,11 +2372,14 @@ function renderPerson() {
     ${keepsNotes(p) && myNotes[p.id] ? `<button type="button" class="pnote" data-note="me"><b>Only you</b>${esc(myNotes[p.id])}</button>` : ""}
     ${bio ? `<p class="plabel pbiol">Bio</p><p class="pbio">${esc(bio)}</p>` : ""}
     ${mine && !filled ? `<button type="button" class="pedit" id="pfill"><b>+ Add a bio and how to pay you</b></button>` : ""}
-    ${theirs.length > 1 ? `<div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${s === "all" ? "All time" : seasonName(s)}</button>`).join("")}</div>` : ""}
-    <div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}${rateLink}</div>
+    ${theirs.length > 1 ? `<div class="ptabrow"><div class="seg tabs ntabs ptabs">${theirs.map((s) => `<button type="button" data-ps="${s}" class="${s === k ? "on" : ""}" aria-pressed="${s === k}">${s === "all" ? "All time" : seasonName(s)}</button>`).join("")}</div>
+      ${rated ? `<div class="seg tabs ntabs pmode">${[["money", "Money"], ["rating", "Rating"]].map(([m, w]) => `<button type="button" data-tm="${m}" class="${m === tm ? "on" : ""}" aria-pressed="${m === tm}">${w}</button>`).join("")}</div>` : ""}</div>` : ""}
+    ${tm === "rating" ? `<div class="ptotal ${cls(rated.r - RATING_START)}"><span>Rating · ${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)} · ${nightsWord(rated.n)}</span>${rated.r}${rankLink}</div>
+    ${rs.length > 1 ? `<p class="psum"><span>Peak <b>${Math.round(Math.max(...rs))}</b></span> · <span>low <b>${Math.round(Math.min(...rs))}</b></span> · <span>last night <b class="${cls(Math.round(rated.last))}">${moved(rated.last)}</b></span></p>` : ""}`
+    : `<div class="ptotal ${cls(total)}"><span>${ever ? "All time" : now ? `This season · ${seasonName(k)}` : seasonName(k)}${placeLine ? ` · ${placeLine}` : ""}</span>${fmt(total)}${rateLink}</div>
     ${hist.length > 1 ? `<p class="psum">${stat("Avg", Math.round(total / cs.length / 100) * 100)} · ${stat("best", Math.max(...cs))} · ${stat("worst", Math.min(...cs))}</p>`
-      : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}
-    ${hist.length ? `<div class="trend-head">${rated?.hist.length > 1 ? `<p class="plabel tmodes">${[["money", "Money"], ["rating", "Rating"]].map(([m, w]) => `<button type="button" data-tm="${m}" class="${m === tm ? "on" : ""}" aria-pressed="${m === tm}">${w}</button>`).join("")}</p>` : '<p class="plabel">Over time</p>'}<span class="trend-read" aria-live="polite"></span></div>
+      : all.length && !hist.length ? '<p class="psum">No games yet this season</p>' : ""}`}
+    ${hist.length ? `<div class="trend-head"><p class="plabel">Over time</p><span class="trend-read" aria-live="polite"></span></div>
     <div class="trend" tabindex="0"></div>` : ""}
     ${all.length ? `<ol class="phist">${shown.map((h, i) => `${!i || seasonOf(h.date) !== seasonOf(shown[i - 1].date) ? seasonHead(seasonOf(h.date)) : ""}<li data-date="${h.date}"><a class="cover" href="${viewUrl("nights", h.date)}" aria-label="${esc(dateLabel(h.date))}"></a><span class="name">${esc(nightName(h.date) === dateLabel(h.date) ? dateLabel(h.date) : nightName(h.date) + " · " + dateLabel(h.date, { month: "short", day: "numeric" }))}${tableSplit(nightParts(nightOn(h.date)), id)}</span>
       <span class="amt ${cls(h.c)}">${fmt(h.c)}</span>${pin ? '<span class="pen">Edit</span>' : ""}</li>`).join("")}</ol>
@@ -2384,6 +2395,9 @@ function renderPerson() {
   const pr = $("page").querySelector("[data-rate]");
   if (pr) pr.onclick = (e) => { if (!inPage(e)) return; e.preventDefault(); go(pr.getAttribute("href")); };
   for (const b of $("page").querySelectorAll("[data-ps]")) b.onclick = () => { pSeason = { id, k: b.dataset.ps }; renderPerson(); };
+  const pt = $("page").querySelector(".ptabs"), on = pt?.querySelector(".on"); // the season picked stays in view when there are more than fit
+  const past = on ? on.getBoundingClientRect().right - pt.getBoundingClientRect().right + 14 : 0;
+  if (past > 0) pt.scrollLeft += past;
   const ph = $("page").querySelector(".phist");
   if (ph) ph.onclick = (e) => {
     const li = e.target.closest("li[data-date]"); if (!li || !inPage(e)) return;
