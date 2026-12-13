@@ -1311,6 +1311,8 @@ const TABLE = ["here", "away", "left", "buys", "ok", "out", "cashed", "paid", "l
 const HOLD = 30 * 60e3;
 // a buy-in, a half, another amount (from the table screen: a fraction of a buy-in, $15 of $20 is 0.75), or taking one back
 const BUY = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 20;
+// marking buy-ins received: squaring up marks all of someone's at once (27½ on a long night), clamped to what they bought
+const OKS = (x) => typeof x === "number" && Number.isFinite(x) && x !== 0 && Math.abs(x) <= 1000;
 // buy-ins rounded so adding one and taking it back comes to exactly 0. Same as units() on the page.
 const units = (x) => Math.round(x * 1e9) / 1e9;
 // All they've cashed out: this round's, and earlier rounds' from before they bought back in (cashed). Same as on the page.
@@ -1777,7 +1779,7 @@ async function games(req, env, path, v) {
       const ok = isName(body.name) && (body.switch === undefined || isId(body.switch)) && (body.checkin === undefined || ["here", "away", "left", "none"].includes(body.checkin)) &&
         (body.buy === undefined || BUY(body.buy)) &&
         (body.cashout === undefined || body.cashout === null || (Number.isInteger(body.cashout) && body.cashout >= 0 && body.cashout <= 1e7)) &&
-        (body.confirm === undefined || (isName(body.confirm) && BUY(body.by))) &&
+        (body.confirm === undefined || (isName(body.confirm) && OKS(body.by))) &&
         (body.paid === undefined || (isName(body.paid) && typeof body.by === "boolean" && (body.less === undefined || (Number.isInteger(body.less) && body.less > 0 && body.less <= 1e7)))) &&
         (body.record === undefined || (isName(body.record) && BUY(body.by))) && (body.fix === undefined || (body.fix === true && body.record !== undefined));
       if (!ok) return json({ error: "Bad request" }, 400);
