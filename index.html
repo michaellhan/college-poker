@@ -1488,27 +1488,36 @@ function render() {
 }
 
 // ---------- Rating ----------
-// Elo with margins. Everyone starts at 1000. After each night, everyone at a table is matched against everyone
-// else there: finishing ahead of someone is a win, and by how much counts, so a buy-in or more ahead is a full win
-// (1), even is a draw (½), and in between is part of a win. Against each opponent they gain or lose
-// K × (that score − the score Elo expected, 1 / (1 + 10^((their rating − yours) / D))), averaged over the table, so
-// beating someone rated higher gains more and losing to someone rated lower costs more. Their first 10 nights move
-// twice as fast, so newcomers find their level. Tables that night come from the games (the whole night where it
-// has none); each night's changes all use the ratings from before it. D and K are Elo's 400 and 32 scaled up 8.5×,
-// which puts the best regulars near 2000 instead of bunched within a few hundred of 1000. Nobody goes below 100
-// (chess's floor), so a rough start to a season can't take someone to 0.
+// Elo with margins, by what each person put in. Everyone starts at 1000. After each night, everyone at a table is
+// matched against everyone else there on profit per dollar bought in: up $20 on $20 is +1, down all of it −1. Coming
+// out a whole buy-in's worth ahead per dollar (1 more) is a full win (1), the same is a draw (½), and in between is
+// part of a win; when everyone buys in once that's the same as a buy-in ahead. Bigger nights count more: each pairing
+// weighs 1 + ln(the two's average buy-ins), 1 when both bought in once, about 3.7 for one buy-in against 27, so
+// rebuying a lot and losing it costs more, and beating that pays more. Against each opponent they gain or lose
+// K × weight × (that score − the score Elo expected, 1 / (1 + 10^((their rating − yours) / D))), summed over the
+// table and divided by how many they played, so beating someone rated higher gains more and losing to someone rated
+// lower costs more. Their first 10 nights move twice as fast, so newcomers find their level. Tables and buy-ins that
+// night come from the games (the whole night, one buy-in each, where it has none; never less than someone lost); each
+// night's changes all use the ratings from before it. D and K are set so the best regulars sit near 2000 with the
+// average at 1000. Nobody goes below 100 (chess's floor), so a rough start to a season can't take someone to 0.
 // nights: the ones that count (a season, or all). → Map id → { r: rating, n: nights, last: change on their latest night, on: its date }
-const RATING_START = 1000, ELO_D = 3400, ELO_K = 272, ELO_NEW = 10, ELO_FLOOR = 100;
+const RATING_START = 1000, ELO_D = 4000, ELO_K = 200, ELO_NEW = 10, ELO_FLOOR = 100;
 function ratings(nights) {
   const R = new Map(), out = new Map(), at = (id) => R.get(id) ?? RATING_START;
   for (const n of [...nights].sort((a, b) => a.date.localeCompare(b.date))) {
-    const parts = tableParts(n), tables = parts.length ? parts.map((p) => ({ res: p.results, full: p.g ? buyin(p.g) : 2000 })) : [{ res: n.results, full: 2000 }];
-    const delta = new Map();
-    for (const { res, full } of tables) {
-      const ids = Object.keys(res); if (ids.length < 2) continue;
+    const parts = tableParts(n), delta = new Map();
+    for (const p of parts.length ? parts : [{ results: n.results }]) {
+      const res = p.results, full = p.g ? buyin(p.g) : 2000, ids = Object.keys(res);
+      if (ids.length < 2) continue;
+      const bought = new Map((p.g?.rsvps || []).filter((r) => r.status === "in" && r.buys).map((r) => [byName(r.name)?.id, r.buys * full]));
+      const put = Object.fromEntries(ids.map((id) => [id, Math.max(bought.get(id) || 0, -res[id], full)]));
       for (const i of ids) {
         let s = 0;
-        for (const j of ids) if (j !== i) s += 0.5 + 0.5 * Math.max(-1, Math.min(1, (res[i] - res[j]) / full)) - 1 / (1 + 10 ** ((at(j) - at(i)) / ELO_D));
+        for (const j of ids) if (j !== i) {
+          const score = 0.5 + 0.5 * Math.max(-1, Math.min(1, res[i] / put[i] - res[j] / put[j]));
+          const weight = 1 + Math.log((put[i] + put[j]) / (2 * full));
+          s += weight * (score - 1 / (1 + 10 ** ((at(j) - at(i)) / ELO_D)));
+        }
         const k = ELO_K * ((out.get(i)?.n || 0) < ELO_NEW ? 2 : 1);
         delta.set(i, (delta.get(i) || 0) + (k * s) / (ids.length - 1));
       }
@@ -1708,16 +1717,19 @@ function ratingHelp() {
   openSheet(`<h2>Rating</h2>
     <p class="sub">Elo from every night. Everyone starts at ${RATING_START}.</p>
     <dl class="rhelp">
-      <dt>Win</dt><dd>finish ahead of someone</dd>
-      <dt>Margin</dt><dd>a buy-in ahead is a full win</dd>
+      <dt>Win</dt><dd>finish ahead, per dollar put in</dd>
+      <dt>Margin</dt><dd>a buy-in's worth ahead is a full win</dd>
+      <dt>Big nights</dt><dd>more bought in, bigger swings</dd>
       <dt>Opponents</dt><dd>beat higher, gain more</dd>
       <dt>New</dt><dd>first ${ELO_NEW} nights count double</dd>
     </dl>
     <p class="rfh">Formula · each night, against each player at your table</p>
     <div class="rform">
-      <p><b>Score</b> = ½ + ½ × (your result − theirs) ÷ buy-in<i>kept between 0 and 1</i></p>
+      <p><b>Return</b> = your profit ÷ what you bought in<i>up $20 on $20 is 1 · lost it all is −1</i></p>
+      <p><b>Score</b> = ½ + ½ × (your Return − theirs)<i>kept between 0 and 1</i></p>
+      <p><b>Weight</b> = 1 + ln (the two's average buy-ins)<i>1 when you both bought in once</i></p>
       <p><b>Expected</b> = 1 ÷ (1 + 10<sup>(their rating − yours) ÷ ${ELO_D}</sup>)</p>
-      <p><b>Change</b> = ${ELO_K} × avg (Score − Expected)<i>× 2 in your first ${ELO_NEW} nights · never below ${ELO_FLOOR}</i></p>
+      <p><b>Change</b> = ${ELO_K} × average of Weight × (Score − Expected)<i>× 2 in your first ${ELO_NEW} nights · never below ${ELO_FLOOR}</i></p>
     </div>
     <button type="button" class="secondary" id="rhok">Got it</button>`, (root) => (root.querySelector("#rhok").onclick = closeSheet));
 }
