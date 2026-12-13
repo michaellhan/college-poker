@@ -740,7 +740,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tsbtn.hot { height: 54px; border-radius: 14px; background: var(--fg); color: var(--bg); font-size: 16px; }
 .tsbtn.hot span { color: inherit; opacity: .65; }
 /* the Christmas tournament: its line atop Games, and the champion's ornament */
-#games > .tsbtn:first-child { margin: 0 0 14px; }
+#games > .tsbtn:first-child, #games > .sqline:first-child { margin: 0 0 14px; }
+/* a square-up line atop Games, with × to hide it */
+.sqline { position: relative; margin-top: 14px; }
+.sqline .tsbtn { margin: 0; padding-right: 44px; }
+.sqx { position: absolute; right: 4px; top: 0; width: 40px; height: 46px; color: var(--muted); font-size: 20px; line-height: 1; }
 .tsbtn.xmas { box-shadow: inset 0 0 0 1.5px #c8102e; }
 /* phones: its name over the date and what's on (one line cut off "Register · 14 in"); side by side on computers */
 .tsbtn.tline { height: auto; min-height: 46px; padding: 8px 14px; }
@@ -3358,14 +3362,17 @@ function doneLine(g) {
     nightOn(g.date) ? ` · <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>Results</a>` : ""}</p>`;
 }
 let pastShown = 5;
-// At the top of Games: money still to square up from a game that's over (the last two weeks), so the banker who went
-// home early sees who to pay and who owes them the next day, and each player what they're owed or owe. One line a
-// table; it opens the game, where the list is.
+// At the top of Games: money still to square up from a game that's over, so the banker who went home early sees who to
+// pay and who owes them the next day, and each player what they're owed or owe. Only the night of the game and the day
+// after (it used to hang around for two weeks till the banker marked everyone, long after people had Venmoed), and × hides
+// a table's line for good on that phone. One line a table; it opens the game, where the list stays till everyone's squared.
+const SQ_HIDE = "tp.sqhide";
+const sqHidden = () => { try { return JSON.parse(localStorage.getItem(SQ_HIDE) || "[]"); } catch { return []; } };
 function squareLines(over) {
   if (!me) return "";
-  const since = shiftDate(gameToday(), -14);
-  return over.filter((g) => g.date >= since && g.banker).sort((a, b) => b.date.localeCompare(a.date)).map((g) => {
-    const list = dues(g), link = (b, span) => `<a href="${gameUrl(g)}" class="tsbtn" data-g="${g.id}" data-open><b>${b}</b><span>${span} ›</span></a>`;
+  const since = shiftDate(gameToday(), -1), hid = new Set(sqHidden());
+  return over.filter((g) => g.date >= since && g.banker && !hid.has(g.id)).sort((a, b) => b.date.localeCompare(a.date)).map((g) => {
+    const list = dues(g), link = (b, span) => `<div class="sqline"><a href="${gameUrl(g)}" class="tsbtn" data-g="${g.id}" data-open><b>${b}</b><span>${span} ›</span></a><button type="button" class="sqx" data-sqx="${g.id}" aria-label="Hide">×</button></div>`;
     if (holds(g, "banker")) {
       if (!list.length) return "";
       const pay = list.reduce((t, x) => t + Math.max(0, x.c), 0), get = list.reduce((t, x) => t - Math.min(0, x.c), 0);
@@ -3374,6 +3381,12 @@ function squareLines(over) {
     const c = list.find((x) => lc(x.r.name) === lc(me))?.c, who = escName(g.banker.split(" ")[0]);
     return !c ? "" : link(c > 0 ? `${who} pays you ${usd(c)}` : `You pay ${who} ${usd(-c)}`, esc(gameName(g)));
   }).join("");
+}
+function hideSquare(id) {
+  const keep = new Set(games.filter((g) => g.date >= shiftDate(gameToday(), -3)).map((g) => g.id)); // only ids still in the window
+  try { localStorage.setItem(SQ_HIDE, JSON.stringify([...sqHidden().filter((x) => keep.has(x)), id])); } catch {}
+  track("square_banner_hidden");
+  renderGames();
 }
 function tourneyLine() {
   const t = tourney?.t, c = tourney?.counts;
@@ -3414,6 +3427,7 @@ function renderGamePage(g) {
 function gameClick(e) {
   if (e.target.closest("[data-forget]")) { me = ""; try { localStorage.removeItem("tp.me"); } catch {} render(); return toast("Tap I'm in to answer with your name"); }
   if (e.target.closest("[data-older]")) { pastShown += 10; return renderGames(); }
+  const sqx = e.target.closest("[data-sqx]"); if (sqx) return hideSquare(sqx.dataset.sqx);
   if (!inPage(e)) return;
   const b = e.target.closest("[data-g]"); if (!b) return;
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
