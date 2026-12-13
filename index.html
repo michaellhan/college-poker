@@ -87,10 +87,12 @@ if (window.SITE && SITE.posthog) {
   --bg: #ffffff; --fg: #111111; --muted: #8a8a8e; --line: #ececee;
   --soft: #f4f4f5; --up: #16a34a; --down: #dc2626; --scrim: rgba(0,0,0,.35); --gold: #d29a00;
   color-scheme: light; /* the browser's own parts (scrollbars, autofill) follow the theme */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; /* a graph's lines, one person each */
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0b0b0c; --fg: #f4f4f5; --muted: #8a8a8e; --line: #1f1f22;
-    --soft: #18181b; --up: #22c55e; --down: #f87171; --scrim: rgba(0,0,0,.6); --gold: #fbbf24; color-scheme: dark; }
+    --soft: #18181b; --up: #22c55e; --down: #f87171; --scrim: rgba(0,0,0,.6); --gold: #fbbf24; color-scheme: dark;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -301,11 +303,21 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .rank-list li { gap: 12px; }
 .lbrt i { font-style: normal; opacity: .7; }
 .lbrt b { font-weight: 500; color: var(--fg); opacity: .8; }
-.spark { flex: none; align-self: center; overflow: visible; }
-.spark line { stroke: var(--muted); stroke-opacity: .35; stroke-dasharray: 2 3; }
-.spark polyline { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-.spark circle { fill: currentColor; }
-.spark.zero { color: var(--muted); }
+.rchart { height: 200px; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; cursor: crosshair; }
+.rchart svg { display: block; overflow: visible; }
+.rchart text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.rchart .grid { stroke: var(--line); } .rchart .base { stroke: var(--muted); stroke-opacity: .45; }
+.rchart path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rchart path.rest { stroke: var(--muted); stroke-width: 1; stroke-opacity: .16; }
+.rchart .cross { stroke: var(--muted); stroke-opacity: .6; }
+.rchart circle { fill: currentColor; stroke: var(--bg); stroke-width: 2; }
+.rchart:focus-visible .cross { stroke: var(--fg); }
+.s0 { color: var(--fg); } .s1 { color: var(--s1); } .s2 { color: var(--s2); } .s3 { color: var(--s3); } .s4 { color: var(--s4); } .s5 { color: var(--s5); }
+.rleg { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 14px; font-size: 13px; color: var(--muted); }
+.rleg span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rleg i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+.rleg b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.rhead + .trend-head { margin-top: 14px; }
 .rank-list .name a { color: inherit; text-decoration: none; }
 .rank-list li.me .name, .rank-list li.hl .name { font-weight: 700; }
 .rank-list li.hl { background: var(--soft); margin: 0 -12px; padding: 0 12px; border-radius: 12px; border-bottom-color: transparent; }
@@ -1592,8 +1604,8 @@ function statRecords(scope = "all") {
   const players = (n) => Object.keys(n.results).length, playersWord = (k) => `${k} player${k === 1 ? "" : "s"}`;
   const nightRows = (fn) => nights.map((n) => ({ night: n.date, ...fn(n) })).filter((r) => r.v !== undefined);
   const rt = ratings(nights);
-  const rating = { label: "Rating", show: 3, help: true,
-    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_START), sub: `${moved(x.last)} on ${dayShort(x.on)} · ${nightsWord(x.n)}`, spark: x.hist }; }) };
+  const rating = { label: "Rating", show: 3, help: true, chart: true,
+    rows: each((h, id) => { const x = rt.get(id); return { v: x.r, val: String(x.r), cls: cls(x.r - RATING_START), sub: `${moved(x.last)} on ${dayShort(x.on)} · ${nightsWord(x.n)}`, hist: x.hist }; }) };
   const seasonTotal = (h) => { const t = h.reduce((a, x) => a + x.c, 0); return { v: t, ...money(t), sub: nightsWord(h.length) }; };
   const sections = [
     // a season opens with its standings; All time with each finished season's champion (ties all count), newest first
@@ -1717,23 +1729,77 @@ function renderRecord(rec, holder, when, tabs) {
   let place = 0;
   const note = rec.note && (/^\d/.test(rec.note) ? `only players with ${rec.note}` : rec.note);
   $("stats").innerHTML = tabs + `<div class="rhead"><h1 class="ptitle">${esc(rec.label)}${rec.help ? '<button type="button" class="qhelp" id="rhelp" aria-label="How the rating works">?</button>' : ""}</h1><p>${esc(when)}${note ? ` · ${esc(note)}` : ""}</p></div>
+    ${rec.chart && rec.rows.length ? `<div class="trend-head"><p class="plabel">Top ${Math.min(5, rec.rows.length)} over time</p><span class="trend-read" aria-live="polite"></span></div>
+    <div class="rchart" tabindex="0"></div><div class="rleg"></div>` : ""}
     <ol class="rank-list">${rec.rows.map((r, i) => {
       if (!i || r.v !== rec.rows[i - 1].v) place = i + 1;
       const href = r.night ? viewUrl("nights", r.night) : personUrl(person(r.id));
       return `<li class="tap${r.id && r.id === me ? " me" : ""}${r.id && r.id === from ? " hl" : ""}"${r.id && r.id === from ? ' id="rfrom"' : ""}><a class="cover" href="${href}" ${r.night ? `data-night="${r.night}"` : `data-id="${r.id}"`} aria-label="${holder(r)}"></a>
         <span class="rank">${place}</span><div class="who"><span class="name">${holder(r)}</span>${r.sub ? `<span class="delta">${esc(r.sub)}</span>` : ""}</div>
-        ${r.spark ? spark(r.spark) : ""}<b class="amt ${r.cls || ""}">${esc(r.val)}</b></li>`;
+        <b class="amt ${r.cls || ""}">${esc(r.val)}</b></li>`;
     }).join("")}</ol>`;
+  const rc = $("stats").querySelector(".rchart");
+  if (rc) { const draw = () => drawRatings(rc, rec.rows, from || me); draw(); new ResizeObserver(draw).observe(rc); }
   if (from && recScrolled !== location.search) { recScrolled = location.search; $("rfrom")?.scrollIntoView({ block: "center" }); }
 }
-// A small line of someone's rating, night by night from where everyone starts (their own scale), beside it on the Rating
-// page; the faint line is the start. Green if they're above it now, red if below.
-function spark(hist) {
-  const W = 56, H = 22, rs = [RATING_START, ...hist.map((h) => h.r)], lo = Math.min(...rs), hi = Math.max(...rs), k = rs.length - 1;
-  const x = (i) => (k ? (i * (W - 4)) / k + 2 : W / 2), y = (r) => (hi === lo ? H / 2 : 2 + ((H - 4) * (hi - r)) / (hi - lo));
-  const end = rs[k], c = cls(Math.round(end) - RATING_START);
-  return `<svg class="spark ${c}" width="${W}" height="${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${y(RATING_START).toFixed(1)}" y2="${y(RATING_START).toFixed(1)}"/>
-    <polyline points="${rs.map((r, i) => `${x(i).toFixed(1)},${y(r).toFixed(1)}`).join(" ")}"/><circle r="2.2" cx="${x(k).toFixed(1)}" cy="${y(end).toFixed(1)}"/></svg>`;
+// The Rating page's graph: the top five's ratings, one step per night anyone played. A rating holds between the nights
+// someone plays, so each line runs flat until their next night and on to the latest one, where it meets the number in
+// the list; it starts on the start line the night before their first. Everyone else is faint behind them. Whoever's
+// page you came from (or you), when not in the five, is drawn too, in ink. Hovering, dragging a finger along it or the
+// arrow keys pick a night: the names under it show each rating as of then.
+let rchartAt = null; // the night picked (its date), kept through redraws
+function drawRatings(box, rows, focus) {
+  const W = box.clientWidth; if (!W) return;
+  const dates = [...new Set(rows.flatMap((r) => r.hist.map((h) => h.date)))].sort(), N = dates.length, ix = new Map(dates.map((d, i) => [d, i + 1]));
+  const top = rows.slice(0, 5).map((r, i) => ({ ...r, c: `s${i + 1}` })), f = focus && !top.some((r) => r.id === focus) && rows.find((r) => r.id === focus);
+  const shown = f ? [...top, { ...f, c: "s0" }] : top, rest = rows.filter((r) => !shown.some((x) => x.id === r.id));
+  const H = 200, L = 40, R = 10, T = 8, B = 24, x = (i) => L + ((W - L - R) * i) / N, n1 = (v) => v.toFixed(1);
+  const vals = shown.flatMap((r) => r.hist.map((h) => h.r));
+  let lo = Math.min(RATING_START, ...vals), hi = Math.max(RATING_START, ...vals);
+  if (lo === hi) hi = lo + 50;
+  const step = niceStep(Math.max(10, (hi - lo) / 4)), pad = (hi - lo) * 0.06;
+  lo -= pad; hi += pad;
+  const y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo);
+  const path = (r) => {
+    let at = ix.get(r.hist[0].date) - 1, v = RATING_START, d = `M${n1(x(at))},${n1(y(v))}`;
+    for (const h of r.hist) { const k = ix.get(h.date); if (k - 1 > at) d += `H${n1(x(k - 1))}`; d += `L${n1(x(k))},${n1(y(h.r))}`; at = k; v = h.r; }
+    return at < N ? d + `H${n1(x(N))}` : d;
+  };
+  // their rating as of night i (before their first night: nothing yet)
+  const asOf = (r, i) => { let v = i >= ix.get(r.hist[0].date) - 1 ? RATING_START : null; for (const h of r.hist) { if (ix.get(h.date) > i) break; v = h.r; } return v; };
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const span = dayNo(dates[N - 1]) - dayNo(dates[0]) > 200, day = (d) => dateLabel(d, span ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" });
+  const names = shown.map((r) => person(r.id)?.name || "");
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Ratings over ${N} night${N > 1 ? "s" : ""}: ${esc(shown.map((r, i) => `${names[i]} ${r.val}`).join(", "))}">
+    <defs><clipPath id="rc-plot"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
+    ${ticks.map((v) => `<line class="${v === RATING_START ? "base" : "grid"}" x1="${L}" x2="${W - R}" y1="${n1(y(v))}" y2="${n1(y(v))}"/>
+      <text x="${L - 8}" y="${n1(y(v) + 4)}" text-anchor="end">${v}</text>`).join("")}
+    ${N > 1 ? `<text x="${n1(x(1))}" y="${H - 6}" text-anchor="middle">${esc(day(dates[0]))}</text>` : ""}
+    <text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(day(dates[N - 1]))}</text>
+    <g clip-path="url(#rc-plot)">${rest.map((r) => `<path class="rest" d="${path(r)}"/>`).join("")}</g>
+    ${[...shown].reverse().map((r) => `<path class="${r.c}" d="${path(r)}"/>`).join("")}
+    <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/>
+    ${[...shown].reverse().map((r) => `<circle class="${r.c}" r="4.5" data-id="${esc(r.id)}"/>`).join("")}
+  </svg>`;
+  const svg = box.firstChild, cross = svg.querySelector(".cross"), dots = new Map([...svg.querySelectorAll("circle")].map((c) => [c.dataset.id, c]));
+  const read = box.parentNode.querySelector(".trend-read"), leg = box.parentNode.querySelector(".rleg");
+  let at = N;
+  const show = (i, hover) => {
+    at = i = Math.max(1, Math.min(N, i));
+    rchartAt = hover ? dates[i - 1] : null;
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", hover ? "visible" : "hidden");
+    const vs = shown.map((r) => asOf(r, i));
+    shown.forEach((r, k) => { const c = dots.get(r.id); c.setAttribute("visibility", vs[k] === null ? "hidden" : "visible"); if (vs[k] !== null) { c.setAttribute("cx", x(i)); c.setAttribute("cy", y(vs[k])); } });
+    read.textContent = hover ? dateLabel(dates[i - 1], { weekday: "short", month: "short", day: "numeric", ...(span && { year: "numeric" }) }) : "";
+    leg.innerHTML = shown.map((r, k) => `<span><i class="${r.c}"></i>${esc(names[k])} <b>${vs[k] === null ? "–" : Math.round(vs[k])}</b></span>`).join("");
+  };
+  const pick = (e) => show(Math.round(((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * N), true);
+  svg.onpointerdown = svg.onpointermove = pick;
+  svg.onpointerleave = (e) => e.pointerType === "mouse" && show(N);
+  box.onkeydown = (e) => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!k) return; e.preventDefault(); show(at + k, true); };
+  box.onblur = () => show(N);
+  const k = rchartAt ? dates.indexOf(rchartAt) + 1 : 0;
+  show(k || N, !!k);
 }
 // The Rating page's ?: what goes into it, and the formula
 function ratingHelp() {
