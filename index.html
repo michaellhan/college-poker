@@ -731,9 +731,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
   #tabs:has(> #admintab:not([hidden])) { gap: 28px; } /* with Admin's lock too, 30px apart ran 3px past the column and cut the lock off */
 }
 /* how many are waiting for approval or a new password: the only place it shows */
-#admintab { gap: 5px; min-width: 24px; } #admintab svg { width: 16px; height: 16px; }
-#admintab .badge { box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--down); color: #fff;
-  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
+#admintab { position: relative; margin-left: auto; min-width: 28px; padding: 0 12px 0 2px; } #admintab svg { width: 20px; height: 20px; }
+#admintab .badge { position: absolute; top: calc(50% - 19px); left: calc(50% - 2px); box-sizing: border-box; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px; background: var(--down); color: #fff; box-shadow: 0 0 0 2px var(--bg);
+  font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
 #admin[hidden] { display: none; }
 #admin { padding-top: 8px; }
 .atools { display: grid; gap: 10px; }
