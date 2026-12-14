@@ -1819,11 +1819,15 @@ async function calRoute(req, env) {
   const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
   const key = env.CAL_KEY || "", got = req.headers.get("x-cal-key") || "";
   if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
-  const me = String(env.OWNER || "").toLowerCase(), all = await loadGames(env), home = (env.HOME || new URL(req.url).origin).replace(/\/$/, "");
+  // the owner by name or any of his other names on the board (aka)
+  const owner = String(env.OWNER || "").toLowerCase(), board = await store(env).board().catch(() => null);
+  const p = (board?.people || []).find((x) => String(x.name).toLowerCase() === owner);
+  const mine = new Set([owner, ...((p?.aka) || []).map((a) => String(a).toLowerCase())].filter(Boolean));
+  const all = await loadGames(env), home = (env.HOME || new URL(req.url).origin).replace(/\/$/, "");
   const out = [];
   for (const g of all) {
     if (g.archived) continue;
-    const r = (g.rsvps || []).find((x) => String(x.name).toLowerCase() === me);
+    const r = (g.rsvps || []).find((x) => mine.has(String(x.name).toLowerCase()));
     if (!r || !["in", "maybe"].includes(r.status)) continue;
     out.push({ id: g.id, date: g.date, start: g.start, end: g.end, table: g.table || null, status: r.status, at: r.at || null,
       going: (g.rsvps || []).filter((x) => x.status === "in").length, url: `${home}/${gameSlug(g, all)}` });
