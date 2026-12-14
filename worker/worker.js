@@ -1812,6 +1812,25 @@ const tidyGame = (g) => ({
   ...(g.hand && Object.keys(g.hand).length ? { hand: g.hand } : {}), ...(g.later ? { later: true } : {}),
 });
 
+// GET /api/cal → header x-cal-key (Worker secret CAL_KEY, 24+ chars; 404 without it): the owner's upcoming games
+// he's in for or a maybe on, for his Google Calendar sync (~/projects/bots/gcal-sync, every 5 min). Read only; no names
+// but his: [{ id, date, start, end, table, status: "in"|"maybe", at, going, url }] (going = how many are in).
+async function calRoute(req, env) {
+  const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
+  const key = env.CAL_KEY || "", got = req.headers.get("x-cal-key") || "";
+  if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
+  const me = String(env.OWNER || "").toLowerCase(), all = await loadGames(env), home = (env.HOME || new URL(req.url).origin).replace(/\/$/, "");
+  const out = [];
+  for (const g of all) {
+    if (g.archived) continue;
+    const r = (g.rsvps || []).find((x) => String(x.name).toLowerCase() === me);
+    if (!r || !["in", "maybe"].includes(r.status)) continue;
+    out.push({ id: g.id, date: g.date, start: g.start, end: g.end, table: g.table || null, status: r.status, at: r.at || null,
+      going: (g.rsvps || []).filter((x) => x.status === "in").length, url: `${home}/${gameSlug(g, all)}` });
+  }
+  return json(out);
+}
+
 async function games(req, env, path, v) {
   if (req.method === "GET") return json(await store(env).settleDone());
   let body;
@@ -1989,6 +2008,7 @@ const routes = {
       return { acct: s?.name || null, signed: !!s || admin, admin, site: tourneySite(await siteOf(env), env, new URL(r.url)) };
     });
     if (/\/api\/(me|login|signup|reset|logout|accounts|profiles)$/.test(path)) return accountRoutes(req, env, path);
+    if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
     // everything else in the API needs an approved account or the PIN
     const v = /\/api(\/|$)/.test(path) && (await viewer(req, env));
     if (v === null) return json({ error: "Sign in" }, 401);
