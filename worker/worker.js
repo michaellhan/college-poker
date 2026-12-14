@@ -31,7 +31,7 @@
 //   ones from phones, every buy-in counts toward results paid or not, and each player squares up once at the end
 //   (paid out their cash-out less what they owe, or pays in the difference). Missing: buy-ins there count as paid.
 //   table: a game's name when there's more than one that night ("Table 2"); it's in the game's address.
-// A game for tonight, 9pm to 1am with 8 seats and pay at the end, goes up every morning unless that night already has one.
+// A game for tonight, 9pm to 3am with 8 seats and pay at the end, goes up every morning unless that night already has one.
 // POST /api/games/rsvp → no PIN, body { id, name, status, banker, chips, at }: sets
 //   that name's RSVP and when they'll get there (banker: true also signs them up to bank; an answer never drops it).
 //   Or body { id, name, bank: true|false }: banking that table or not, whatever their answer (the banker doesn't have to be in).
@@ -172,7 +172,7 @@ const json = (body, status = 200) =>
 // whatever wrangler.toml's [vars] sets (SITE_VARS: setting → var) wins over both. The page gets them as window.SITE.
 //   name: the site's name ("Yale Poker"). school: whose students the check mark verifies ("Yale"; none, no school in
 //   it). emailDomain: the school's email ("yale.edu"), which the tournament registers with (empty: any email).
-//   tz: the group's time zone. owner: the owner's account name. daily: put up a game every night (9pm to 1am).
+//   tz: the group's time zone. owner: the owner's account name. daily: put up a game every night (9pm to 3am).
 //   rules: the House rules page, written by the owner (empty: the page's own).
 const SITE_KEY = "site";
 const SITE_DEFAULTS = { name: "Poker Night", school: "", emailDomain: "", tz: "America/New_York", daily: true, rules: "" };
@@ -768,12 +768,12 @@ export class Store extends DurableObject {
     if (seats !== undefined) g.seats = seats;
     return { games: await this.#save(all) };
   }
-  // Tonight's game, 9pm to 1am with 8 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
+  // Tonight's game, 9pm to 3am with 8 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
   // so a game the host deletes stays deleted.
   async nightly(date) {
     const all = await this.list();
     if (all.some((g) => g.date === date) || !siteFrom(await this.siteStored(), this.env).daily) return all;
-    return this.#save([...all, { id: rid(), date, start: "21:00", end: "01:00", seats: 8, rsvps: [], banker: null, chips: null, later: true }]);
+    return this.#save([...all, { id: rid(), date, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true }]);
   }
   // The admin ending a table now: archived as if its time had come. → { games } or { error, status }
   async end(id) {
@@ -1950,9 +1950,9 @@ const routes = {
       const out = await store(env).setup(site, name, body.password);
       if (out.error) return json({ error: out.error }, out.status);
       siteMemo = null;
-      // tonight's game, so there's something on Games from the start (the cron puts up the rest). Until 1am that's the night
-      // still going (its game ends at 1); after that, today's, so a site set up at 3am doesn't start with last night's, already over.
-      await store(env).nightly(new Date(Date.now() - 1 * 3600e3).toLocaleDateString("en-CA", { timeZone: (await siteOf(env)).tz }));
+      // tonight's game, so there's something on Games from the start (the cron puts up the rest). Until 3am that's the night
+      // still going (its game ends at 3); after that, today's, so a site set up at 4am doesn't start with last night's, already over.
+      await store(env).nightly(new Date(Date.now() - 3 * 3600e3).toLocaleDateString("en-CA", { timeZone: (await siteOf(env)).tz }));
       return signedIn({ name: out.name }, out.token, req.url);
     }
     // The site's settings: admins see them, the owner changes them. locked: the ones wrangler.toml sets.
