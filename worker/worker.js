@@ -19,6 +19,9 @@
 //   many of those the banker has confirmed they received (only those count for the bank and results);
 //   out: cents they cashed out with.
 //   Who gets a seat is worked out from these, never stored (see seating below).
+// POST /api/games/rsvp { id, room: link | null } from that game's banker or an admin (their account is enough, Admin on or
+//   not): the PokerNow room an online game is played in. Someone makes it by hand (PokerNow checks for bots), and at the
+//   game's start the admins and the banker get an alert to, unless it's up already (see Store.alarm).
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
 //   { move: { from, to, names } } to move people (with everything about them) from one game to another
 //   (archived ones too, so a night's results can go under the right table; both are posted again),
@@ -31,6 +34,7 @@
 //   ones from phones, every buy-in counts toward results paid or not, and each player squares up once at the end
 //   (paid out their cash-out less what they owe, or pays in the difference). Missing: buy-ins there count as paid.
 //   table: a game's name when there's more than one that night ("Table 2"); it's in the game's address.
+//   online: true for a game played on PokerNow instead of in person; room: its room there (a pokernow.com link).
 // A game for tonight, 9pm to 3am with 8 seats and pay at the end, goes up every morning unless that night already has one.
 // POST /api/games/rsvp → no PIN, body { id, name, status, banker, chips, at }: sets
 //   that name's RSVP and when they'll get there (banker: true also signs them up to bank; an answer never drops it).
@@ -96,7 +100,7 @@
 //   person's name, so person pages have clean addresses. /fri-oct-24 is a game:
 //   its link preview shows the time and who's in, for dropping in the group chat. icon.png and preview.png are built in.
 // GET  /api/site → the site's settings (the owner and admins). PUT /api/site { name?, school?, emailDomain?, tz?,
-//   daily?, rules? } → the owner changes them (a field set in wrangler.toml's [vars] stays as it's set there).
+//   daily?, online?, rules? } → the owner changes them (a field set in wrangler.toml's [vars] stays as it's set there).
 // POST /api/setup { site: { name, school?, emailDomain?, tz? }, name, password } → a new site's first visit: makes
 //   the owner's account (approved, signed in) and saves the settings. Only while nobody owns the site yet.
 // GET  /api/history → previous versions, newest first (last 50).
@@ -173,9 +177,11 @@ const json = (body, status = 200) =>
 //   name: the site's name ("Yale Poker"). school: whose students the check mark verifies ("Yale"; none, no school in
 //   it). emailDomain: the school's email ("yale.edu"), which the tournament registers with (empty: any email).
 //   tz: the group's time zone. owner: the owner's account name. daily: put up a game every night (9pm to 3am).
+//   online: the date (YYYY-MM-DD) from which the nightly games are online ones, on PokerNow; empty: they're in person.
+//   wrangler.toml's ONLINE_FROM is what it starts as, until the owner saves the settings.
 //   rules: the House rules page, written by the owner (empty: the page's own).
 const SITE_KEY = "site";
-const SITE_DEFAULTS = { name: "Poker Night", school: "", emailDomain: "", tz: "America/New_York", daily: true, rules: "" };
+const SITE_DEFAULTS = { name: "Poker Night", school: "", emailDomain: "", tz: "America/New_York", daily: true, online: "", rules: "" };
 const SITE_VARS = { name: "SITE_NAME", school: "SCHOOL", emailDomain: "EMAIL_DOMAIN", tz: "TIMEZONE", owner: "OWNER" };
 const RULES_MAX = 20000;
 // The group's time zone: which night a time belongs to, when a game ends, dates on Activity. Set whenever the settings
@@ -183,7 +189,7 @@ const RULES_MAX = 20000;
 let TZ = SITE_DEFAULTS.tz;
 const validTz = (z) => { try { return !!z && !!new Intl.DateTimeFormat("en-US", { timeZone: z }); } catch { return false; } };
 function siteFrom(stored, env) {
-  const s = { ...SITE_DEFAULTS, ...(stored || {}) };
+  const s = { ...SITE_DEFAULTS, ...(DATE.test(env.ONLINE_FROM || "") ? { online: env.ONLINE_FROM } : {}), ...(stored || {}) };
   for (const [k, v] of Object.entries(SITE_VARS)) if (env[v]) s[k] = env[v];
   if (!validTz(s.tz)) s.tz = SITE_DEFAULTS.tz;
   TZ = s.tz;
@@ -218,6 +224,7 @@ function cleanSite(b, env) {
   }
   if (b.tz !== undefined) { if (!validTz(b.tz)) return { error: "Pick a time zone" }; out.tz = b.tz; }
   if (b.daily !== undefined) { if (typeof b.daily !== "boolean") return { error: "Bad data" }; out.daily = b.daily; }
+  if (b.online !== undefined) { if (b.online !== "" && !(typeof b.online === "string" && DATE.test(b.online))) return { error: "Bad data" }; out.online = b.online; }
   if (b.rules !== undefined) { if (typeof b.rules !== "string" || b.rules.length > RULES_MAX) return { error: `House rules can be up to ${RULES_MAX.toLocaleString("en-US")} characters` }; out.rules = b.rules.trim(); }
   for (const [k, v] of Object.entries(SITE_VARS)) if (env[v]) delete out[k];
   return out;
@@ -225,7 +232,7 @@ function cleanSite(b, env) {
 // What the page gets as window.SITE, on every page, signed in or not: nothing in it is private. setup: nobody owns the
 // site yet (its first visit shows the setup form). The rest are extras a site turns on in wrangler.toml (see README).
 const pageSite = (s, env) => ({
-  name: s.name, school: s.school, emailDomain: s.emailDomain, tz: s.tz, rules: s.rules || "",
+  name: s.name, school: s.school, emailDomain: s.emailDomain, tz: s.tz, rules: s.rules || "", ...(s.online ? { online: s.online } : {}),
   ...(s.owner || s.unknown ? {} : { setup: true }), ...(s.unknown && !s.owner ? { down: true } : {}),
   ...(env.ANTHROPIC_API_KEY ? { import: true } : {}),
   ...(env.BLITZ_URL ? { blitz: env.BLITZ_URL } : {}),
@@ -337,10 +344,11 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUS = ["in", "maybe", "out"];
 
 
-// ---------- Seat alerts (web push) ----------
-// Someone on a live table's waitlist can ask to be told when a seat opens (the page's Notify me). The push carries no
-// message (so nothing to encrypt): sw.js shows "A seat opened" and opens the site. Needs VAPID_KEY, a P-256 private JWK
-// (wrangler secret put VAPID_KEY); without it the button never shows.
+// ---------- Alerts (web push) ----------
+// Someone on a live table's waitlist can ask to be told when a seat opens, and the admins and the banker when an online
+// game needs its room (the page's Notify me; one sign-up is for both). The push carries no message (so nothing to
+// encrypt): sw.js asks /api/push?why what it's about, and shows "A seat opened" if it can't find out. Needs VAPID_KEY, a
+// P-256 private JWK (wrangler secret put VAPID_KEY); without it the button never shows.
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const vapidJwk = (env) => { try { return env.VAPID_KEY ? JSON.parse(env.VAPID_KEY) : null; } catch { return null; } };
@@ -354,8 +362,21 @@ async function sendPush(env, sub) {
   const r = await fetch(sub.endpoint, { method: "POST", headers: { authorization: `vapid t=${head}.${b64u(sig)}, k=${vapidPublic(jwk)}`, ttl: "1800", urgency: "high", "content-length": "0" } });
   return r.status;
 }
-const SW_JS = `self.addEventListener("push", (e) => e.waitUntil(self.registration.showNotification("A seat opened", { body: "You're up off the waitlist. Head to the table.", icon: "/icon.png", tag: "seat" })));
-self.addEventListener("notificationclick", (e) => { e.notification.close(); e.waitUntil(clients.matchAll({ type: "window" }).then((w) => (w[0] ? w[0].focus() : clients.openWindow("/")))); });`;
+const SEAT_ALERT = { title: "A seat opened", body: "You're up off the waitlist. Head to the table.", tag: "seat", url: "/" };
+const SW_JS = `const SEAT = ${JSON.stringify(SEAT_ALERT)};
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+self.addEventListener("push", (e) => e.waitUntil(fetch("/api/push?why").then((r) => (r.ok ? r.json() : SEAT)).catch(() => SEAT)
+  .then((n) => self.registration.showNotification(n.title, { body: n.body, icon: "/icon.png", tag: n.tag, data: n.url }))));
+self.addEventListener("notificationclick", (e) => {
+  const url = e.notification.data || "/";
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: "window" }).then(async (w) => {
+    if (!w[0]) return clients.openWindow(url);
+    const c = await w[0].focus();
+    if (url !== "/") await c.navigate(url).catch(() => clients.openWindow(url));
+  }));
+});`;
 
 export class Store extends DurableObject {
   constructor(ctx, env) {
@@ -684,11 +705,62 @@ export class Store extends DurableObject {
     }
     if (JSON.stringify(now) !== JSON.stringify(was)) await this.ctx.storage.put("seatSeen", now);
     if (!tell.length) return;
-    const subs = (await this.ctx.storage.get("push")) || {};
-    for (const k of tell) for (const sub of subs[k] || []) {
+    await this.#alert(tell, SEAT_ALERT);
+  }
+  // Sends an alert to these accounts' devices (names, lowercase), keeping what it says for sw.js to ask for (pushWhy).
+  async #alert(names, what) {
+    const subs = (await this.ctx.storage.get("push")) || {}, to = names.filter((k) => subs[k]?.length);
+    if (!to.length) return;
+    const now = Date.now(), why = Object.fromEntries(Object.entries((await this.ctx.storage.get("pushWhy")) || {}).filter(([, w]) => now - w.t < 36e5));
+    for (const k of to) why[k] = { ...what, t: now };
+    await this.ctx.storage.put("pushWhy", why);
+    for (const k of to) for (const sub of subs[k]) {
       const st = await sendPush(this.env, sub).catch(() => 0);
       if (st === 404 || st === 410) await this.pushDrop(k, sub.endpoint);
     }
+  }
+  // What the alert an account just got is about (an hour at most): { title, body, tag, url }.
+  async pushWhy(name) {
+    const w = ((await this.ctx.storage.get("pushWhy")) || {})[name.toLowerCase()];
+    if (!w || Date.now() - w.t > 36e5) return SEAT_ALERT;
+    const { t, ...what } = w;
+    return what;
+  }
+  // ---------- an online game's room ----------
+  // The alarm is set for the next online game to start with no room up (looked at on every save), and then tells the
+  // admins and that game's banker to make one. Once a game, unless its start moves ("roomAsked": game id → that start).
+  async #roomAlarm(games) {
+    const now = Date.now(), asked = (await this.ctx.storage.get("roomAsked")) || {};
+    const next = Math.min(...games.filter((g) => needsRoom(g, now) && asked[g.id] !== startMs(g)).map(startMs));
+    const at = Number.isFinite(next) ? Math.max(now, next) : null, set = await this.ctx.storage.getAlarm();
+    if (at === null) { if (set !== null) await this.ctx.storage.deleteAlarm(); }
+    else if (set !== at) await this.ctx.storage.setAlarm(at);
+  }
+  async alarm() {
+    const now = Date.now(), all = await this.list(), was = (await this.ctx.storage.get("roomAsked")) || {};
+    const due = all.filter((g) => needsRoom(g, now) && startMs(g) <= now + 1000 && was[g.id] !== startMs(g));
+    const asked = Object.fromEntries(all.filter((g) => !g.archived && was[g.id]).map((g) => [g.id, was[g.id]]));
+    for (const g of due) asked[g.id] = startMs(g);
+    await this.ctx.storage.put("roomAsked", asked); // first, so a retry doesn't ask twice
+    const accounts = await this.accounts(), people = (await this.board()).people;
+    for (const g of due) {
+      const who = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && samePerson(people, a.name, g.banker, accounts))));
+      const n = g.rsvps.filter((r) => r.status === "in").length, label = tableLabel(g, all);
+      await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `Start ${label ? `${label}'s` : "tonight's"} PokerNow room`,
+        body: `${n ? `${n} in` : "Nobody's in yet"}. Make the room, then paste its link here.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}?room` }).catch((e) => console.error("room alert", e));
+    }
+    await this.#roomAlarm(all);
+  }
+  // Puts up (or takes down, null) the room an online game is played in. as: the signed-in account; host: Admin is on.
+  // → { games } or { error, status }.
+  async room({ id, room, as, host }) {
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!host && !(as && (await this.isAdmin(as))) && !(await this.is(as, g.banker))) return { error: "Only an admin or the banker can put the room up", status: 403 };
+    if (!g.online) return { error: "This game is in person", status: 409 };
+    if (room) g.room = room; else delete g.room;
+    return { games: await this.#save(all) };
   }
   async list() {
     await this.fixSettled(); // cheap when nothing needs it
@@ -732,6 +804,7 @@ export class Store extends DurableObject {
       .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)).slice(-300);
     await this.ctx.storage.put(GAMES, games);
     await this.#seatCheck(games).catch((e) => console.error("seat check", e));
+    await this.#roomAlarm(games).catch((e) => console.error("room alarm", e));
     return games;
   }
   // → { games } or { error, status }. gone: the names the host crossed off. The sheet changes the game's
@@ -769,11 +842,12 @@ export class Store extends DurableObject {
     return { games: await this.#save(all) };
   }
   // Tonight's game, 9pm to 3am with 8 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
-  // so a game the host deletes stays deleted.
+  // so a game the host deletes stays deleted. Online from the date the settings say, if they do.
   async nightly(date) {
     const all = await this.list();
-    if (all.some((g) => g.date === date) || !siteFrom(await this.siteStored(), this.env).daily) return all;
-    return this.#save([...all, { id: rid(), date, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true }]);
+    const s = siteFrom(await this.siteStored(), this.env);
+    if (all.some((g) => g.date === date) || !s.daily) return all;
+    return this.#save([...all, { id: rid(), date, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true, ...(s.online && date >= s.online ? { online: true } : {}) }]);
   }
   // The admin ending a table now: archived as if its time had come. → { games } or { error, status }
   async end(id) {
@@ -1515,7 +1589,7 @@ function keepTable(game, was, gone) {
   });
   const on = new Set(rsvps.map((r) => key(r.name))), joined = was.rsvps.filter((r) => !on.has(key(r.name)) && !off.has(key(r.name)));
   const { settled, hand, ...rest } = game;
-  return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}) };
+  return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}), ...(was.room && game.online ? { room: was.room } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -1568,13 +1642,18 @@ const ARCHIVE_AFTER = 3 * 3600e3, UNSETTLED_AFTER = 24 * 3600e3;
 const recordOn = (g) => !!g.settled && Object.values(g.settled.ids).some((c) => c);
 const ARCHIVED = { error: "This game is archived and can't be changed", status: 409 };
 const nextDay = (d) => new Date(Date.parse(d + "T12:00Z") + 864e5).toISOString().slice(0, 10);
-// When a game ends (ms): its end time in the group's time zone, the next morning if it ends past midnight.
-function endMs(g) {
-  const guess = Date.parse(`${g.end <= g.start ? nextDay(g.date) : g.date}T${g.end}:00Z`);
+// A date and time in the group's time zone, in ms.
+function atMs(date, time) {
+  const guess = Date.parse(`${date}T${time}:00Z`);
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .formatToParts(guess).map((x) => [x.type, x.value]));
   return 2 * guess - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);
 }
+const startMs = (g) => atMs(g.date, g.start);
+// When a game ends (ms): the next morning if it ends past midnight.
+const endMs = (g) => atMs(g.end <= g.start ? nextDay(g.date) : g.date, g.end);
+// An online game still to be played (or on now) with no room up.
+const needsRoom = (g, now) => !!g.online && !g.room && !g.archived && now < endMs(g);
 const archiveDue = (g, now) => !g.archived && now > endMs(g) + (g.rsvps.some((r) => r.buys) && !g.settled?.final ? UNSETTLED_AFTER : ARCHIVE_AFTER);
 // Everyone still at the table leaves when it ended (now, if the admin ends it early; or when they
 // got there, if later); cash-outs stay.
@@ -1801,7 +1880,13 @@ function validGame(g) {
     (g.settled == null || (typeof g.settled === "object" && Number.isFinite(g.settled.at) && g.settled.ids && typeof g.settled.ids === "object")) &&
     (g.table == null || (typeof g.table === "string" && g.table.trim() && g.table.length <= 20)) &&
     (g.hand == null || (typeof g.hand === "object" && Object.entries(g.hand).every(([k, c]) => isId(k) && Number.isInteger(c)))) &&
-    (g.buyin == null || (Number.isInteger(g.buyin) && g.buyin >= 100 && g.buyin <= 100000)) && (g.later == null || typeof g.later === "boolean");
+    (g.buyin == null || (Number.isInteger(g.buyin) && g.buyin >= 100 && g.buyin <= 100000)) && (g.later == null || typeof g.later === "boolean") && (g.online == null || typeof g.online === "boolean");
+}
+// The PokerNow link in what someone pasted (the address, or the whole "join my game" message), rebuilt on pokernow.com so
+// it can't lead anywhere else; null when there's none. Its address is /games/<id>, or under /clubs/ for a club's table.
+function roomLink(x) {
+  const m = typeof x === "string" && x.length <= 2000 && x.match(/pokernow\.(?:com|club)\/((?:games|clubs)\/[\w-]+(?:\/[\w-]+)*)/i);
+  return m && m[1].length <= 200 ? "https://www.pokernow.com/" + m[1] : null;
 }
 const tidyGame = (g) => ({
   id: g.id, date: g.date, start: g.start, end: g.end,
@@ -1809,7 +1894,7 @@ const tidyGame = (g) => ({
     ...(r.status === "in" ? Object.fromEntries(["t", ...TABLE, "log"].filter((k) => r[k] !== undefined).map((k) => [k, r[k]])) : {}) })),
   banker: g.banker?.trim() || null, chips: g.chips?.trim() || null, ...(g.seats ? { seats: g.seats } : {}),
   ...(g.buyin ? { buyin: g.buyin } : {}), ...(g.table?.trim() ? { table: g.table.trim() } : {}), ...(g.settled ? { settled: g.settled } : {}),
-  ...(g.hand && Object.keys(g.hand).length ? { hand: g.hand } : {}), ...(g.later ? { later: true } : {}),
+  ...(g.hand && Object.keys(g.hand).length ? { hand: g.hand } : {}), ...(g.later ? { later: true } : {}), ...(g.online ? { online: true } : {}),
 });
 
 // GET /api/cal → header x-cal-key (Worker secret CAL_KEY, 24+ chars; 404 without it): the owner's upcoming games
@@ -1846,6 +1931,13 @@ async function games(req, env, path, v) {
     if (body?.sync && isId(body.id)) {
       const out = await store(env).post({ id: body.id, live: true });
       return out.error ? json({ error: out.error }, out.status) : json(out);
+    }
+    if (body && body.room !== undefined) {
+      const room = body.room === null ? null : roomLink(body.room);
+      if (!isId(body.id)) return json({ error: "Bad request" }, 400);
+      if (body.room !== null && !room) return json({ error: "That isn't a PokerNow room's link" }, 400);
+      const out = await store(env).room({ id: body.id, room, as: v.name, host });
+      return out.error ? json({ error: out.error }, out.status) : json(out.games);
     }
     if (body?.settle) {
       if (!isName(body.name) || !isId(body.id)) return json({ error: "Bad request" }, 400);
@@ -2017,9 +2109,10 @@ const routes = {
     const v = /\/api(\/|$)/.test(path) && (await viewer(req, env));
     if (v === null) return json({ error: "Sign in" }, 401);
 
-    // Seat alerts: GET the key to subscribe with; POST { endpoint } to turn them on for this account, DELETE to turn off.
+    // Alerts: GET the key to subscribe with (?why: what the one this account just got is about); POST { endpoint } to turn them on for this account, DELETE to turn off.
     if (path.endsWith("/api/push")) {
       const jwk = vapidJwk(env); if (!jwk) return json({ error: "Not found" }, 404);
+      if (req.method === "GET" && new URL(req.url).searchParams.has("why")) return json(v.name ? await store(env).pushWhy(v.name) : SEAT_ALERT);
       if (req.method === "GET") return json({ key: vapidPublic(jwk) });
       if (!v.name) return json({ error: "Sign in with your account" }, 401);
       let body = {}; try { body = await req.json(); } catch {}
@@ -2149,7 +2242,7 @@ function boardChanges(a, b) {
   return out;
 }
 
-const GAME_FIELDS = [["date", "date", dayOf], ["start", "start", (t) => fmtTime(t)], ["end", "end", (t) => fmtTime(t)], ["table", "table"], ["seats", "seats"], ["buyin", "buy-in", dollars], ["banker", "banker"], ["chips", "chips"], ["later", "pay at the end", (v) => (v ? "on" : "off"), "off"]];
+const GAME_FIELDS = [["date", "date", dayOf], ["start", "start", (t) => fmtTime(t)], ["end", "end", (t) => fmtTime(t)], ["table", "table"], ["seats", "seats"], ["buyin", "buy-in", dollars], ["banker", "banker"], ["chips", "chips"], ["later", "pay at the end", (v) => (v ? "on" : "off"), "off"], ["online", "online", (v) => (v ? "on" : "off"), "off"], ["room", "room"]];
 // ux, uy: the game's buy-in before and after (what a buy-in was worth on each side)
 function personChanges(x, y, ux, uy = ux) {
   const name = (y || x).name, rows = [];
@@ -2209,7 +2302,7 @@ function accountChange(b) {
 // a: the accounts change that undoes it.
 const PERSON = ["name", "aka", "venmo", "zelle", "bio", "harvard"];
 const RSVP = { answer: ["status", "at", "t"], "check-in": ["here", "away", "left"], "buy-ins and cash-out": ["buys", "ok", "out", "cashed", "paid", "less", "gave"] };
-const GAME = ["date", "start", "end", "table", "seats", "buyin", "banker", "chips", "later", "hand", "settled"];
+const GAME = ["date", "start", "end", "table", "seats", "buyin", "banker", "chips", "later", "online", "room", "hand", "settled"];
 const pick = (o, ks) => (o ? Object.fromEntries(ks.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])) : null);
 const rowOf = (r) => ({ name: r.name, ...pick(r, Object.values(RSVP).flat()) });
 
@@ -2604,7 +2697,7 @@ async function page(req, env) {
     const going = game.rsvps.filter((r) => r.status === "in");
     const ins = (live ? seated : going).map((r) => (atOf(game, r) && !r.here ? `${r.name} (${r.at === "later" ? "later" : fmtTime(r.at)})` : r.name));
     const full = live && game.seats && seated.length >= game.seats;
-    title = `Poker ${dayLabel(game.date)}${tableLabel(game, all) ? ` · ${tableLabel(game, all)}` : ""}${full ? ` · Full (${seated.length}/${game.seats})${waiting.length ? `, ${waiting.length} waiting` : ""}` : ""} · ${fmtTime(game.start)} – ${fmtTime(game.end)}`;
+    title = `Poker ${dayLabel(game.date)}${tableLabel(game, all) ? ` · ${tableLabel(game, all)}` : ""}${full ? ` · Full (${seated.length}/${game.seats})${waiting.length ? `, ${waiting.length} waiting` : ""}` : ""}${game.online ? " · Online" : ""} · ${fmtTime(game.start)} – ${fmtTime(game.end)}`;
     desc = !named ? `${going.length} in. Sign in to see who's going and RSVP.` : [`${live ? `${seated.length}${game.seats ? "/" + game.seats : ""} at the table` : `${ins.length} in${game.seats ? ` (${game.seats} seats)` : ""}`}${ins.length ? ": " + ins.join(", ") : ""}`,
       `Banker: ${game.banker || "needed"}`, `Chips: ${game.chips || "needed"}`].join(" · ") + ". Tap to RSVP.";
   } else if (named) {

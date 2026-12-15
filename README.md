@@ -27,6 +27,9 @@ That's it. A game for tonight goes up every morning, and people RSVP to it.
 
 - **Games**: tonight's game, who's in, who's banking and who brings chips. Each game has its own link for the group
   chat, and its preview shows who's in.
+- **Online games**: switch the nightly game to **Online** in Admin → Tools → Site settings (or one game in **Edit
+  game**). At the start, admins and the banker get an alert to make a PokerNow room and paste its link; everyone then has
+  a **Join** button. (Alerts need `VAPID_KEY`; without it, the **Start the room** button is still there.)
 - **Table screen**: open it on one laptop at the table (**Table screen** on tonight's game) and leave it up all
   night. With Admin on, tap someone's card to buy them in, rebuy or cash them out. Results go on the leaderboard
   when they cash out.

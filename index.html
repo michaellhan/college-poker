@@ -251,6 +251,7 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 .stack > * + * { margin-top: 12px; }
 .primary { width: 100%; height: 56px; border-radius: 16px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 17px; }
 .primary:disabled { opacity: .3; }
+a.primary { display: grid; place-items: center; text-decoration: none; }
 .primary.danger { background: var(--down); color: #fff; }
 .row2 { display: flex; gap: 10px; margin-top: 12px; }
 .row2 button { flex: 1; height: 50px; border-radius: 14px; background: var(--soft); font-weight: 600; font-size: 16px; }
@@ -765,7 +766,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tsbtn b { flex: none; font-weight: 600; white-space: nowrap; }
 .tsbtn span { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* while the game's on, it's the main thing on the card */
-.tsbtn.hot { height: 54px; border-radius: 14px; background: var(--fg); color: var(--bg); font-size: 16px; }
+.tsbtn.hot { margin-left: 0; height: 54px; border-radius: 14px; background: var(--fg); color: var(--bg); font-size: 16px; }
 .tsbtn.hot span { color: inherit; opacity: .65; }
 /* the Christmas tournament: its line atop Games, and the champion's ornament */
 #games > .tsbtn:first-child, #games > .sqline:first-child { margin: 0 0 14px; }
@@ -1320,6 +1321,7 @@ const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats",
 if (!SITE.blitz) document.querySelector('#tabs [data-v="blitz"]').remove();
 const viewUrl = (v, night) => BASE + TABS[v] + (v === "nights" && night ? `?night=${night}` : "");
 let lockY = null, lockAt = ""; // where the page was when a sheet opened over it (see lockPage)
+let wantRoom = false; // the address an alert opens (?room): Start the room comes up once the game's drawn
 let wantNight = null, wantRec = null, statS = ""; // wantNight: a night in the address, put in place once the board's loaded (see renderNight)
 const readRoute = () => {
   const m = location.hash.match(/^#p=([\w-]+)/);
@@ -1328,6 +1330,7 @@ const readRoute = () => {
   const tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
   if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? new URLSearchParams(location.search).get("night") : null; wantRec = tab === "stats" ? new URLSearchParams(location.search).get("r") : null; if (tab === "stats") statS = new URLSearchParams(location.search).get("s") || ""; }
   else if (!pid) view = "games";
+  wantRoom = !!pid && new URLSearchParams(location.search).has("room");
 };
 const openedHome = location.pathname === BASE; // the site itself, not a page of it (see screenHome)
 readRoute();
@@ -2072,7 +2075,8 @@ function rememberPin(p) {
 
 // ---------- toast + undo ----------
 let tTimer, undoTo = null;
-// Seat alerts: someone on a waitlist can be told when a seat opens (a push, see the worker's /api/push and sw.js).
+// Alerts: someone on a waitlist can be told when a seat opens, and the admins and the banker when an online game needs its
+// room (a push, see the worker's /api/push and sw.js). Turning them on is for both.
 // Phones only offer push in the home-screen app; lb.push is "1" once on here, "no" if this site has no key.
 const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!account?.name && localStorage.getItem("lb.push") !== "no";
 const pushOffer = () => !pushOk() ? "" : localStorage.getItem("lb.push") === "1" && Notification.permission === "granted" ? " We'll notify you."
@@ -2088,7 +2092,7 @@ async function pushOn() {
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
     const r = await fetch(API + "/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
     if (!r.ok) throw new Error();
-    localStorage.setItem("lb.push", "1"); toast("We'll notify you when a seat opens"); render();
+    localStorage.setItem("lb.push", "1"); toast("Notifications are on"); render();
   } catch { toast("Couldn't turn on notifications"); }
 }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-push]")) { e.preventDefault(); e.stopPropagation(); pushOn(); } }, true);
@@ -3333,6 +3337,50 @@ function gameCard(g, solo = false) {
     return `<div class="game${solo ? " solo" : ""}"><p class="sub" style="margin:0">This game couldn't be shown. Reload the page; if it stays like this, tell an admin.</p></div>`;
   }
 }
+// An online game is played in a PokerNow room someone makes by hand (PokerNow checks for bots when a room's made): the
+// night's banker or any admin starts it and puts its link here, and everyone gets a Join button. The server sends them an
+// alert at the start if it isn't up yet (see Store.alarm).
+const POKERNOW = "https://www.pokernow.com/start-game";
+const runsRoom = (g) => !!(pin || account?.isAdmin) || holds(g, "banker");
+const onlineOn = (date) => !!SITE.online && date >= SITE.online; // whether a game that day is online unless someone says otherwise
+function roomRow(g) {
+  const runs = runsRoom(g), b = (text, cls) => `<button type="button" class="${cls}" data-g="${g.id}" data-room>${text}</button>`;
+  if (g.room) return `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>${runs ? `<p class="also">${b("Change the link", "link")}</p>` : ""}`;
+  if (!runs) return `<p class="also">Played on PokerNow. The Join button shows up here once the room's up.</p>`;
+  const m = minutesInto(g), soon = m < mins(g.start);
+  // iPhones only get alerts in the home-screen app
+  const ios = !pushOk() && homePhone() === "ios" && !navigator.standalone ? ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>' : "";
+  return (g.date <= gameToday() ? b("<b>Start the room</b><span>PokerNow ›</span>", `tsbtn${m >= mins(g.start) - 30 ? " hot" : ""}`) : "") +
+    (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}Admins and the banker get an alert at ${fmtTime(g.start)} to start the room.${pushOffer() || ios}</p>` : "");
+}
+// Start the room: make it on PokerNow, then paste its link (pasting one saves it). Again later to change it or take it down.
+function roomSheet(g) {
+  openSheet(`<h2>${g.room ? "Room link" : "Start the room"}</h2><p class="sub">${esc(gameName(g))} · ${gameTime(g)}</p>
+    <form class="stack roomf" autocomplete="off" novalidate>
+      ${g.room ? "" : `<ol class="hsteps"><li><span>Open PokerNow, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
+        <li><span>Copy the page's address, come back and paste it here.</span></li></ol>
+      <a class="primary plinkbtn" href="${POKERNOW}" target="_blank" rel="noopener">Open PokerNow</a>`}
+      <input class="field" name="room" type="text" inputmode="url" aria-label="The room's link" placeholder="Paste the room's link" value="${esc(g.room || "")}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      <button class="${g.room ? "primary" : "secondary"}" type="submit">Save link</button>
+      ${g.room ? '<button class="secondary danger" type="button" id="noroom">Take the link down</button>' : ""}
+      <p class="err" role="alert"></p></form>`, (root) => {
+    const f = root.querySelector("form"), good = (t) => /pokernow\.(com|club)\/(games|clubs)\/[\w-]+/i.test(t);
+    const send = (room) => submitting(f, async () => {
+      await postGames(API + "/games/rsvp", "POST", { id: g.id, room }, !!pin);
+      track(room ? "room_posted" : "room_removed");
+      toast(room ? "The room's up: everyone has the Join button" : "Link taken down");
+    });
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const t = f.room.value.trim();
+      if (!good(t)) return (f.querySelector(".err").textContent = t ? "That isn't a PokerNow room's link. It looks like pokernow.com/games/…" : "Paste the room's link first");
+      send(t);
+    };
+    f.room.addEventListener("paste", () => setTimeout(() => { if (good(f.room.value)) f.requestSubmit(); }));
+    const no = root.querySelector("#noroom");
+    if (no) no.onclick = () => send(null);
+  });
+}
 // One game: who's in (with banker / chips tags), maybes, the two roles, then quiet one-tap
 // I'm in / Maybe / I'm out. Host actions live behind ⋯ in the header.
 function drawGameCard(g, solo = false) {
@@ -3375,7 +3423,7 @@ function drawGameCard(g, solo = false) {
   };
   const outs = over ? [] : who("out"); // who's said they can't make it, for everyone
   const seat = g.seats ? `${seated.length}/${g.seats}` : `${seated.length}`;
-  const count = played.length ? `${played.length} played` : on ? `${seat} at the table${full ? " · Full" : ""}` : `${ins.length} in${g.seats ? ` · ${g.seats} seats${ins.length > g.seats ? ` · first ${g.seats} here get one` : ""}` : ""}`;
+  const count = (g.online ? "Online · " : "") + (played.length ? `${played.length} played` : on ? `${seat} at the table${full ? " · Full" : ""}` : `${ins.length} in${g.seats ? ` · ${g.seats} seats${ins.length > g.seats ? ` · first ${g.seats} here get one` : ""}` : ""}`);
   const tags = (n) => (lc(g.banker) === lc(n) ? "<i>banker</i>" : "");
   // Who has a role already shows as a tag on their name; this line is only for what's still
   // needed, dropping your own role, or a holder who isn't in (a maybe).
@@ -3406,6 +3454,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
+    ${g.online && !over ? roomRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${waitBlock}
@@ -3428,7 +3477,7 @@ function drawGameCard(g, solo = false) {
     ${open && (mine?.status === "in" || holds(g, "banker")) ? tableRow(g)
       : mine && mine.status !== "out" ? `<div class="arrive">${arriveRow(g, atOf(g, mine), `data-g="${g.id}"`)}</div>` : ""}
     ${!open && minutesInto(g) > endsAt(g) && canSettle(g) ? `<p class="also"><button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button></p>` : ""}
-    ${g.date <= latestNight() ? `<a href="${gameUrl(g)}?screen" class="tsbtn${open ? " hot" : ""}" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}
+    ${g.date <= latestNight() ? `<a href="${gameUrl(g)}?screen" class="tsbtn${open && !g.online ? " hot" : ""}" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}
 `}
     ${solo ? buyLog(g, over) : ""}
   </div>`;
@@ -3523,6 +3572,10 @@ const whoAmI = () => me && me.toLowerCase() !== (account?.name || "").toLowerCas
 function renderGamePage(g) {
   $("page").innerHTML = gameCard(g, true) + whoAmI();
   showArrival($("page"));
+  if (!wantRoom) return;
+  wantRoom = false; // once: a reload or coming back doesn't open it again
+  history.replaceState(history.state, "", gameUrl(g));
+  if (g.online && !g.room && !ended(g) && runsRoom(g)) setTimeout(() => roomSheet(games.find((x) => x.id === g.id) || g), 50);
 }
 
 // Clicks on game cards, in the Games list and on a game's own page.
@@ -3530,6 +3583,8 @@ function gameClick(e) {
   if (e.target.closest("[data-forget]")) { me = ""; try { localStorage.removeItem("tp.me"); } catch {} render(); return toast("Tap I'm in to answer with your name"); }
   if (e.target.closest("[data-older]")) { pastShown += 10; return renderGames(); }
   const sqx = e.target.closest("[data-sqx]"); if (sqx) return hideSquare(sqx.dataset.sqx);
+  if (e.target.closest("[data-joinroom]")) return track("room_joined"); // a link of its own, in a new tab
+  if (e.target.closest("[data-hsteps]")) return homeSteps("alerts");
   if (!inPage(e)) return;
   const b = e.target.closest("[data-g]"); if (!b) return;
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
@@ -3540,6 +3595,7 @@ function gameClick(e) {
   else if (d.role) me ? toggleRole(g, d.role) : rsvpSheet(g, null, d.role);
   else if (d.at) setArrival(g, d.at);
   else if (d.ci) checkIn(g, d.name || me, d.ci);
+  else if (d.room !== undefined) roomSheet(g);
   else if (d.join !== undefined) joinWait(g);
   else if (d.addwait !== undefined) waitSheet(g);
   else if (d.split !== undefined) splitSheet(g);
@@ -4960,7 +5016,7 @@ function splitSheet(g0) {
         let to = target();
         if (!to) {
           to = { id: uid(), date: g.date, table: newName, start: g.start, end: g.end, rsvps: [], banker: null, chips: null,
-            ...(g.seats ? { seats: g.seats } : {}), ...(g.buyin ? { buyin: g.buyin } : {}), ...(g.later ? { later: true } : {}) };
+            ...(g.seats ? { seats: g.seats } : {}), ...(g.buyin ? { buyin: g.buyin } : {}), ...(g.later ? { later: true } : {}), ...(g.online ? { online: true } : {}) };
           await postGames(API + "/games", "PUT", { game: to }, true);
         }
         closeSheet();
@@ -4992,7 +5048,7 @@ function gameSheet(g) {
   // a new game goes on today, or the next day without a game
   let day = gameToday();
   while (games.some((x) => x.date === day)) day = shiftDate(day, 1);
-  const cur = g || { id: uid(), date: day, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true }; // pay at the end unless set otherwise
+  const cur = g || { id: uid(), date: day, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true, online: onlineOn(day) }; // pay at the end unless set otherwise
   const rsvps = [...cur.rsvps], gone = new Set(); // gone: names crossed off here
   // Every buy-in on the table is counted at the game's buy-in: once people have bought in, changing it asks whether what
   // they're in for stays (the stakes changed) or is counted again at the new one (it was set wrong).
@@ -5008,6 +5064,7 @@ function gameSheet(g) {
       <div class="rebuy" hidden><div class="seats rbrow"><span>Bought in so far</span><button type="button" class="bpick" data-rb="keep"></button><button type="button" class="bpick" data-rb="all"></button></div>
         <p class="sub rbnote"></p></div>
       <div class="seats paywhen"><span>Pay</span><button type="button" class="bpick" data-pay="">Upfront</button><button type="button" class="bpick" data-pay="1">At the end</button></div>
+      <div class="seats whereat"><span>Where</span><button type="button" class="bpick" data-on="">In person</button><button type="button" class="bpick" data-on="1">Online</button></div>
       <label class="tname"${g && (cur.table || sameNight(g).length) ? "" : " hidden"}>Table<input class="field" name="table" maxlength="20" placeholder="${g ? esc(tableName(g)) : "Table 2"}" value="${esc(cur.table || "")}"></label>
       <div class="times"><label>Banker<input class="field" name="banker" placeholder="None" autocapitalize="words" value="${esc(cur.banker || "")}"></label></div>
       <ol class="akalist"></ol>
@@ -5066,6 +5123,10 @@ function gameSheet(g) {
     const payEl = root.querySelector(".paywhen"), showPay = () => payEl.querySelectorAll("[data-pay]").forEach((x) => x.classList.toggle("on", !!x.dataset.pay === later));
     payEl.onclick = (e) => { const x = e.target.closest("[data-pay]"); if (x) { later = !!x.dataset.pay; showPay(); } };
     showPay();
+    let online = !!cur.online;
+    const whereEl = root.querySelector(".whereat"), showWhere = () => whereEl.querySelectorAll("[data-on]").forEach((x) => x.classList.toggle("on", !!x.dataset.on === online));
+    whereEl.onclick = (e) => { const x = e.target.closest("[data-on]"); if (x) { online = !!x.dataset.on; showWhere(); } };
+    showWhere();
     // Banker: anyone, typed or picked; empty is nobody. They aren't added as in (banking isn't a seat: they can be
     // at another table, or not playing).
     suggestNames(f.banker, rsvps.filter((r) => r.status !== "out").map((r) => r.name));
@@ -5112,7 +5173,7 @@ function gameSheet(g) {
       if (table && others(f.date.value).some((x) => lc(tableName(x)) === lc(table))) return (f.querySelector(".err").textContent = `Another table that night is already called ${table}.`);
       const restake = fixed && buy !== was$;
       if (restake && !rebuy) return (f.querySelector(".err").textContent = `Pick whether the buy-ins so far stay at ${usd(was$)} or count at ${usd(buy)}.`);
-      const game = { ...cur, date: f.date.value, start: f.start.value, end: f.end.value, rsvps, seats, buyin: buy === 2000 ? null : buy, banker, chips, table, later };
+      const game = { ...cur, date: f.date.value, start: f.start.value, end: f.end.value, rsvps, seats, buyin: buy === 2000 ? null : buy, banker, chips, table, later, online };
       submitting(f, async () => { await postGames(API + "/games", "PUT", { game, gone: [...gone], ...(restake ? { rebuy } : {}) }, true); toast(g ? "Game updated" : `Added ${dateLabel(game.date)}`); });
     };
     const del = root.querySelector("#delgame");
@@ -6001,15 +6062,19 @@ async function siteSheet() {
       <div class="times"><label>Time zone<select class="field" name="tz"${off("tz")}>${tzOptions(s.tz)}</select></label></div>
       <div class="times"><label>Tonight's game</label></div>
       <div class="seg" id="sdaily">${[["1", "Up every night, 9pm"], ["", "Only ones we add"]].map(([k, l]) => `<button type="button" data-d="${k}" class="${(s.daily !== false) === !!k ? "on" : ""}"${off("daily")}>${l}</button>`).join("")}</div>
+      <div class="seg" id="sonline">${[["", "In person"], ["1", "Online"]].map(([k, l]) => `<button type="button" data-o="${k}" class="${!!s.online === !!k ? "on" : ""}"${off("online")}>${l}</button>`).join("")}</div>
+      <p class="dnote" style="margin:4px 2px 0">${s.online > latestNight() ? `Online from ${esc(dateLabel(s.online))}.` : "Starts with the next nightly game."} Online games are played on PokerNow. To change one that's already up, use Edit game.</p>
       <div class="times"><label>House rules <small>(empty: the built-in ones)</small><textarea class="field" name="rules" maxlength="20000" placeholder="## Stakes&#10;$0.10 / $0.20 blinds, $20 buy-in.&#10;&#10;## Etiquette&#10;- Act in turn.&#10;- **One player to a hand.**"${off("rules")}>${esc(s.rules || "")}</textarea></label></div>
       <p class="dnote" style="margin:4px 2px 0">A blank line starts a new paragraph, ## a heading, - a list, **two stars** bold.</p>
       ${owner ? '<button class="primary" type="submit">Save</button>' : ""}<p class="err"></p></form>`, (root) => {
-    const f = root.querySelector("form"), seg = root.querySelector("#sdaily");
+    const f = root.querySelector("form"), seg = root.querySelector("#sdaily"), where = root.querySelector("#sonline");
+    where.onclick = (e) => { const b = e.target.closest("[data-o]"); if (b && !b.disabled) where.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
     seg.onclick = (e) => { const b = e.target.closest("[data-d]"); if (b && !b.disabled) seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
     f.onsubmit = (e) => {
       e.preventDefault();
       if (!owner) return;
-      const body = { name: f.name.value, school: f.school.value, emailDomain: f.emailDomain.value, tz: f.tz.value, daily: !!seg.querySelector(".on")?.dataset.d, rules: f.rules.value };
+      const body = { name: f.name.value, school: f.school.value, emailDomain: f.emailDomain.value, tz: f.tz.value, daily: !!seg.querySelector(".on")?.dataset.d,
+        online: where.querySelector(".on")?.dataset.o ? s.online || gameToday() : "", rules: f.rules.value };
       for (const k of locked) delete body[k];
       submitting(f, async () => {
         const r = await fetch(API + "/site", { method: "PUT", headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) }, body: JSON.stringify(body) });
