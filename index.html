@@ -518,6 +518,7 @@ button.pill { text-align: left; }
 .hsteps li { counter-increment: hs; display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; font-size: 16px; line-height: 1.4; }
 .hsteps li + li { border-top: 1px solid var(--line); }
 .hsteps li::before { content: counter(hs); flex: none; width: 26px; height: 26px; border-radius: 13px; background: var(--soft); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+.hsteps a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .hsteps small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .hico { display: inline-block; width: 19px; height: 19px; vertical-align: -3px; margin: 0 1px; }
 /* ...and its banner atop the board until it's hidden: the app's icon, what it is, and × */
@@ -3470,7 +3471,7 @@ function pnSyncSheet(g) {
 function roomSheet(g) {
   openSheet(`<h2>${g.room ? "Room link" : "Start the room"}</h2><p class="sub">${esc(gameName(g))} · ${gameTime(g)}</p>
     <form class="stack roomf" autocomplete="off" novalidate>
-      ${g.room ? "" : `<ol class="hsteps"><li><span>Open PokerNow, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
+      ${g.room ? "" : `<ol class="hsteps"><li><span>Open <a href="${POKERNOW}" target="_blank" rel="noopener">pokernow.com/start-game</a>, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
         <li><span>Copy the page's address, come back and paste it here.</span></li></ol>
       <a class="primary plinkbtn" href="${POKERNOW}" target="_blank" rel="noopener">Open PokerNow</a>`}
       <input class="field" name="room" type="text" inputmode="url" aria-label="The room's link" placeholder="Paste the room's link" value="${esc(g.room || "")}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
