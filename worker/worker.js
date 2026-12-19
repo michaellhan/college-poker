@@ -774,6 +774,15 @@ export class Store extends DurableObject {
     }
     await this.#scheduleAlarm(all);
   }
+  // The room just went up: everyone in (or a maybe), the banker and the admins hear about it, if they've turned alerts on.
+  // by: whoever put it up themselves, who doesn't need telling.
+  async #roomUp(g, all, by) {
+    const accounts = await this.accounts(), people = (await this.board()).people, same = (a, b) => samePerson(people, a, b, accounts);
+    const names = [...g.rsvps.filter((r) => r.status === "in" || r.status === "maybe").map((r) => r.name), ...(g.banker ? [g.banker] : [])];
+    const who = accounts.filter((a) => a.status === "approved" && !(by && same(a.name, by)) && (a.admin || names.some((n) => same(a.name, n))));
+    const label = tableLabel(g, all);
+    await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `${label ? `${label}'s` : "The"} PokerNow room is up`, body: "Tap to join the game.", tag: "room-" + g.id, url: `/${gameSlug(g, all)}` });
+  }
   async #canRunRoom(g, as, host) {
     return !!host || !!(as && (await this.isAdmin(as))) || !!(as && (await this.is(as, g.banker)));
   }
@@ -790,11 +799,13 @@ export class Store extends DurableObject {
     if (g.archived) return ARCHIVED;
     if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can put the room up", status: 403 };
     if (!g.online) return { error: "This game is in person", status: 409 };
-    const changed = pokerNowId(g.room) !== pokerNowId(room);
+    const changed = pokerNowId(g.room) !== pokerNowId(room), first = !g.room && !!room;
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
     if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; await this.#dropHost(id); }
-    return { games: await this.#save(all) };
+    const games = await this.#save(all);
+    if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
+    return { games };
   }
   // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync (Admin only).
   // links: [{ pnId, name: string|null, nick?, remember? }]. → { games, board?, sync } or { error, status }.
@@ -932,7 +943,8 @@ export class Store extends DurableObject {
         const hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
         hosts[g.id] = { gameId: rid, npt, socketPass, ...(apt ? { apt } : {}), at: now };
         await this.ctx.storage.put(PN_HOSTS, hosts);
-        await this.#save(all);
+        const games = await this.#save(all);
+        this.ctx.waitUntil(this.#roomUp(g, games).catch((e) => console.error("room alert", e)));
       }
       return { ok: true };
     }
@@ -1827,7 +1839,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.

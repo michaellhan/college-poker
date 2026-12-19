@@ -2098,8 +2098,8 @@ function rememberPin(p) {
 
 // ---------- toast + undo ----------
 let tTimer, undoTo = null;
-// Alerts: someone on a waitlist can be told when a seat opens, and the admins and the banker when an online game needs its
-// room (a push, see the worker's /api/push and sw.js). Turning them on is for both.
+// Alerts: someone on a waitlist can be told when a seat opens, and the players, admins and banker when an online game's room is up
+// (or the last two when it needs making) (a push, see the worker's /api/push and sw.js). Turning them on is for both.
 // Phones only offer push in the home-screen app; lb.push is "1" once on here, "no" if this site has no key.
 const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!account?.name && localStorage.getItem("lb.push") !== "no";
 const pushOffer = () => !pushOk() ? "" : localStorage.getItem("lb.push") === "1" && Notification.permission === "granted" ? " We'll notify you."
@@ -3390,11 +3390,14 @@ function roomRow(g) {
     const up = pnTopupBtn(g);
     return (up ? `<div class="pnrow">${join}${up}</div>` : join) + pnTopupNote(g) + pnStatusLine(g);
   }
-  if (!runs) return `<p class="also">Played on PokerNow. ${soon ? `The room goes up here on its own at ${fmtTime(g.start)}.` : "The Join button shows up here once the room's up."}</p>`;
+  // Once it's up, everyone in or a maybe, the banker and the admins get an alert (see Store.roomUp).
   // iPhones only get alerts in the home-screen app
   const ios = !pushOk() && homePhone() === "ios" && !navigator.standalone ? ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>' : "";
+  const told = runs || ["in", "maybe"].includes(pnMine(g)?.status) ? pushOffer() || ios : "";
+  const when = `The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${told}`;
+  if (!runs) return `<p class="also">${soon ? when : `Played on PokerNow. The Join button shows up here once the room's up.${told}`}</p>`;
   return (g.date <= gameToday() ? b("<b>Start the room</b><span>PokerNow ›</span>", `tsbtn${m >= mins(g.start) - 30 ? " hot" : ""}`) : "") +
-    (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${pushOffer() || ios}</p>` : "");
+    (soon ? `<p class="also">${when}</p>` : "");
 }
 // Top up on PokerNow (online games in the bot's room): the server has the bot add chips to your stack with the room's
 // host session, and it counts as a buy-in here once they're in. Only for players in the game who haven't
