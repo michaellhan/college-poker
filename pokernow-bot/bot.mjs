@@ -265,7 +265,7 @@ function acceptPending(s) {
     s.seen.set(p.id, now);
     const stack = Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000;
     pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s).then((r) => {
-      log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status})`);
+      log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     });
   }
 }

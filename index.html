@@ -3367,7 +3367,7 @@ function gameCard(g, solo = false) {
 const POKERNOW = "https://www.pokernow.com/start-game";
 const runsRoom = (g) => !!(pin || account?.isAdmin) || holds(g, "banker");
 const onlineOn = (date) => !!SITE.online && date >= SITE.online; // whether a game that day is online unless someone says otherwise
-function pnStatusLine(g, over = false) {
+function pnStatusLine(g) {
   if (!g.room || g.archived) return "";
   const admin = !!pin, s = g.pnSync, un = s?.unmatched || [];
   const btn = (attr, text) => `<button type="button" class="link" data-g="${g.id}" ${attr}>${text}</button>`;
@@ -3377,7 +3377,7 @@ function pnStatusLine(g, over = false) {
   else if (s?.at) parts.push(`Synced from PokerNow ${ago(s.at)}`);
   parts.push(btn("data-pnnow", s?.at ? "Sync now" : "Sync from PokerNow"));
   if ((s?.links?.length || un.length) && !un.length) parts.push(btn("data-pnsync", "Player links"));
-  if (!over) parts.push(btn("data-room", "Change the link"));
+  parts.push(btn("data-room", "Change the link"));
   const linkBtn = un.length
     ? `<button type="button" class="tsbtn" data-g="${g.id}" data-pnsync><b>Link ${un.length} PokerNow ${un.length === 1 ? "player" : "players"}</b><span>${esc(un.map((u) => u.name).slice(0, 3).join(", "))}${un.length > 3 ? "…" : ""} ›</span></button>` : "";
   return linkBtn + (parts.length ? `<p class="also">${parts.join(" · ")}</p>` : "");
@@ -3400,7 +3400,8 @@ function roomRow(g) {
 // host session, and it counts as a buy-in here once they're in. Only for players in the game who haven't
 // cashed out.
 const pnMine = (g) => (me ? rsvpOf(g, me) : null);
-const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived;
+// (until the game's end time, like the server, or until everyone's cashed out)
+const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived && minutesInto(g) < endsAt(g) && !wrapped(g);
 // A top-up as it stands: the server gives the bot 90 seconds, and one that's had no answer by then didn't go through.
 const topupNow = (t) => (!t.done && !t.err && Date.now() - t.at > 95e3 ? { ...t, err: "PokerNow didn't answer in time. Try again" } : t);
 // What the Top up button and its note say: null unless this player can top up (in the game, not cashed out).
@@ -3650,7 +3651,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) : g.online && over && !g.archived && g.room && pin ? pnStatusLine(g, true) : ""}
+    ${g.online && !over ? roomRow(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
@@ -5123,6 +5124,8 @@ function hostMenu(g) {
   const items = g.archived ? [...settle, ...results, ["delete", "Delete game"]] : [["edit", "Edit game"], ...settle, ...results];
   if (g.archived && g.rsvps.length && sameNight(g).length) items.splice(items.length - 1, 0, ["someone", "Move someone to another table"]);
   const open = sameNight(g).filter((x) => !x.archived); // archived tables take nobody
+  // once the game's over the card has no PokerNow line, so its ledger is here
+  if (!g.archived && g.online && g.room && minutesInto(g) >= mins(g.start)) items.push(["pnsync", "Sync from PokerNow"]);
   if (!g.archived && (g.rsvps.length || open.length)) items.push(["split", splitLabel(g)]); // who goes is picked in the sheet
   if (!g.archived && g.date <= latestNight()) items.push(["end", "End table now"]);
   openSheet(`<h2>${esc(gameName(g))}</h2><p class="sub">${gameTime(g)}</p>
@@ -5145,6 +5148,7 @@ function hostMenu(g) {
           sameNight(g).some((x) => !ended(x)) && "The other tables tonight keep going."] }))) return;
         return postGames(API + "/games", "PUT", { end: g.id }, true).then(() => toast(`Ended ${gameName(g)}`), (err) => toast(err.message));
       }
+      if (k === "pnsync") return g.pnSync?.unmatched?.length ? setTimeout(() => pnSyncSheet(g), 280) : pnSyncNow(g);
       if (k === "settle") return setTimeout(() => settleSheet(g), 280);
       if (k === "someone") return setTimeout(() => moveSheet(g), 280);
       if (k === "split") return setTimeout(() => splitSheet(g), 280);
