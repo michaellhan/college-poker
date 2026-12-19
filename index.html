@@ -3633,7 +3633,7 @@ function drawGameCard(g, solo = false) {
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
     ${g.online && !over ? roomRow(g) : g.online && over && !g.archived && g.room && pin ? pnStatusLine(g, true) : ""}
-    ${g.online && !over ? pnTopupRow(g) : ""}
+    ${g.online ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${waitBlock}
