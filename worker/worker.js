@@ -796,12 +796,12 @@ export class Store extends DurableObject {
     }
     return { games };
   }
-  // Pause or resume PokerNow auto-sync on an online game. → { games } or { error, status }.
+  // Pause or resume PokerNow auto-sync on an online game (Admin only). → { games } or { error, status }.
   async setPnSync({ id, off, as, host }) {
     const all = await this.list(), g = all.find((x) => x.id === id);
     if (!g) return { error: "That game is gone", status: 404 };
     if (g.archived) return ARCHIVED;
-    if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can change sync", status: 403 };
+    if (!host) return { error: "Only an admin can change PokerNow sync", status: 403 };
     if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
     g.pnSync = { ...(g.pnSync || {}), ...(off ? { off: true } : {}) };
     if (!off) delete g.pnSync.off;
@@ -812,13 +812,13 @@ export class Store extends DurableObject {
     }
     return { games };
   }
-  // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync.
+  // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync (Admin only).
   // links: [{ pnId, name: string|null, nick?, remember? }]. → { games, board?, sync } or { error, status }.
   async linkPokerNow({ id, links, as, host }) {
     const all = await this.list(), g = all.find((x) => x.id === id);
     if (!g) return { error: "That game is gone", status: 404 };
     if (g.archived) return ARCHIVED;
-    if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can link players", status: 403 };
+    if (!host) return { error: "Only an admin can link PokerNow players", status: 403 };
     if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
     const people = (await this.board()).people, accounts = await this.accounts(), d = deadOf(people, accounts);
     const map = { ...(g.pnMap || {}) }, aliases = await this.pnAliases();
@@ -853,7 +853,7 @@ export class Store extends DurableObject {
     const initial = await this.list(), g0 = initial.find((x) => x.id === id);
     if (!g0) return { error: "That game is gone", status: 404 };
     if (g0.archived && !preview) return ARCHIVED;
-    if (!auto && !(await this.#canRunRoom(g0, as, host))) return { error: "Only an admin or the banker can sync", status: 403 };
+    if (!auto && !host) return { error: "Only an admin can sync from PokerNow", status: 403 };
     if (!g0.online || !g0.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
     if (auto && g0.pnSync?.off) return { games: initial };
     const room = g0.room;
