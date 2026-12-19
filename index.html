@@ -794,6 +794,9 @@ button.pnote { display: block; width: 100%; text-align: left; }
 /* a square-up line atop Games, with × to hide it */
 .sqline { position: relative; margin-top: 14px; }
 .sqline .tsbtn { margin: 0; padding-right: 44px; }
+.sqline .tsbtn:has(+ .link) { padding-right: 104px; }
+.sqline > .link { position: absolute; right: 48px; top: 0; line-height: 46px; }
+@media (max-width: 519px) { .sqline .tsbtn:has(+ .link) span { display: none; } } /* no room for which night next to Venmo */
 .sqx { position: absolute; right: 4px; top: 0; width: 40px; height: 46px; color: var(--muted); font-size: 20px; line-height: 1; }
 .tsbtn.xmas { box-shadow: inset 0 0 0 1.5px #c8102e; }
 /* phones: its name over the date and what's on (one line cut off "Register · 14 in"); side by side on computers */
@@ -3621,6 +3624,15 @@ function drawGameCard(g, solo = false) {
     if (pin && !over) return `<button type="button" class="${cls}" data-g="${g.id}" data-who="${esc(name)}">${inner}</button>`;
     return p ? `<a href="${personUrl(p)}" class="${cls}" data-g="${g.id}" data-person="${p.id}">${inner}</a>` : `<span class="${cls}">${inner}</span>`;
   };
+  // Over: what you and the banker owe each other is said once. On the Games list that's the line at the top while it's
+  // there; else it's in your own row ("You cashed out $55 · Sophie pays you $35"), or on its own once that row's gone.
+  // The banker's (or an admin's) list of everyone has you in it, so your row leaves it out.
+  const topLine = over && !solo && !!squareTop(g), inList = !topLine && holds(g, "banker") || (!!pin && !holds(g, "banker"));
+  const overLine = over ? [solo && `This game is ${g.archived ? "archived" : "over"}.`,
+    nightOn(g.date) && `<a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>See results</a>`,
+    canSettle(g) && `<button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>`,
+    pin && played.length && `<a href="${gameUrl(g)}?screen" class="link" data-g="${g.id}" data-screen>Table screen</a>`].filter(Boolean).join(" ") : "";
+  const myRow = over && checkinOpen(g) && wrapped(g) && !ended(g) && mine?.status === "in" && !holds(g, "banker");
   const outs = over ? [] : who("out"); // who's said they can't make it, for everyone
   const seat = g.seats ? `${seated.length}/${g.seats}` : `${seated.length}`;
   const count = (g.online ? "Online · " : "") + (played.length ? `${played.length} played` : on ? `${seat} at the table${full ? " · Full" : ""}` : `${ins.length} in${g.seats ? ` · ${g.seats} seats${ins.length > g.seats ? ` · first ${g.seats} here get one` : ""}` : ""}`);
@@ -3665,10 +3677,9 @@ function drawGameCard(g, solo = false) {
       maybes.length ? `<p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p>` : ""}${
       outs.length ? `<p>Out: ${list(outs.map((r) => nameTap(r.name, "mb")))}</p>` : ""}${
       pin && !over ? `<p><button type="button" class="link" data-g="${g.id}" data-add>+ Add someone</button></p>` : ""}</div>` : ""}
-    ${over && checkinOpen(g) && wrapped(g) && !ended(g) && mine?.status === "in" && !holds(g, "banker") ? tableRow(g) : ""}
-    ${over ? squareBlock(g) : ""}
-    ${over ? `<p class="also">This game is ${g.archived ? "archived" : "over"}.${nightOn(g.date) ? ` <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>See results</a>` : ""}${canSettle(g) ? ` <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}${
-      fix ? ` <a href="${gameUrl(g)}?screen" class="link" data-g="${g.id}" data-screen>Table screen</a>` : ""}</p>
+    ${myRow ? tableRow(g, !inList && !topLine) : ""}
+    ${over && (inList || !(topLine || (myRow && outOf(g, mine) !== undefined))) ? squareBlock(g) : ""}
+    ${over ? `${overLine && `<p class="also">${overLine}</p>`}
     ${fix ? `<button type="button" class="tsbtn" data-g="${g.id}" data-fix>${PENCIL}<b>Fix amounts</b><span>Buy-ins and cash-outs ›</span></button>`
       : pin && g.rsvps.some((r) => r.status === "in") ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>Fix buy-ins and cash-outs ›</span></a>`
       : wrapped(g) && !ended(g) ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}` : `
@@ -3720,18 +3731,23 @@ let pastShown = 5;
 // a table's line for good on that phone. One line a table; it opens the game, where the list stays till everyone's squared.
 const SQ_HIDE = "tp.sqhide";
 const sqHidden = () => { try { return JSON.parse(localStorage.getItem(SQ_HIDE) || "[]"); } catch { return []; } };
+// What that line has to say about a game that's over: { list } for its banker, { c } for a player, null for nothing.
+function squareTop(g) {
+  if (!me || !g.banker || g.date < shiftDate(gameToday(), -1) || sqHidden().includes(g.id)) return null;
+  const list = dues(g);
+  if (holds(g, "banker")) return list.length ? { list } : null;
+  const c = list.find((x) => lc(x.r.name) === lc(me))?.c;
+  return c ? { c } : null;
+}
 function squareLines(over) {
-  if (!me) return "";
-  const since = shiftDate(gameToday(), -1), hid = new Set(sqHidden());
-  return over.filter((g) => g.date >= since && g.banker && !hid.has(g.id)).sort((a, b) => b.date.localeCompare(a.date)).map((g) => {
-    const list = dues(g), link = (b, span) => `<div class="sqline"><a href="${gameUrl(g)}" class="tsbtn" data-g="${g.id}" data-open><b>${b}</b><span>${span} ›</span></a><button type="button" class="sqx" data-sqx="${g.id}" aria-label="Hide">×</button></div>`;
-    if (holds(g, "banker")) {
-      if (!list.length) return "";
+  return over.map((g) => [g, squareTop(g)]).filter(([, t]) => t).sort(([a], [b]) => b.date.localeCompare(a.date)).map(([g, { list, c }]) => {
+    const link = (b, span, pay = "") => `<div class="sqline"><a href="${gameUrl(g)}" class="tsbtn" data-g="${g.id}" data-open><b>${b}</b><span>${span} ›</span></a>${pay}<button type="button" class="sqx" data-sqx="${g.id}" aria-label="Hide">×</button></div>`;
+    if (list) {
       const pay = list.reduce((t, x) => t + Math.max(0, x.c), 0), get = list.reduce((t, x) => t - Math.min(0, x.c), 0);
       return link(`Square up · ${esc(gameName(g))}`, [pay && `${usd(pay)} to pay out`, get && `${usd(get)} to collect`].filter(Boolean).join(" · ") || `${list.length} to mark`);
     }
-    const c = list.find((x) => lc(x.r.name) === lc(me))?.c, who = escName(g.banker.split(" ")[0]);
-    return !c ? "" : link(c > 0 ? `${who} pays you ${usd(c)}` : `You pay ${who} ${usd(-c)}`, esc(gameName(g)));
+    const who = escName(g.banker.split(" ")[0]);
+    return link(c > 0 ? `${who} pays you ${usd(c)}` : `You pay ${who} ${usd(-c)}`, esc(gameName(g)), venmoLink(g.banker, -c));
   }).join("");
 }
 function hideSquare(id) {
@@ -4183,13 +4199,13 @@ const lastBuy = (r) => units(paidIn(r) % 1) || 1; // taking one back undoes a ha
 // Buy-ins and cash-outs are tapped on the Table screen (linked right under this), so they aren't here too.
 // The banker also sees the bank's running total and confirms buy-ins as the money comes in.
 // At the table, Step away holds your seat for half an hour (see seating); I'm back takes it again.
-function tableRow(g) {
+function tableRow(g, sqLine = g.later) { // sqLine: say what you and the banker owe each other once you've cashed out
   const mine = rsvpOf(g, me), banker = holds(g, "banker"), b = buyin(g), id = `data-g="${g.id}"`;
   const btn = (attrs, label, go = false) => `<button type="button" ${id} ${attrs}${go ? ' class="go"' : ""}>${label}</button>`;
   const link = (attrs, label) => `<button type="button" class="link" ${id} ${attrs}>${label}</button>`;
   const out = [];
   // Mark paid: every buy-in the banker hasn't got the money for yet, one tap each.
-  const waiting = g.later ? [] : g.rsvps.filter((r) => r.status === "in" && paidIn(r) > confirmed(r)); // pay at the end: nobody pays till they cash out
+  const waiting = g.later || (g.banker && wrapped(g)) ? [] : g.rsvps.filter((r) => r.status === "in" && paidIn(r) > confirmed(r)); // pay at the end: nobody pays till they cash out
   if ((banker || pin) && waiting.length) out.push(`<p class="count">Mark paid</p><div class="pills">${waiting.map((r) =>
     `<button type="button" class="pill" ${id} data-confirm="${esc(r.name)}">${escName(r.name)}<i>${usd((paidIn(r) - confirmed(r)) * b)}</i> ✓</button>`).join("")}</div>`);
   if (banker) {
@@ -4211,8 +4227,8 @@ function tableRow(g) {
   if (outOf(g, mine) !== undefined) {
     const moved = sameNight(g).find((x) => !x.archived && rsvpOf(x, me)?.here && !rsvpOf(x, me).left); // switched tables
     // pay at the end: what squaring up with the banker comes to
-    const sq = g.later && !banker ? squareOf(g, mine) : 0, who = esc(g.banker?.split(" ")[0] || "the banker");
-    const settle = !g.later || banker ? "" : squared(mine) ? " · squared up ✓" : sq > 0 ? ` · ${who} pays you <b>${usd(sq)}</b>` : sq < 0 ? ` · you pay ${who} <b>${usd(-sq)}</b>${venmoLink(g.banker, -sq)}` : " · even with the bank";
+    const sq = sqLine && !banker ? squareOf(g, mine) : 0, who = esc(g.banker?.split(" ")[0] || "the banker");
+    const settle = !sqLine || banker || (!g.banker && !g.later) ? "" : squared(mine) ? " · squared up ✓" : sq > 0 ? ` · ${who} pays you <b>${usd(sq)}</b>` : sq < 0 ? ` · you pay ${who} <b>${usd(-sq)}</b>${venmoLink(g.banker, -sq)}` : " · even with the bank";
     // left and cashed out, then back for more: I'm back sits them down again (new in line), and an admin buys them
     // back in on the Table screen; what they cashed out still counts
     const wp = here && waitPlace(g, me), again = !moved && !banker && checkinOpen(g) && !ended(g)
