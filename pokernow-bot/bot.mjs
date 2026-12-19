@@ -346,7 +346,7 @@ async function tick() {
     else if (job.kind === "topup") await runTopupJob(job);
     await flushReports();
   }
-  return Math.min(15000, Math.max(1000, Number(out.waitMs) || 5000));
+  return Math.max(1000, Number(out.waitMs) || 15000);
 }
 
 let stop = false;

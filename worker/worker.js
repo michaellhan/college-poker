@@ -887,7 +887,7 @@ export class Store extends DurableObject {
     const wantsLinks = all.some((g) => g.online && !g.archived && (g.pnTopups || []).some((t) => !t.done && !t.err));
     const people = wantsLinks ? (await this.board()).people : [], accounts = wantsLinks ? await this.accounts() : [];
     const jobs = [], rooms = [];
-    let wait = 15000;
+    let wait = 60000; // nothing on: check back once a minute
     for (const g of all) {
       if (!g.online || g.archived) continue;
       const start = startMs(g), end = endMs(g), rid = pokerNowId(g.room);
@@ -895,7 +895,7 @@ export class Store extends DurableObject {
       const h = rid && hosts[g.id]?.gameId === rid ? hosts[g.id] : null;
       if (h && now >= start - 1800e3 && now <= end + 1800e3) {
         rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass });
-        wait = Math.min(wait, 2000);
+        wait = Math.min(wait, 3000); // a live room: top-ups and seat requests
       }
       if (!g.room && now < end) {
         const a = g.pnAuto || {}, tries = a.n || 0, due = !a.at || (a.err && tries < 3 && now >= a.at + 15000);
@@ -912,7 +912,7 @@ export class Store extends DurableObject {
       }
     }
     if (jobs.length) wait = Math.min(wait, 1000);
-    return { jobs, rooms, waitMs: Math.max(1000, Math.min(wait, 15000)), owner: this.env.OWNER || "" };
+    return { jobs, rooms, waitMs: Math.max(1000, wait), owner: this.env.OWNER || "" };
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
   // counts as a buy-in here once the ledger syncs. → { games } or { error, status }.
