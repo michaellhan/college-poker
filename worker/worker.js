@@ -916,7 +916,7 @@ export class Store extends DurableObject {
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
   // counts as a buy-in here once the ledger syncs. → { games } or { error, status }.
-  async pnTopup({ id, name, cents }) {
+  async pnTopup({ id, name, cents, as, host }) {
     const people = (await this.board()).people, accounts = await this.accounts(), now = Date.now();
     const all = await this.list(), g = all.find((x) => x.id === id);
     if (!g) return { error: "That game is gone", status: 404 };
@@ -926,6 +926,7 @@ export class Store extends DurableObject {
     const r = g.rsvps.find((x) => samePerson(people, x.name, name, accounts));
     if (!r || r.status !== "in") return { error: "You're not in this game", status: 409 };
     if (r.out !== undefined) return { error: "You've cashed out of this game", status: 409 };
+    if (!host && !(await this.is(as, r.name))) return { error: `Only ${r.name} can top up their stack`, status: 403 };
     if (!Number.isInteger(cents) || cents < PN_TOPUP_MIN || cents > PN_TOPUP_MAX) return { error: "Choose an amount between $5 and $500", status: 400 };
     const tops = (g.pnTopups || []).map((t) => (!t.done && !t.err && now - t.at > PN_TOPUP_MS ? { ...t, err: "PokerNow didn't answer in time — try again" } : t));
     if (tops.some((t) => !t.done && !t.err && samePerson(people, t.name, r.name, accounts))) return { error: "A top-up is already going through", status: 409 };
@@ -970,8 +971,9 @@ export class Store extends DurableObject {
       if (!g) return { error: "That game is gone", status: 404 };
       const t = (g.pnTopups || []).find((x) => x.id === r.topupId);
       if (!t) return { error: "That top-up is gone", status: 404 };
-      if (t.done || t.err) return { ok: true };
-      if (r.ok) { t.done = now; if (typeof r.pnId === "string" && r.pnId && r.pnId.length < 40) t.pnId = r.pnId; }
+      // (chips that went in after the site stopped waiting did go in: say so, or they'd top up twice)
+      if (t.done || (t.err && !r.ok)) return { ok: true };
+      if (r.ok) { t.done = now; delete t.err; if (typeof r.pnId === "string" && r.pnId && r.pnId.length < 40) t.pnId = r.pnId; }
       else t.err = String(r.error || "Couldn't add the chips").slice(0, 160);
       await this.#save(all);
       if (r.ok) await this.syncPokerNow({ id: g.id, auto: true }).catch(() => null);
@@ -2515,8 +2517,8 @@ async function games(req, env, path, v) {
     if (body && body.pnTopup !== undefined) {
       const t = body.pnTopup;
       if (!isId(body.id) || !t || typeof t !== "object" || !isName(t.name) || !Number.isInteger(t.cents)) return json({ error: "Bad request" }, 400);
-      const out = await store(env).pnTopup({ id: body.id, name: t.name, cents: t.cents });
-      return out.error ? json({ error: out.error }, out.status || 400) : json(out.games);
+      const out = await store(env).pnTopup({ id: body.id, name: t.name, cents: t.cents, as: v.name, host });
+      return out.error ? json({ error: out.error }, out.status || 400) : json(out); // { games }, like the other PokerNow calls
     }
     if (body?.settle) {
       if (!isName(body.name) || !isId(body.id)) return json({ error: "Bad request" }, 400);

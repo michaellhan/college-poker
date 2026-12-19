@@ -2022,6 +2022,7 @@ document.addEventListener("touchstart", (e) => (touching = e.touches.length), { 
 document.addEventListener("touchend", (e) => (touching = e.touches.length), { passive: true, capture: true });
 document.addEventListener("touchcancel", () => (touching = 0), { passive: true, capture: true });
 async function load(quiet) {
+  const rev = gamesRev;
   try {
     const [r, g, pr] = await Promise.all([fetch(API, noStore()), fetch(API + "/games", noStore()).catch(() => null),
       fetch(API + "/profiles", { cache: "no-store" }).catch(() => null)]);
@@ -2032,7 +2033,7 @@ async function load(quiet) {
     if (pin) { loadAccounts(); loadNotes(); }
     loadMyNotes();
     board = await r.json();
-    if (g?.ok) { const fresh = await g.json(); if (!rsvpPending) games = fresh; }
+    if (g?.ok) { const fresh = await g.json(); if (!rsvpPending && rev === gamesRev) games = fresh; }
     settleTopup();
     // The address says which night (see readRoute); after a reload, the table you were looking at that night
     if (kept && !loaded && kept.night === (wantNight || sortedNights()[0]?.date) && kept.part?.date === kept.night) part = kept.part;
@@ -2041,7 +2042,7 @@ async function load(quiet) {
   } catch {
     loadFailed = true;
   }
-  const sig = JSON.stringify([board, games, profiles, loadFailed]);
+  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState)]); // (a top-up runs out of time by itself)
   if (quiet && (sig === lastSig || touching)) return syncCashouts();
   lastSig = sig;
   render();
@@ -3404,12 +3405,14 @@ function roomRow(g) {
 // cashed out.
 const pnMine = (g) => (me ? rsvpOf(g, me) : null);
 const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived;
+// A top-up as it stands: the server gives the bot 90 seconds, and one that's had no answer by then didn't go through.
+const topupNow = (t) => (!t.done && !t.err && Date.now() - t.at > 95e3 ? { ...t, err: "PokerNow didn't answer in time. Try again" } : t);
 // What the Top up button and its note say: null unless this player can top up (in the game, not cashed out).
 function pnTopupState(g) {
   const r = pnMine(g);
   if (!pnTopupOpen(g) || !r || r.status !== "in" || r.out !== undefined) return null;
   const last = [...(g.pnTopups || [])].reverse().find((t) => lc(t.name) === lc(r.name));
-  const fresh = last && Date.now() - last.at < 120e3 ? last : null;
+  const fresh = last && Date.now() - last.at < 240e3 ? topupNow(last) : null;
   return { r, fresh, pend: !!fresh && !fresh.done && !fresh.err };
 }
 // Beside Join on PokerNow: "Adding…" while the bot is on it.
@@ -3417,7 +3420,7 @@ function pnTopupBtn(g) {
   const s = pnTopupState(g);
   return s ? `<button type="button" class="tsbtn tu" data-g="${g.id}" data-topup${s.pend ? " disabled" : ""}><b>${s.pend ? "Adding…" : "Top up"}</b></button>` : "";
 }
-// How the last top-up went, for a couple of minutes after it was asked for.
+// How the last top-up went, for a few minutes after it was asked for.
 function pnTopupNote(g) {
   const f = pnTopupState(g)?.fresh;
   if (!f || (!f.done && !f.err)) return "";
@@ -3471,12 +3474,15 @@ let topupWatch = null;
 function settleTopup() {
   if (!topupWatch) return;
   const g = games.find((x) => x.id === topupWatch.gameId), tops = g?.pnTopups || [];
-  const t = (topupWatch.topupId && tops.find((x) => x.id === topupWatch.topupId)) ||
+  const found = (topupWatch.topupId && tops.find((x) => x.id === topupWatch.topupId)) ||
     [...tops].reverse().find((x) => lc(x.name) === lc(topupWatch.name) && x.cents === topupWatch.cents && x.at >= topupWatch.at - 2000);
+  const t = found && topupNow(found);
   if (!t || (!t.done && !t.err)) return;
   topupWatch = null;
   toast(t.done ? `Added ${usd(t.cents)} to your stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
+// gamesRev: goes up with each answer, so a refresh asked for before it can't put the older games back.
+let gamesRev = 0;
 async function pnPost(body) {
   const r = await fetch(API + "/games/rsvp", {
     method: "POST",
@@ -3486,7 +3492,7 @@ async function pnPost(body) {
   const out = await r.json().catch(() => ({}));
   if (r.status === 401) { rememberPin(null); throw new Error("Admin has ended on this device. Tap Admin to turn it back on."); }
   if (!r.ok) throw new Error(out.error || "Sync failed");
-  if (out.games) games = out.games;
+  if (out.games) games = out.games, gamesRev++;
   if (out.board) board = out.board;
   render();
   if (!out.board && out.diff?.length) refreshBoard();
