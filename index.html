@@ -2027,6 +2027,7 @@ async function load(quiet) {
     loadMyNotes();
     board = await r.json();
     if (g?.ok) { const fresh = await g.json(); if (!rsvpPending) games = fresh; }
+    settleTopup();
     // The address says which night (see readRoute); after a reload, the table you were looking at that night
     if (kept && !loaded && kept.night === (wantNight || sortedNights()[0]?.date) && kept.part?.date === kept.night) part = kept.part;
     if (!loaded && !pid && openedHome) screenHome(); // the table's computer, back on the table screen
@@ -3352,9 +3353,10 @@ function gameCard(g, solo = false) {
     return `<div class="game${solo ? " solo" : ""}"><p class="sub" style="margin:0">This game couldn't be shown. Reload the page; if it stays like this, tell an admin.</p></div>`;
   }
 }
-// An online game is played in a PokerNow room someone makes by hand (PokerNow checks for bots when a room's made): the
-// night's banker or any admin starts it and puts its link here, and everyone gets a Join button. The server sends them an
-// alert at the start if it isn't up yet (see Store.alarm).
+// An online game is played in a PokerNow room the bot on the mini makes when the game starts (pokernow-bot/), and its
+// link goes up here by itself; an admin or the night's banker can still put one up instead. The bot keeps that room's
+// host session, so it can let players in and add chips when they top up here, without the owner playing. If the room
+// isn't up a minute after the start, the server sends admins and the banker an alert (see Store.alarm).
 const POKERNOW = "https://www.pokernow.com/start-game";
 const runsRoom = (g) => !!(pin || account?.isAdmin) || holds(g, "banker");
 const onlineOn = (date) => !!SITE.online && date >= SITE.online; // whether a game that day is online unless someone says otherwise
@@ -3378,14 +3380,76 @@ function pnStatusLine(g, over = false) {
   return linkBtn + (parts.length ? `<p class="also">${parts.join(" · ")}</p>` : "");
 }
 function roomRow(g) {
-  const runs = runsRoom(g), b = (text, cls) => `<button type="button" class="${cls}" data-g="${g.id}" data-room>${text}</button>`;
+  const runs = runsRoom(g), m = minutesInto(g), soon = m < mins(g.start);
+  const b = (text, cls) => `<button type="button" class="${cls}" data-g="${g.id}" data-room>${text}</button>`;
   if (g.room) return `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>${pnStatusLine(g)}`;
-  if (!runs) return `<p class="also">Played on PokerNow. The Join button shows up here once the room's up.</p>`;
-  const m = minutesInto(g), soon = m < mins(g.start);
+  if (!runs) return `<p class="also">Played on PokerNow. ${soon ? `The room goes up here on its own at ${fmtTime(g.start)}.` : "The Join button shows up here once the room's up."}</p>`;
   // iPhones only get alerts in the home-screen app
   const ios = !pushOk() && homePhone() === "ios" && !navigator.standalone ? ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>' : "";
   return (g.date <= gameToday() ? b("<b>Start the room</b><span>PokerNow ›</span>", `tsbtn${m >= mins(g.start) - 30 ? " hot" : ""}`) : "") +
-    (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}Admins and the banker get an alert at ${fmtTime(g.start)} to start the room.${pushOffer() || ios}</p>` : "");
+    (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${pushOffer() || ios}</p>` : "");
+}
+// Top up on PokerNow (online games in the bot's room): the server has the bot add chips to your stack with the room's
+// host session, and it counts as a buy-in here once PokerNow's ledger syncs. Only for players in the game who haven't
+// cashed out.
+const pnMine = (g) => (me ? rsvpOf(g, me) : null);
+const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived;
+function pnTopupRow(g) {
+  const r = pnMine(g);
+  if (!pnTopupOpen(g) || !r || r.status !== "in" || r.out !== undefined) return "";
+  const last = [...(g.pnTopups || [])].reverse().find((t) => lc(t.name) === lc(r.name));
+  const st = last && Date.now() - last.at < 120e3
+    ? last.done ? `<p class="also">Added ${usd(last.cents)} to your PokerNow stack ✓</p>`
+      : last.err ? `<p class="also pnwarn">Top-up didn't go through: ${esc(last.err)}</p>`
+      : `<p class="also">Adding ${usd(last.cents)} to your PokerNow stack…</p>` : "";
+  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(r.name));
+  return `<button type="button" class="tsbtn" data-g="${g.id}" data-topup><b>Top up</b><span>${esc(link ? `${usd(link.inGame)} in chips · in for ${usd(link.buyIn)}` : "Add chips on PokerNow")} ›</span></button>${st}`;
+}
+function topupSheet(g) {
+  const r = pnMine(g), b = buyin(g), amts = [...new Set([b, 2 * b, 3 * b, 5 * b])].filter((c) => c >= 500 && c <= 50000);
+  if (!amts.length) amts.push(5000, 10000, 20000);
+  const who = r?.name || me || "";
+  const tops = (g.pnTopups || []).filter((t) => lc(t.name) === lc(who));
+  const pend = [...tops].reverse().find((t) => !t.done && !t.err && Date.now() - t.at <= 90e3);
+  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(who));
+  let pick = amts.includes(b) ? b : amts[0] || b;
+  openSheet(`<h2>Top up</h2><p class="sub">${esc(gameName(g))} · adds chips to your PokerNow stack</p>
+    <form class="stack" autocomplete="off" novalidate>
+      ${link ? `<p class="also" style="margin:0">Your stack: <b>${usd(link.inGame)}</b> · in for ${usd(link.buyIn)}</p>` : ""}
+      <div class="chks" id="topamts">${amts.map((c) => `<button type="button" class="chk${c === pick ? " on" : ""}" data-amt="${c}">${usd(c)}</button>`).join("")}</div>
+      <button class="primary" type="submit"${pend ? " disabled" : ""}>${pend ? `Adding ${usd(pend.cents)}…` : `Add ${usd(pick)} to my stack`}</button>
+      <p class="sub" style="margin:0">Added on PokerNow right away, and counted as a buy-in here once it's in.</p>
+      <p class="err" role="alert"></p></form>`, (root) => {
+    const f = root.querySelector("form"), btn = f.querySelector(".primary"), amtsEl = root.querySelector("#topamts");
+    amtsEl.onclick = (e) => {
+      const x = e.target.closest("[data-amt]"); if (!x) return;
+      pick = +x.dataset.amt;
+      amtsEl.querySelectorAll("button").forEach((y) => y.classList.toggle("on", y === x));
+      if (!pend) btn.textContent = `Add ${usd(pick)} to my stack`;
+    };
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      submitting(f, async () => {
+        const out = await pnPost({ id: g.id, pnTopup: { name: who, cents: pick } });
+        const cur = games.find((x) => x.id === g.id);
+        const t = [...(cur?.pnTopups || [])].reverse().find((x) => lc(x.name) === lc(who) && x.cents === pick && !x.done && !x.err);
+        topupWatch = { gameId: g.id, name: who, cents: pick, topupId: t?.id || "", at: Date.now() };
+        toast(`Adding ${usd(pick)} to your PokerNow stack…`);
+      });
+    };
+  });
+}
+// The top-up the site is waiting on the bot for: when its answer comes in (the page refreshes every couple of seconds
+// while a top-up is going through), say so.
+let topupWatch = null;
+function settleTopup() {
+  if (!topupWatch) return;
+  const g = games.find((x) => x.id === topupWatch.gameId), tops = g?.pnTopups || [];
+  const t = (topupWatch.topupId && tops.find((x) => x.id === topupWatch.topupId)) ||
+    [...tops].reverse().find((x) => lc(x.name) === lc(topupWatch.name) && x.cents === topupWatch.cents && x.at >= topupWatch.at - 2000);
+  if (!t || (!t.done && !t.err)) return;
+  topupWatch = null;
+  toast(t.done ? `Added ${usd(t.cents)} to your PokerNow stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
 async function pnPost(body) {
   const r = await fetch(API + "/games/rsvp", {
@@ -3467,11 +3531,11 @@ function pnSyncSheet(g) {
     };
   });
 }
-// Start the room: make it on PokerNow, then paste its link (pasting one saves it). Again later to change it or take it down.
+// Put up the room yourself (or change its link, or take it down). The bot on the mini makes it by itself at the start.
 function roomSheet(g) {
   openSheet(`<h2>${g.room ? "Room link" : "Start the room"}</h2><p class="sub">${esc(gameName(g))} · ${gameTime(g)}</p>
     <form class="stack roomf" autocomplete="off" novalidate>
-      ${g.room ? "" : `<ol class="hsteps"><li><span>Open <a href="${POKERNOW}" target="_blank" rel="noopener">pokernow.com/start-game</a>, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
+      ${g.room ? "" : `<p class="also" style="margin:0">The room goes up on PokerNow by itself at ${fmtTime(g.start)}. To put one up yourself:</p><ol class="hsteps"><li><span>Open <a href="${POKERNOW}" target="_blank" rel="noopener">pokernow.com/start-game</a>, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
         <li><span>Copy the page's address, come back and paste it here.</span></li></ol>
       <a class="primary plinkbtn" href="${POKERNOW}" target="_blank" rel="noopener">Open PokerNow</a>`}
       <input class="field" name="room" type="text" inputmode="url" aria-label="The room's link" placeholder="Paste the room's link" value="${esc(g.room || "")}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
@@ -3569,6 +3633,7 @@ function drawGameCard(g, solo = false) {
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
     ${g.online && !over ? roomRow(g) : g.online && over && !g.archived && g.room && pin ? pnStatusLine(g, true) : ""}
+    ${g.online && !over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${waitBlock}
@@ -3710,6 +3775,7 @@ function gameClick(e) {
   else if (d.at) setArrival(g, d.at);
   else if (d.ci) checkIn(g, d.name || me, d.ci);
   else if (d.room !== undefined) roomSheet(g);
+  else if (d.topup !== undefined) topupSheet(g);
   else if (d.pnsync !== undefined) pnSyncSheet(g);
   else if (d.pnnow !== undefined) pnSyncNow(g);
   else if (d.pnpause !== undefined) pnTogglePause(g);
@@ -6303,6 +6369,11 @@ $("list").onclick = (e) => {
 document.addEventListener("keydown", (e) => e.key === "Escape" && !$("modal").hidden && closeSheet());
 document.addEventListener("visibilitychange", () => !gated && document.visibilityState === "visible" && load(true));
 setInterval(() => !gated && document.visibilityState === "visible" && $("modal").hidden && load(true), 15000);
+// A top-up on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
+setInterval(() => {
+  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3));
+  if (pending && !gated && document.visibilityState === "visible" && $("modal").hidden) load(true);
+}, 2000);
 
 // "Add to Home Screen": on a site with HOME_TIP ("2026-12-01..2026-12-07"), only between those days (the group's days),
 // on a phone that isn't already opening it from the home screen. A banner atop the board until it's hidden with ×;

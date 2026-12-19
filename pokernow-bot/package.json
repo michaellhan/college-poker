@@ -1,0 +1,10 @@
+{
+  "name": "pokernow-bot",
+  "private": true,
+  "description": "The site's PokerNow host on the mini: makes the room at start time and adds chips for top-ups.",
+  "type": "module",
+  "main": "bot.mjs",
+  "dependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

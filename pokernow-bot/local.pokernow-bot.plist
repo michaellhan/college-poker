@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- pokernow-bot: the site's PokerNow host (makes the room when an online game starts and adds chips for top-ups).
+     Installed by pokernow-bot/install.sh, which fills in __BOT_DIR__ and __LOG_FILE__. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.pokernow-bot</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>__BOT_DIR__/run.sh</string></array>
+  <key>WorkingDirectory</key><string>__BOT_DIR__</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__LOG_FILE__</string>
+  <key>StandardErrorPath</key><string>__LOG_FILE__</string>
+</dict></plist>
