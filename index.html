@@ -3335,7 +3335,7 @@ const playedAt = (r) => r.status === "in" && (r.here || r.buys || r.out !== unde
 // Everyone who played has cashed out and left: the table's done on the Games list (shown as it ended, under Past
 // games once the night's other tables are too), though it isn't ended, so the banker can still sit there and cash
 // out or settle later from the table screen. Anyone sitting back down (or one buy-in not cashed out) opens it again.
-const wrapped = (g) => !g.archived && !(g.pnSync?.inGame > 0) && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
+const wrapped = (g) => !g.archived && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
   || (!(r.here && !r.left) && (!r.buys || r.out !== undefined)));
 const waitPlace = (g, name) => seating(g).waiting.findIndex((r) => lc(r.name) === lc(name)) + 1; // 0: not waiting
 const tableFull = (g) => !!g.seats && seating(g).seated.length >= g.seats;
@@ -3371,16 +3371,12 @@ function pnStatusLine(g, over = false) {
   if (!g.room || g.archived) return "";
   const admin = !!pin, s = g.pnSync, un = s?.unmatched || [];
   const btn = (attr, text) => `<button type="button" class="link" data-g="${g.id}" ${attr}>${text}</button>`;
-  // players only hear about it when syncing is stopped; admins get the whole line and its controls
-  if (!admin) return s?.off ? '<p class="also">Auto-sync paused</p>' : "";
+  if (!admin) return ""; // syncing is an admin's, and only when they tap it
   const parts = [];
-  if (s?.off) parts.push("Auto-sync paused");
-  else if (s?.err) parts.push(`<span class="pnwarn">Sync error: ${esc(s.err)}</span>`);
-  else if (s?.at) parts.push(`Auto-syncing from PokerNow · ${ago(s.at)}`);
-  else if (!over) parts.push("Auto-syncing from PokerNow");
-  parts.push(btn("data-pnnow", "Sync now"));
+  if (s?.err) parts.push(`<span class="pnwarn">Sync error: ${esc(s.err)}</span>`);
+  else if (s?.at) parts.push(`Synced from PokerNow ${ago(s.at)}`);
+  parts.push(btn("data-pnnow", s?.at ? "Sync now" : "Sync from PokerNow"));
   if ((s?.links?.length || un.length) && !un.length) parts.push(btn("data-pnsync", "Player links"));
-  if (!over) parts.push(btn("data-pnpause", s?.off ? "Resume" : "Pause"));
   if (!over) parts.push(btn("data-room", "Change the link"));
   const linkBtn = un.length
     ? `<button type="button" class="tsbtn" data-g="${g.id}" data-pnsync><b>Link ${un.length} PokerNow ${un.length === 1 ? "player" : "players"}</b><span>${esc(un.map((u) => u.name).slice(0, 3).join(", "))}${un.length > 3 ? "…" : ""} ›</span></button>` : "";
@@ -3401,7 +3397,7 @@ function roomRow(g) {
     (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${pushOffer() || ios}</p>` : "");
 }
 // Top up on PokerNow (online games in the bot's room): the server has the bot add chips to your stack with the room's
-// host session, and it counts as a buy-in here once PokerNow's ledger syncs. Only for players in the game who haven't
+// host session, and it counts as a buy-in here once they're in. Only for players in the game who haven't
 // cashed out.
 const pnMine = (g) => (me ? rsvpOf(g, me) : null);
 const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived;
@@ -3431,8 +3427,7 @@ function pnTopupNote(g) {
 function pnTopupRow(g) {
   const s = pnTopupState(g);
   if (!s) return "";
-  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(s.r.name));
-  return `<button type="button" class="tsbtn" data-g="${g.id}" data-topup${s.pend ? " disabled" : ""}><b>${s.pend ? "Adding…" : "Top up"}</b><span>${esc(link ? `${usd(link.inGame)} in chips · in for ${usd(link.buyIn)}` : "Add chips on PokerNow")} ›</span></button>${pnTopupNote(g)}`;
+  return `<button type="button" class="tsbtn" data-g="${g.id}" data-topup${s.pend ? " disabled" : ""}><b>${s.pend ? "Adding…" : "Top up"}</b><span>Add chips on PokerNow ›</span></button>${pnTopupNote(g)}`;
 }
 function topupSheet(g) {
   const r = pnMine(g), b = buyin(g), amts = [...new Set([b, 2 * b, 3 * b, 5 * b])].filter((c) => c >= 500 && c <= 50000);
@@ -3440,11 +3435,9 @@ function topupSheet(g) {
   const who = r?.name || me || "";
   const tops = (g.pnTopups || []).filter((t) => lc(t.name) === lc(who));
   const pend = [...tops].reverse().find((t) => !t.done && !t.err && Date.now() - t.at <= 90e3);
-  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(who));
   let pick = amts.includes(b) ? b : amts[0] || b;
   openSheet(`<h2>Top up</h2><p class="sub">${esc(gameName(g))} · adds chips to your PokerNow stack</p>
     <form class="stack" autocomplete="off" novalidate>
-      ${link ? `<p class="also" style="margin:0">Your stack: <b>${usd(link.inGame)}</b> · in for ${usd(link.buyIn)}</p>` : ""}
       <div class="chks" id="topamts">${amts.map((c) => `<button type="button" class="chk${c === pick ? " on" : ""}" data-amt="${c}">${usd(c)}</button>`).join("")}</div>
       <button class="primary" type="submit"${pend ? " disabled" : ""}>${pend ? `Adding ${usd(pend.cents)}…` : `Add ${usd(pick)} to my stack`}</button>
       <p class="sub" style="margin:0">Added on PokerNow right away, and counted as a buy-in here once it's in.</p>
@@ -3506,13 +3499,6 @@ async function pnSyncNow(g) {
     const msg = n ? `Synced ${n} ${n === 1 ? "player" : "players"} from PokerNow` : "Up to date with PokerNow";
     toast(un ? `${msg} · ${un} to link` : msg);
   } catch (e) { toast(e.message || "Couldn't sync"); }
-}
-async function pnTogglePause(g) {
-  const pause = !g.pnSync?.off;
-  try {
-    await pnPost({ id: g.id, pnSync: pause ? "pause" : "resume" });
-    toast(pause ? "PokerNow auto-sync paused" : "PokerNow auto-sync resumed");
-  } catch (e) { toast(e.message || "Couldn't update sync"); }
 }
 // Link unmatched PokerNow nicknames (or fix existing ones) and sync immediately.
 function pnSyncSheet(g) {
@@ -3578,7 +3564,7 @@ function roomSheet(g) {
     const send = (room) => submitting(f, async () => {
       await postGames(API + "/games/rsvp", "POST", { id: g.id, room }, !!pin);
       track(room ? "room_posted" : "room_removed");
-      toast(room ? "The room's up: Join button and PokerNow auto-sync are on" : "Link taken down");
+      toast(room ? "The room's up: the Join button is on" : "Link taken down");
     });
     f.onsubmit = (e) => {
       e.preventDefault();
@@ -3810,7 +3796,6 @@ function gameClick(e) {
   else if (d.topup !== undefined) topupSheet(g);
   else if (d.pnsync !== undefined) pnSyncSheet(g);
   else if (d.pnnow !== undefined) pnSyncNow(g);
-  else if (d.pnpause !== undefined) pnTogglePause(g);
   else if (d.join !== undefined) joinWait(g);
   else if (d.addwait !== undefined) waitSheet(g);
   else if (d.split !== undefined) splitSheet(g);

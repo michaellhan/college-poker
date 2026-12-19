@@ -7,7 +7,7 @@
 //            PokerNow's Turnstile won't pass headless) and report the link and host session. The tab stays on the
 //            game, watching (not seated), and the bot accepts seat requests there.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
-//            counts it as a buy-in when PokerNow's ledger syncs.
+//            counts it as a buy-in.
 //
 // Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile? })
 // State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, reports not yet delivered)

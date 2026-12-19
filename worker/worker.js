@@ -23,12 +23,12 @@
 //   not): the PokerNow room an online game is played in. The bot on the mini (pokernow-bot/) makes it when the game starts
 //   and puts its link up by itself; an admin or the banker can still paste one instead. At the start the bot also gets the
 //   room's host session so it can let players in and add chips when they top up here; if the room isn't up a minute later
-//   the admins and the banker get an alert. Store.alarm polls PokerNow's public ledger (players_sessions) while the game
-//   runs and syncs buy-ins and cash-outs.
-// POST /api/games/rsvp { id, pnSync: "now"|"pause"|"resume"|"preview" } or { id, pnLinks: [{ pnId, name, nick?, remember? }] }
-//   from that game's banker or an admin: sync now, pause/resume auto-sync, preview diff, or link PokerNow players to names.
+//   the admins and the banker get an alert. Buy-ins and cash-outs only come from PokerNow's public ledger (players_sessions)
+//   when an admin syncs them.
+// POST /api/games/rsvp { id, pnSync: "now"|"preview" } or { id, pnLinks: [{ pnId, name, nick?, remember? }] }
+//   from an admin: sync now, preview diff, or link PokerNow players to names.
 // POST /api/games/rsvp { id, pnTopup: { name, cents } }: top a player up on PokerNow (the bot adds the chips with the host
-//   session; it counts as a buy-in here once the ledger syncs). See Store.pnTopup.
+//   session; it counts as a buy-in here once they're in). See Store.pnTopup.
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the bot on the mini asks what to
 //   do and reports back (see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
@@ -346,7 +346,6 @@ function tidy(nights) {
 // the same moment all land instead of overwriting each other, as they could in KV.
 const GAMES = "games";
 const PN_ALIASES = "pnAliases"; // remembered PokerNow nickname (lowercase) → player name
-const PN_SYNC_MS = 30e3, PN_IDLE_MS = 300e3; // live poll interval (30s) and post-end idle poll interval (5m)
 const PN_HOSTS = "pnHosts"; // PokerNow host sessions for rooms the bot made: game id → { gameId, npt, socketPass, at }
 const PN_TOPUP_MS = 90e3, PN_TOPUP_KEEP = 30, PN_TOPUP_MIN = 500, PN_TOPUP_MAX = 50000; // top-up wait, kept per game, $5–$500
 const PN_ROOM_LEAD = 20e3; // the bot starts making the room this long before the start, so it's up by then
@@ -742,17 +741,14 @@ export class Store extends DurableObject {
     return what;
   }
   // ---------- an online game's room & PokerNow ledger sync ----------
-  // One Durable Object alarm serves both: (1) alerting admins and the banker (a minute after the start) when an online
-  // game still has no room link, in case the bot on the mini couldn't make it, and (2) polling PokerNow's public ledger
-  // (players_sessions) while an online game with a room link is running, updating buy-ins, cash-outs and leaderboard
-  // results automatically.
+  // The Durable Object alarm tells admins and the banker (a minute after the start) when an online game still has no room
+  // link, in case the bot on the mini couldn't make it. PokerNow's ledger is only read onto a game when an admin taps
+  // Sync now (or links players): nothing syncs by itself.
   async #scheduleAlarm(games) {
     const now = Date.now(), asked = (await this.ctx.storage.get("roomAsked")) || {};
     const times = [];
     for (const g of games) {
       if (needsRoom(g, now) && asked[g.id] !== startMs(g)) times.push(startMs(g) + ROOM_GRACE);
-      const nextSync = nextSyncMs(g, now);
-      if (nextSync !== null) times.push(nextSync);
     }
     const at = times.length ? Math.max(now + 1000, Math.min(...times)) : null, set = await this.ctx.storage.getAlarm();
     if (at === null) { if (set !== null) await this.ctx.storage.deleteAlarm(); }
@@ -776,14 +772,6 @@ export class Store extends DurableObject {
           body: `${n ? `${n} in` : "Nobody's in yet"}. ${why} Make the room, then paste its link here.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}?room` }).catch((e) => console.error("room alert", e));
       }
     }
-    const syncIds = all.filter((g) => {
-      const next = nextSyncMs(g, now);
-      return next !== null && next <= now + 1500;
-    }).map((g) => g.id);
-    for (const id of syncIds) {
-      const out = await this.syncPokerNow({ id, auto: true }).catch((e) => (console.error("pokernow sync", e), null));
-      if (out?.games) all = out.games;
-    }
     await this.#scheduleAlarm(all);
   }
   async #canRunRoom(g, as, host) {
@@ -806,28 +794,7 @@ export class Store extends DurableObject {
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
     if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; await this.#dropHost(id); }
-    let games = await this.#save(all);
-    if (room && pokerNowId(room)) {
-      const synced = await this.syncPokerNow({ id, as, host, auto: true }).catch(() => null);
-      if (synced?.games) games = synced.games;
-    }
-    return { games };
-  }
-  // Pause or resume PokerNow auto-sync on an online game (Admin only). → { games } or { error, status }.
-  async setPnSync({ id, off, as, host }) {
-    const all = await this.list(), g = all.find((x) => x.id === id);
-    if (!g) return { error: "That game is gone", status: 404 };
-    if (g.archived) return ARCHIVED;
-    if (!host) return { error: "Only an admin can change PokerNow sync", status: 403 };
-    if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
-    g.pnSync = { ...(g.pnSync || {}), ...(off ? { off: true } : {}) };
-    if (!off) delete g.pnSync.off;
-    let games = await this.#save(all);
-    if (!off) {
-      const synced = await this.syncPokerNow({ id, as, host, auto: true }).catch(() => null);
-      if (synced?.games) games = synced.games;
-    }
-    return { games };
+    return { games: await this.#save(all) };
   }
   // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync (Admin only).
   // links: [{ pnId, name: string|null, nick?, remember? }]. → { games, board?, sync } or { error, status }.
@@ -861,7 +828,7 @@ export class Store extends DurableObject {
     if (Object.keys(map).length) g.pnMap = map; else delete g.pnMap;
     if (aliasChanged) await this.ctx.storage.put(PN_ALIASES, aliases);
     await this.#save(all);
-    return this.syncPokerNow({ id, as, host });
+    return this.syncPokerNow({ id, host });
   }
   // ---------- the PokerNow bot (pokernow-bot/ on the mini) ----------
   // It polls pnNext() and reports back with pnReport(): it makes the night's room when the game starts (so the link goes
@@ -903,9 +870,13 @@ export class Store extends DurableObject {
         else if (due) wait = Math.min(wait, Math.max(1000, start - PN_ROOM_LEAD - now));
         else if (a.err && tries < 3) wait = Math.min(wait, Math.max(1000, a.at + 15000 - now));
       }
-      for (const t of g.pnTopups || []) {
-        if (t.done || t.err) continue;
-        const link = (g.pnSync?.links || []).find((l) => samePerson(people, l.name, t.name, accounts));
+      const waiting = (g.pnTopups || []).filter((t) => !t.done && !t.err);
+      if (!waiting.length) continue;
+      // which PokerNow player they are, from the ledger as it is now (only read: nothing on the game changes)
+      const led = await fetchPokerNow(g.room).catch(() => null);
+      const links = [...(led?.data ? applyPokerNow(g, led.data, people, accounts, await this.pnAliases(), now, { dry: true }).sync.links : []).sort((a, b) => b.inGame - a.inGame), ...(g.pnSync?.links || [])];
+      for (const t of waiting) {
+        const link = links.find((l) => samePerson(people, l.name, t.name, accounts));
         jobs.push({ kind: "topup", gameId: g.id, topupId: t.id, name: t.name, cents: t.cents, ...(link ? { pnId: link.id, nick: link.nick } : {}),
           roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
         wait = Math.min(wait, 1000);
@@ -915,7 +886,7 @@ export class Store extends DurableObject {
     return { jobs, rooms, waitMs: Math.max(1000, wait), owner: this.env.OWNER || "" };
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
-  // counts as a buy-in here once the ledger syncs. → { games } or { error, status }.
+  // counts as a buy-in here once they're in (see pnReport). → { games } or { error, status }.
   async pnTopup({ id, name, cents, as, host }) {
     const people = (await this.board()).people, accounts = await this.accounts(), now = Date.now();
     const all = await this.list(), g = all.find((x) => x.id === id);
@@ -962,7 +933,6 @@ export class Store extends DurableObject {
         hosts[g.id] = { gameId: rid, npt, socketPass, ...(apt ? { apt } : {}), at: now };
         await this.ctx.storage.put(PN_HOSTS, hosts);
         await this.#save(all);
-        await this.syncPokerNow({ id: g.id, auto: true }).catch(() => null);
       }
       return { ok: true };
     }
@@ -975,38 +945,45 @@ export class Store extends DurableObject {
       if (t.done || (t.err && !r.ok)) return { ok: true };
       if (r.ok) { t.done = now; delete t.err; if (typeof r.pnId === "string" && r.pnId && r.pnId.length < 40) t.pnId = r.pnId; }
       else t.err = String(r.error || "Couldn't add the chips").slice(0, 160);
+      const p = r.ok && !g.archived && g.rsvps.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
+      if (p) { // the chips are in: it's a buy-in here (a later Sync now sets the same total from PokerNow's ledger)
+        const by = units(t.cents / (g.buyin || 2000));
+        p.buys = units((p.buys || 0) + by);
+        if (g.banker && g.banker.toLowerCase() === p.name.toLowerCase()) p.ok = p.buys;
+        if (!p.here) p.here = now;
+        logged(p, now, { by });
+      }
       await this.#save(all);
-      if (r.ok) await this.syncPokerNow({ id: g.id, auto: true }).catch(() => null);
+      if (p && g.settled) await this.post({ id: g.id, live: true, host: true }).catch(() => null);
       return { ok: true };
     }
     return { error: "Unknown job", status: 400 };
   }
   // Fetch PokerNow's ledger and sync buy-ins and cash-outs onto this game (or preview without saving).
-  // auto: true from alarm/room save (skips permission check and respects paused state).
+  // Only when an admin asks for it.
   // → { games, board?, sync, preview? } or { error, status }.
-  async syncPokerNow({ id, as, host, auto = false, preview = false }) {
+  async syncPokerNow({ id, host, preview = false }) {
     const initial = await this.list(), g0 = initial.find((x) => x.id === id);
     if (!g0) return { error: "That game is gone", status: 404 };
     if (g0.archived && !preview) return ARCHIVED;
-    if (!auto && !host) return { error: "Only an admin can sync from PokerNow", status: 403 };
+    if (!host) return { error: "Only an admin can sync from PokerNow", status: 403 };
     if (!g0.online || !g0.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
-    if (auto && g0.pnSync?.off) return { games: initial };
     const room = g0.room;
     // Fetch outside any mutation so concurrent RSVPs never get overwritten.
     const fetched = await fetchPokerNow(room);
     const all = await this.list(), g = all.find((x) => x.id === id);
-    if (!g || g.room !== room || (g.archived && !preview) || (auto && g.pnSync?.off)) return { games: all };
+    if (!g || g.room !== room || (g.archived && !preview)) return { games: all };
     const now = Date.now();
     if (fetched.error) {
       if (preview) return { error: fetched.error, status: 502 };
       g.pnSync = { ...(g.pnSync || {}), at: now, err: fetched.error };
       const games = await this.#save(all);
-      return { games, sync: g.pnSync, error: auto ? undefined : fetched.error, status: auto ? undefined : 502 };
+      return { games, sync: g.pnSync, error: fetched.error, status: 502 };
     }
     const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases();
     const res = applyPokerNow(g, fetched.data, people, accounts, aliases, now, { dry: preview });
     if (preview) return { preview: res };
-    g.pnSync = { ...(g.pnSync?.off ? { off: true } : {}), ...(g.pnSync?.adj ? { adj: g.pnSync.adj } : {}), ...res.sync };
+    g.pnSync = { ...(g.pnSync?.adj ? { adj: g.pnSync.adj } : {}), ...res.sync };
     let games = await this.#save(all), board;
     if (res.changed || res.boardDirty) {
       if (!res.sync.unmatched.length) {
@@ -1051,9 +1028,6 @@ export class Store extends DurableObject {
       if (next.some((g, i) => g !== all[i])) { all = next; await this.ctx.storage.put(GAMES, all); }
     }
     await this.#seatCheck(all).catch((e) => console.error("seat check", e));
-    if (all.some((g) => nextSyncMs(g, now) !== null) && (await this.ctx.storage.getAlarm()) === null) {
-      await this.#scheduleAlarm(all).catch((e) => console.error("sync alarm", e));
-    }
     return all;
   }
   // A game nobody said I'm in to, alone on its night (most of the ones that go up every morning), is
@@ -1918,15 +1892,6 @@ const startMs = (g) => atMs(g.date, g.start);
 const endMs = (g) => atMs(g.end <= g.start ? nextDay(g.date) : g.date, g.end);
 // An online game still to be played (or on now) with no room up.
 const needsRoom = (g, now) => !!g.online && !g.room && !g.archived && now < endMs(g);
-// When to next poll PokerNow's ledger for an online game, or null when polling isn't needed.
-function nextSyncMs(g, now) {
-  if (!g.online || !g.room || !pokerNowId(g.room) || g.archived || g.pnSync?.off) return null;
-  const start = startMs(g), end = endMs(g);
-  if (now < start - 3600e3) return start - 3600e3;
-  const interval = (g.pnSync?.inGame || 0) > 0 || now <= end + ARCHIVE_AFTER ? PN_SYNC_MS : PN_IDLE_MS;
-  const last = g.pnSync?.at || 0;
-  return last ? Math.max(now, last + interval) : now;
-}
 function pokerNowId(room) {
   const m = typeof room === "string" && room.match(/pokernow\.(?:com|club)\/(?:clubs\/[\w-]+\/)?games\/([\w-]+)/i);
   return m ? m[1] : null;
@@ -2502,11 +2467,8 @@ async function games(req, env, path, v) {
       return out.error ? json({ error: out.error }, out.status) : json(out.games);
     }
     if (body && body.pnSync !== undefined) {
-      if (!isId(body.id) || !["now", "pause", "resume", "preview"].includes(body.pnSync)) return json({ error: "Bad request" }, 400);
-      const s = store(env);
-      const out = body.pnSync === "pause" || body.pnSync === "resume"
-        ? await s.setPnSync({ id: body.id, off: body.pnSync === "pause", as: v.name, host })
-        : await s.syncPokerNow({ id: body.id, as: v.name, host, preview: body.pnSync === "preview" });
+      if (!isId(body.id) || !["now", "preview"].includes(body.pnSync)) return json({ error: "Bad request" }, 400);
+      const out = await store(env).syncPokerNow({ id: body.id, host, preview: body.pnSync === "preview" });
       return out.error ? json({ error: out.error }, out.status || 400) : json(out);
     }
     if (body && Array.isArray(body.pnLinks)) {

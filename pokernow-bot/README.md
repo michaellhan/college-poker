@@ -11,7 +11,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   admins and the banker, who can still paste a room link by hand.
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
-  when PokerNow's ledger syncs.
+  once the bot says they're in.
 
 Room creation and host powers use the PokerNow session in the bot's own Chrome profile
 (`~/Library/Application Support/pokernow-bot/chrome-profile`), so it's the same "account" every night. Signing into
