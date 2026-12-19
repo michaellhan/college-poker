@@ -518,7 +518,6 @@ button.pill { text-align: left; }
 .hsteps li { counter-increment: hs; display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; font-size: 16px; line-height: 1.4; }
 .hsteps li + li { border-top: 1px solid var(--line); }
 .hsteps li::before { content: counter(hs); flex: none; width: 26px; height: 26px; border-radius: 13px; background: var(--soft); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
-.hsteps a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .hsteps small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .hico { display: inline-block; width: 19px; height: 19px; vertical-align: -3px; margin: 0 1px; }
 /* ...and its banner atop the board until it's hidden: the app's icon, what it is, and × */
@@ -589,6 +588,20 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .fixamt li.hit .name { font-weight: 700; }
 .fixamt .delta s, .foot .sum s { color: var(--muted); font-weight: 400; }
 .fxmore { margin: 12px 2px 0; font-size: 13px; }
+/* PokerNow ledger sync sheet */
+.pnlist { list-style: none; margin: 10px 0 0; padding: 0; }
+.pnlist li { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; }
+.pnlist li + li { border-top: 1px solid var(--line); }
+.pnmeta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pnmeta b { font-size: 15px; }
+.pnmeta span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pnrow { display: flex; align-items: center; gap: 8px; }
+.pnrow .field { height: 42px; font-size: 15px; padding: 0 12px; }
+.pnrow .sugwrap { flex: 1; }
+.pnsec { margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pnwarn { color: var(--down); }
+.pndet { margin-top: 12px; }
+.pndet summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--muted); padding: 6px 0; }
 .datep { display: flex; align-items: center; gap: 8px; }
 .datep .dstep { width: 54px; height: 54px; border-radius: 14px; background: var(--soft); font-size: 22px; flex: none; }
 .datep .dstep:disabled { opacity: .3; }
@@ -3313,7 +3326,7 @@ const playedAt = (r) => r.status === "in" && (r.here || r.buys || r.out !== unde
 // Everyone who played has cashed out and left: the table's done on the Games list (shown as it ended, under Past
 // games once the night's other tables are too), though it isn't ended, so the banker can still sit there and cash
 // out or settle later from the table screen. Anyone sitting back down (or one buy-in not cashed out) opens it again.
-const wrapped = (g) => !g.archived && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
+const wrapped = (g) => !g.archived && !(g.pnSync?.inGame > 0) && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
   || (!(r.here && !r.left) && (!r.buys || r.out !== undefined)));
 const waitPlace = (g, name) => seating(g).waiting.findIndex((r) => lc(r.name) === lc(name)) + 1; // 0: not waiting
 const tableFull = (g) => !!g.seats && seating(g).seated.length >= g.seats;
@@ -3344,9 +3357,28 @@ function gameCard(g, solo = false) {
 const POKERNOW = "https://www.pokernow.com/start-game";
 const runsRoom = (g) => !!(pin || account?.isAdmin) || holds(g, "banker");
 const onlineOn = (date) => !!SITE.online && date >= SITE.online; // whether a game that day is online unless someone says otherwise
+function pnStatusLine(g, over = false) {
+  if (!g.room || g.archived) return "";
+  const runs = runsRoom(g), s = g.pnSync, un = s?.unmatched || [];
+  const btn = (attr, text) => `<button type="button" class="link" data-g="${g.id}" ${attr}>${text}</button>`;
+  const parts = [];
+  if (s?.off) parts.push("Auto-sync paused");
+  else if (s?.err) parts.push(`<span class="pnwarn">Sync error: ${esc(s.err)}</span>`);
+  else if (s?.at) parts.push(`Auto-syncing from PokerNow · ${ago(s.at)}`);
+  else if (!over) parts.push("Auto-syncing from PokerNow");
+  if (runs) {
+    parts.push(btn("data-pnnow", "Sync now"));
+    if ((s?.links?.length || un.length) && !un.length) parts.push(btn("data-pnsync", "Player links"));
+    if (!over) parts.push(btn("data-pnpause", s?.off ? "Resume" : "Pause"));
+    if (!over) parts.push(btn("data-room", "Change the link"));
+  }
+  const linkBtn = runs && un.length
+    ? `<button type="button" class="tsbtn" data-g="${g.id}" data-pnsync><b>Link ${un.length} PokerNow ${un.length === 1 ? "player" : "players"}</b><span>${esc(un.map((u) => u.name).slice(0, 3).join(", "))}${un.length > 3 ? "…" : ""} ›</span></button>` : "";
+  return linkBtn + (parts.length ? `<p class="also">${parts.join(" · ")}</p>` : "");
+}
 function roomRow(g) {
   const runs = runsRoom(g), b = (text, cls) => `<button type="button" class="${cls}" data-g="${g.id}" data-room>${text}</button>`;
-  if (g.room) return `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>${runs ? `<p class="also">${b("Change the link", "link")}</p>` : ""}`;
+  if (g.room) return `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>${pnStatusLine(g)}`;
   if (!runs) return `<p class="also">Played on PokerNow. The Join button shows up here once the room's up.</p>`;
   const m = minutesInto(g), soon = m < mins(g.start);
   // iPhones only get alerts in the home-screen app
@@ -3354,11 +3386,91 @@ function roomRow(g) {
   return (g.date <= gameToday() ? b("<b>Start the room</b><span>PokerNow ›</span>", `tsbtn${m >= mins(g.start) - 30 ? " hot" : ""}`) : "") +
     (soon ? `<p class="also">${g.date <= gameToday() ? "" : "Played on PokerNow. "}Admins and the banker get an alert at ${fmtTime(g.start)} to start the room.${pushOffer() || ios}</p>` : "");
 }
+async function pnPost(body) {
+  const r = await fetch(API + "/games/rsvp", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) },
+    body: JSON.stringify(body),
+  });
+  const out = await r.json().catch(() => ({}));
+  if (r.status === 401) { rememberPin(null); throw new Error("Admin has ended on this device. Tap Admin to turn it back on."); }
+  if (!r.ok) throw new Error(out.error || "Sync failed");
+  if (out.games) games = out.games;
+  if (out.board) board = out.board;
+  render();
+  if (!out.board && out.diff?.length) refreshBoard();
+  return out;
+}
+async function pnSyncNow(g) {
+  toast("Syncing from PokerNow…");
+  try {
+    const out = await pnPost({ id: g.id, pnSync: "now" });
+    const n = out.diff?.length || 0, un = out.sync?.unmatched?.length || 0;
+    const msg = n ? `Synced ${n} ${n === 1 ? "player" : "players"} from PokerNow` : "Up to date with PokerNow";
+    toast(un ? `${msg} · ${un} to link` : msg);
+  } catch (e) { toast(e.message || "Couldn't sync"); }
+}
+async function pnTogglePause(g) {
+  const pause = !g.pnSync?.off;
+  try {
+    await pnPost({ id: g.id, pnSync: pause ? "pause" : "resume" });
+    toast(pause ? "PokerNow auto-sync paused" : "PokerNow auto-sync resumed");
+  } catch (e) { toast(e.message || "Couldn't update sync"); }
+}
+// Link unmatched PokerNow nicknames (or fix existing ones) and sync immediately.
+function pnSyncSheet(g) {
+  const s = g.pnSync || {}, un = s.unmatched || [], links = s.links || [];
+  const stat = (x) => `in ${usd(x.buyIn)}${x.inGame > 0 ? " · playing" : ` · out ${usd(x.buyOut)}`}`;
+  const rsvpNames = g.rsvps.map((r) => r.name);
+  const rowHtml = (x, val, nick, isLink = false) => `<li>
+    <div class="pnmeta"><b>${esc(nick)}</b><span>${stat(x)}</span></div>
+    <div class="pnrow"><input class="field" data-pnid="${esc(x.id)}" data-nick="${esc(nick)}" data-was="${esc(isLink ? val : "")}" type="text" placeholder="Player name" value="${esc(val || "")}" autocomplete="off" data-1p-ignore data-lpignore="true" maxlength="40" autocapitalize="words"></div>
+  </li>`;
+  openSheet(`<h2>PokerNow sync</h2><p class="sub">${esc(gameName(g))} · ${gameTime(g)}${s.at ? ` · synced ${ago(s.at)}` : ""}</p>
+    <form class="stack" autocomplete="off" novalidate>
+      ${un.length ? `<p class="pnsec">Needs linking (${un.length})</p><ul class="pnlist">${un.map((u) => rowHtml(u, u.guess || "", u.name, false)).join("")}</ul>` : `<p class="also" style="margin-top:0">All ${links.length} PokerNow ${links.length === 1 ? "player is" : "players are"} linked.</p>`}
+      ${links.length ? `<details class="pndet"${un.length ? "" : " open"}><summary>Linked players (${links.length})</summary><ul class="pnlist">${links.map((l) => rowHtml(l, l.name, l.nick, true)).join("")}</ul></details>` : ""}
+      <div class="chks"><button type="button" class="chk on" data-rem>Remember nicknames for future nights</button></div>
+      <button class="primary" type="submit">${un.length ? "Link & sync" : "Save & sync"}</button>
+      <button class="secondary" type="button" id="pnsyncnow">Sync now</button>
+      <p class="err" role="alert"></p></form>`, (root) => {
+    const f = root.querySelector("form"), rem = root.querySelector("[data-rem]");
+    const inputs = [...f.querySelectorAll("input[data-pnid]")];
+    inputs.forEach((inp) => suggestNames(inp, rsvpNames));
+    rem.onclick = () => rem.classList.toggle("on");
+    root.querySelector("#pnsyncnow").onclick = () => submitting(f, async () => {
+      const out = await pnPost({ id: g.id, pnSync: "now" });
+      const n = out.diff?.length || 0;
+      toast(n ? `Synced ${n} ${n === 1 ? "player" : "players"}` : "Up to date with PokerNow");
+    });
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const remember = rem.classList.contains("on"), send = [];
+      for (const inp of inputs) {
+        const val = canonName(inp.value), was = inp.dataset.was || "";
+        if (!was && val) send.push({ pnId: inp.dataset.pnid, name: val, nick: inp.dataset.nick, remember });
+        else if (was && lc(val) !== lc(was)) send.push({ pnId: inp.dataset.pnid, name: val || null, nick: inp.dataset.nick, remember });
+      }
+      if (!send.length) {
+        return submitting(f, async () => {
+          const out = await pnPost({ id: g.id, pnSync: "now" });
+          const n = out.diff?.length || 0;
+          toast(n ? `Synced ${n} ${n === 1 ? "player" : "players"}` : "Up to date with PokerNow");
+        });
+      }
+      submitting(f, async () => {
+        const out = await pnPost({ id: g.id, pnLinks: send });
+        const unLeft = out.sync?.unmatched?.length || 0;
+        toast(unLeft ? `Linked · ${unLeft} still to link` : "Linked & synced with PokerNow");
+      });
+    };
+  });
+}
 // Start the room: make it on PokerNow, then paste its link (pasting one saves it). Again later to change it or take it down.
 function roomSheet(g) {
   openSheet(`<h2>${g.room ? "Room link" : "Start the room"}</h2><p class="sub">${esc(gameName(g))} · ${gameTime(g)}</p>
     <form class="stack roomf" autocomplete="off" novalidate>
-      ${g.room ? "" : `<ol class="hsteps"><li><span>Open <a href="${POKERNOW}" target="_blank" rel="noopener">pokernow.com/start-game</a>, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
+      ${g.room ? "" : `<ol class="hsteps"><li><span>Open PokerNow, enter your nickname and tap <b>Create Game</b>.<small>Whoever makes the room hosts it: you let players in there.</small></span></li>
         <li><span>Copy the page's address, come back and paste it here.</span></li></ol>
       <a class="primary plinkbtn" href="${POKERNOW}" target="_blank" rel="noopener">Open PokerNow</a>`}
       <input class="field" name="room" type="text" inputmode="url" aria-label="The room's link" placeholder="Paste the room's link" value="${esc(g.room || "")}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
@@ -3369,7 +3481,7 @@ function roomSheet(g) {
     const send = (room) => submitting(f, async () => {
       await postGames(API + "/games/rsvp", "POST", { id: g.id, room }, !!pin);
       track(room ? "room_posted" : "room_removed");
-      toast(room ? "The room's up: everyone has the Join button" : "Link taken down");
+      toast(room ? "The room's up: Join button and PokerNow auto-sync are on" : "Link taken down");
     });
     f.onsubmit = (e) => {
       e.preventDefault();
@@ -3455,7 +3567,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) : ""}
+    ${g.online && !over ? roomRow(g) : g.online && over && !g.archived && g.room && runsRoom(g) ? pnStatusLine(g, true) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${waitBlock}
@@ -3597,6 +3709,9 @@ function gameClick(e) {
   else if (d.at) setArrival(g, d.at);
   else if (d.ci) checkIn(g, d.name || me, d.ci);
   else if (d.room !== undefined) roomSheet(g);
+  else if (d.pnsync !== undefined) pnSyncSheet(g);
+  else if (d.pnnow !== undefined) pnSyncNow(g);
+  else if (d.pnpause !== undefined) pnTogglePause(g);
   else if (d.join !== undefined) joinWait(g);
   else if (d.addwait !== undefined) waitSheet(g);
   else if (d.split !== undefined) splitSheet(g);

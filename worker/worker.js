@@ -21,7 +21,10 @@
 //   Who gets a seat is worked out from these, never stored (see seating below).
 // POST /api/games/rsvp { id, room: link | null } from that game's banker or an admin (their account is enough, Admin on or
 //   not): the PokerNow room an online game is played in. Someone makes it by hand (PokerNow checks for bots), and at the
-//   game's start the admins and the banker get an alert to, unless it's up already (see Store.alarm).
+//   game's start the admins and the banker get an alert to, unless it's up already (see Store.alarm). Once a room link is
+//   up, Store.alarm polls PokerNow's public ledger (players_sessions) while the game runs and syncs buy-ins and cash-outs.
+// POST /api/games/rsvp { id, pnSync: "now"|"pause"|"resume"|"preview" } or { id, pnLinks: [{ pnId, name, nick?, remember? }] }
+//   from that game's banker or an admin: sync now, pause/resume auto-sync, preview diff, or link PokerNow players to names.
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
 //   { move: { from, to, names } } to move people (with everything about them) from one game to another
 //   (archived ones too, so a night's results can go under the right table; both are posted again),
@@ -336,6 +339,8 @@ function tidy(nights) {
 // Games live in a Durable Object, which handles one request at a time: RSVPs sent at
 // the same moment all land instead of overwriting each other, as they could in KV.
 const GAMES = "games";
+const PN_ALIASES = "pnAliases"; // remembered PokerNow nickname (lowercase) → player name
+const PN_SYNC_MS = 30e3, PN_IDLE_MS = 300e3; // live poll interval (30s) and post-end idle poll interval (5m)
 const ZEROS = "zeros-back"; // zerosBack has run
 const BANKER_BACK = "banker-back"; // bankerBack has run
 const NUMBERS_OFF = "numbers-off"; // numbersOff has run
@@ -610,7 +615,7 @@ export class Store extends DurableObject {
   // → what post answers, or null when it isn't done yet.
   async settleIfDone(id) {
     const g = (await this.list()).find((x) => x.id === id);
-    if (!g?.banker || g.archived || g.settled?.final) return null;
+    if (!g?.banker || g.archived || g.settled?.final || g.pnSync?.unmatched?.length) return null;
     const banker = (r) => r.name.toLowerCase() === g.banker.toLowerCase();
     const played = g.rsvps.filter((r) => r.status === "in" && !banker(r) && (r.buys || r.out !== undefined));
     if (!played.length || (!g.later && !g.rsvps.every((r) => (r.ok || 0) >= (r.buys || 0)))) return null;
@@ -726,41 +731,160 @@ export class Store extends DurableObject {
     const { t, ...what } = w;
     return what;
   }
-  // ---------- an online game's room ----------
-  // The alarm is set for the next online game to start with no room up (looked at on every save), and then tells the
-  // admins and that game's banker to make one. Once a game, unless its start moves ("roomAsked": game id → that start).
-  async #roomAlarm(games) {
+  // ---------- an online game's room & PokerNow ledger sync ----------
+  // One Durable Object alarm serves both: (1) alerting admins and the banker at start time when an online game has no
+  // room link yet, and (2) polling PokerNow's public ledger (players_sessions) while an online game with a room link is
+  // running, updating buy-ins, cash-outs and leaderboard results automatically.
+  async #scheduleAlarm(games) {
     const now = Date.now(), asked = (await this.ctx.storage.get("roomAsked")) || {};
-    const next = Math.min(...games.filter((g) => needsRoom(g, now) && asked[g.id] !== startMs(g)).map(startMs));
-    const at = Number.isFinite(next) ? Math.max(now, next) : null, set = await this.ctx.storage.getAlarm();
+    const times = [];
+    for (const g of games) {
+      if (needsRoom(g, now) && asked[g.id] !== startMs(g)) times.push(startMs(g));
+      const nextSync = nextSyncMs(g, now);
+      if (nextSync !== null) times.push(nextSync);
+    }
+    const at = times.length ? Math.max(now + 1000, Math.min(...times)) : null, set = await this.ctx.storage.getAlarm();
     if (at === null) { if (set !== null) await this.ctx.storage.deleteAlarm(); }
-    else if (set !== at) await this.ctx.storage.setAlarm(at);
+    else if (set === null || Math.abs(set - at) > 2000) await this.ctx.storage.setAlarm(at);
   }
   async alarm() {
-    const now = Date.now(), all = await this.list(), was = (await this.ctx.storage.get("roomAsked")) || {};
+    const now = Date.now();
+    let all = await this.list();
+    const was = (await this.ctx.storage.get("roomAsked")) || {};
     const due = all.filter((g) => needsRoom(g, now) && startMs(g) <= now + 1000 && was[g.id] !== startMs(g));
     const asked = Object.fromEntries(all.filter((g) => !g.archived && was[g.id]).map((g) => [g.id, was[g.id]]));
     for (const g of due) asked[g.id] = startMs(g);
     await this.ctx.storage.put("roomAsked", asked); // first, so a retry doesn't ask twice
-    const accounts = await this.accounts(), people = (await this.board()).people;
-    for (const g of due) {
-      const who = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && samePerson(people, a.name, g.banker, accounts))));
-      const n = g.rsvps.filter((r) => r.status === "in").length, label = tableLabel(g, all);
-      await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `Start ${label ? `${label}'s` : "tonight's"} PokerNow room`,
-        body: `${n ? `${n} in` : "Nobody's in yet"}. Make the room, then paste its link here.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}?room` }).catch((e) => console.error("room alert", e));
+    if (due.length) {
+      const accounts = await this.accounts(), people = (await this.board()).people;
+      for (const g of due) {
+        const who = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && samePerson(people, a.name, g.banker, accounts))));
+        const n = g.rsvps.filter((r) => r.status === "in").length, label = tableLabel(g, all);
+        await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `Start ${label ? `${label}'s` : "tonight's"} PokerNow room`,
+          body: `${n ? `${n} in` : "Nobody's in yet"}. Make the room, then paste its link here.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}?room` }).catch((e) => console.error("room alert", e));
+      }
     }
-    await this.#roomAlarm(all);
+    const syncIds = all.filter((g) => {
+      const next = nextSyncMs(g, now);
+      return next !== null && next <= now + 1500;
+    }).map((g) => g.id);
+    for (const id of syncIds) {
+      const out = await this.syncPokerNow({ id, auto: true }).catch((e) => (console.error("pokernow sync", e), null));
+      if (out?.games) all = out.games;
+    }
+    await this.#scheduleAlarm(all);
   }
+  async #canRunRoom(g, as, host) {
+    return !!host || !!(as && (await this.isAdmin(as))) || !!(as && (await this.is(as, g.banker)));
+  }
+  async pnAliases() { return (await this.ctx.storage.get(PN_ALIASES)) || {}; }
   // Puts up (or takes down, null) the room an online game is played in. as: the signed-in account; host: Admin is on.
   // → { games } or { error, status }.
   async room({ id, room, as, host }) {
     const all = await this.list(), g = all.find((x) => x.id === id);
     if (!g) return { error: "That game is gone", status: 404 };
     if (g.archived) return ARCHIVED;
-    if (!host && !(as && (await this.isAdmin(as))) && !(await this.is(as, g.banker))) return { error: "Only an admin or the banker can put the room up", status: 403 };
+    if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can put the room up", status: 403 };
     if (!g.online) return { error: "This game is in person", status: 409 };
+    const changed = pokerNowId(g.room) !== pokerNowId(room);
     if (room) g.room = room; else delete g.room;
-    return { games: await this.#save(all) };
+    if (!room || changed) { delete g.pnMap; delete g.pnSync; }
+    let games = await this.#save(all);
+    if (room && pokerNowId(room)) {
+      const synced = await this.syncPokerNow({ id, as, host, auto: true }).catch(() => null);
+      if (synced?.games) games = synced.games;
+    }
+    return { games };
+  }
+  // Pause or resume PokerNow auto-sync on an online game. → { games } or { error, status }.
+  async setPnSync({ id, off, as, host }) {
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can change sync", status: 403 };
+    if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
+    g.pnSync = { ...(g.pnSync || {}), ...(off ? { off: true } : {}) };
+    if (!off) delete g.pnSync.off;
+    let games = await this.#save(all);
+    if (!off) {
+      const synced = await this.syncPokerNow({ id, as, host, auto: true }).catch(() => null);
+      if (synced?.games) games = synced.games;
+    }
+    return { games };
+  }
+  // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync.
+  // links: [{ pnId, name: string|null, nick?, remember? }]. → { games, board?, sync } or { error, status }.
+  async linkPokerNow({ id, links, as, host }) {
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can link players", status: 403 };
+    if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
+    const people = (await this.board()).people, accounts = await this.accounts(), d = deadOf(people, accounts);
+    const map = { ...(g.pnMap || {}) }, aliases = await this.pnAliases();
+    let aliasChanged = false;
+    for (const item of links) {
+      const pnId = typeof item?.pnId === "string" ? item.pnId.trim() : "";
+      if (!pnId || pnId.length > 40) return { error: "Bad player id", status: 400 };
+      if (item.name === null || item.name === "") {
+        delete map[pnId];
+        continue;
+      }
+      if (!isName(item.name) || !wordy(item.name)) return { error: `"${String(item.name || "").trim()}" isn't a name`, status: 400 };
+      const raw = capName(item.name.trim().replace(/\s+/g, " "));
+      if (isDeact(raw) || d.is(raw)) return { error: "That account is deactivated", status: 403 };
+      const f = findPerson(people, raw, {}, accounts);
+      const canon = f.p ? f.p.name : (g.rsvps.find((r) => samePerson(people, r.name, raw, accounts))?.name || raw);
+      map[pnId] = canon;
+      if (item.remember !== false && typeof item.nick === "string" && item.nick.trim() && item.nick.trim().length <= 60) {
+        aliases[item.nick.trim().toLowerCase()] = canon;
+        aliasChanged = true;
+      }
+    }
+    if (Object.keys(map).length) g.pnMap = map; else delete g.pnMap;
+    if (aliasChanged) await this.ctx.storage.put(PN_ALIASES, aliases);
+    await this.#save(all);
+    return this.syncPokerNow({ id, as, host });
+  }
+  // Fetch PokerNow's ledger and sync buy-ins and cash-outs onto this game (or preview without saving).
+  // auto: true from alarm/room save (skips permission check and respects paused state).
+  // → { games, board?, sync, preview? } or { error, status }.
+  async syncPokerNow({ id, as, host, auto = false, preview = false }) {
+    const initial = await this.list(), g0 = initial.find((x) => x.id === id);
+    if (!g0) return { error: "That game is gone", status: 404 };
+    if (g0.archived && !preview) return ARCHIVED;
+    if (!auto && !(await this.#canRunRoom(g0, as, host))) return { error: "Only an admin or the banker can sync", status: 403 };
+    if (!g0.online || !g0.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
+    if (auto && g0.pnSync?.off) return { games: initial };
+    const room = g0.room;
+    // Fetch outside any mutation so concurrent RSVPs never get overwritten.
+    const fetched = await fetchPokerNow(room);
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g || g.room !== room || (g.archived && !preview) || (auto && g.pnSync?.off)) return { games: all };
+    const now = Date.now();
+    if (fetched.error) {
+      if (preview) return { error: fetched.error, status: 502 };
+      g.pnSync = { ...(g.pnSync || {}), at: now, err: fetched.error };
+      const games = await this.#save(all);
+      return { games, sync: g.pnSync, error: auto ? undefined : fetched.error, status: auto ? undefined : 502 };
+    }
+    const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases();
+    const res = applyPokerNow(g, fetched.data, people, accounts, aliases, now, { dry: preview });
+    if (preview) return { preview: res };
+    g.pnSync = { ...(g.pnSync?.off ? { off: true } : {}), ...res.sync };
+    let games = await this.#save(all), board;
+    if (res.changed || res.boardDirty) {
+      if (!res.sync.unmatched.length) {
+        const settled = await this.settleIfDone(id).catch(() => null);
+        if (settled && !settled.error) { games = settled.games; board = settled.board; }
+      }
+      const cur = games.find((x) => x.id === id);
+      if (res.boardDirty || cur?.settled) {
+        const posted = await this.post({ id, live: true, host: true }).catch(() => null);
+        if (posted && !posted.error) { games = posted.games; board = posted.board; }
+      }
+    }
+    return { games, ...(board ? { board } : {}), sync: g.pnSync, diff: res.diff };
   }
   async list() {
     await this.fixSettled(); // cheap when nothing needs it
@@ -792,6 +916,9 @@ export class Store extends DurableObject {
       if (next.some((g, i) => g !== all[i])) { all = next; await this.ctx.storage.put(GAMES, all); }
     }
     await this.#seatCheck(all).catch((e) => console.error("seat check", e));
+    if (all.some((g) => nextSyncMs(g, now) !== null) && (await this.ctx.storage.getAlarm()) === null) {
+      await this.#scheduleAlarm(all).catch((e) => console.error("sync alarm", e));
+    }
     return all;
   }
   // A game nobody said I'm in to, alone on its night (most of the ones that go up every morning), is
@@ -804,7 +931,7 @@ export class Store extends DurableObject {
       .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)).slice(-300);
     await this.ctx.storage.put(GAMES, games);
     await this.#seatCheck(games).catch((e) => console.error("seat check", e));
-    await this.#roomAlarm(games).catch((e) => console.error("room alarm", e));
+    await this.#scheduleAlarm(games).catch((e) => console.error("room alarm", e));
     return games;
   }
   // → { games } or { error, status }. gone: the names the host crossed off. The sheet changes the game's
@@ -1589,7 +1716,8 @@ function keepTable(game, was, gone) {
   });
   const on = new Set(rsvps.map((r) => key(r.name))), joined = was.rsvps.filter((r) => !on.has(key(r.name)) && !off.has(key(r.name)));
   const { settled, hand, ...rest } = game;
-  return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}), ...(was.room && game.online ? { room: was.room } : {}) };
+  return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
+    ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -1654,6 +1782,272 @@ const startMs = (g) => atMs(g.date, g.start);
 const endMs = (g) => atMs(g.end <= g.start ? nextDay(g.date) : g.date, g.end);
 // An online game still to be played (or on now) with no room up.
 const needsRoom = (g, now) => !!g.online && !g.room && !g.archived && now < endMs(g);
+// When to next poll PokerNow's ledger for an online game, or null when polling isn't needed.
+function nextSyncMs(g, now) {
+  if (!g.online || !g.room || !pokerNowId(g.room) || g.archived || g.pnSync?.off) return null;
+  const start = startMs(g), end = endMs(g);
+  if (now < start - 3600e3) return start - 3600e3;
+  const interval = (g.pnSync?.inGame || 0) > 0 || now <= end + ARCHIVE_AFTER ? PN_SYNC_MS : PN_IDLE_MS;
+  const last = g.pnSync?.at || 0;
+  return last ? Math.max(now, last + interval) : now;
+}
+function pokerNowId(room) {
+  const m = typeof room === "string" && room.match(/pokernow\.(?:com|club)\/(?:clubs\/[\w-]+\/)?games\/([\w-]+)/i);
+  return m ? m[1] : null;
+}
+async function fetchPokerNow(room) {
+  const id = pokerNowId(room);
+  if (!id) return { error: "Not a PokerNow game link" };
+  let res;
+  try {
+    res = await fetch(`https://www.pokernow.com/games/${id}/players_sessions`, {
+      headers: { accept: "application/json, text/plain, */*", "user-agent": "Mozilla/5.0 (compatible; PokerSync/1.0)" },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch { return { error: "Couldn't reach PokerNow" }; }
+  if (!res.ok) return { error: `PokerNow returned ${res.status}` };
+  let data;
+  try { data = JSON.parse(await res.text()); } catch { return { error: "PokerNow didn't return a ledger" }; }
+  if (!data || typeof data !== "object" || !data.playersInfos || typeof data.playersInfos !== "object") {
+    return { error: "Unexpected PokerNow ledger format" };
+  }
+  return { data };
+}
+// Unique match helper: returns the single matching name (deduped by samePerson), or null.
+function uniqueName(candidates, pred, same) {
+  const hits = [];
+  for (const name of candidates) {
+    if (!pred(name)) continue;
+    if (!hits.some((h) => same(h, name))) hits.push(name);
+    if (hits.length > 1) return null;
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+// Match one PokerNow player to a person on this game/board with high confidence (no risky fuzzy auto-matches).
+function matchPokerNow(pn, g, people, accounts, aliases, same, canon) {
+  const nicks = [...new Set((pn.names || []).map((x) => (typeof x === "string" ? x.trim().replace(/\s+/g, " ") : "")).filter(Boolean))];
+  if (g.pnMap?.[pn.id]) return { name: canon(g.pnMap[pn.id]), via: "map", nicks };
+  for (const nick of nicks) {
+    const a = aliases[nick.toLowerCase()];
+    if (a) return { name: canon(a), via: "alias", nicks };
+  }
+  const rsvpNames = g.rsvps.map((r) => r.name);
+  const allBoardNames = people.flatMap((p) => [p.name, ...(p.aka || [])]);
+  for (const nick of nicks) {
+    const n = nick.toLowerCase();
+    // Exact match against game RSVPs, board names/aka, or accounts
+    const rExact = rsvpNames.find((x) => x.toLowerCase() === n);
+    if (rExact) return { name: canon(rExact), via: "exact", nicks };
+    const pExact = people.find((p) => [p.name, ...(p.aka || [])].some((a) => a.toLowerCase() === n));
+    if (pExact) return { name: pExact.name, via: "exact", nicks };
+    const aExact = accounts.find((a) => a.name.toLowerCase() === n);
+    if (aExact) return { name: canon(aExact.name), via: "exact", nicks };
+  }
+  for (const nick of nicks) {
+    const n = nick.toLowerCase();
+    // Unique first-name match among tonight's game RSVPs (e.g. "Sam" → "Sam Rivera")
+    if (!n.includes(" ") && n.length >= 2) {
+      const rFirst = uniqueName(rsvpNames, (x) => x.toLowerCase().split(" ")[0] === n, same);
+      if (rFirst) return { name: canon(rFirst), via: "first", nicks };
+    }
+    // Unique compact first-name + last-initial (e.g. "samr" → "Sam Rivera") on game or board
+    if (!n.includes(" ") && n.length >= 4) {
+      const compactHit = (x) => {
+        const parts = x.toLowerCase().split(" ");
+        return parts.length >= 2 && parts[0].length >= 3 && n === parts[0] + parts[parts.length - 1][0];
+      };
+      const cGame = uniqueName(rsvpNames, compactHit, same);
+      if (cGame) return { name: canon(cGame), via: "compact", nicks };
+      const cBoard = uniqueName(allBoardNames, compactHit, same);
+      if (cBoard) return { name: canon(cBoard), via: "compact", nicks };
+    }
+    // Existing unique board personOf (unique single word or "First L." across the whole board)
+    const p = personOf(people, nick, accounts);
+    if (p) return { name: p.name, via: "board", nicks };
+  }
+  return { name: null, via: null, nicks };
+}
+// Smart suggestion for an unmatched PokerNow nickname (shown to admins/banker for one-tap confirmation, never auto-applied).
+function guessPokerNow(nicks, g, people, taken, same, canon) {
+  const rsvpsFree = g.rsvps.map((r) => r.name).filter((n) => !taken.some((t) => same(t, n)));
+  const rsvpsAll = g.rsvps.map((r) => r.name);
+  const boardFree = people.map((p) => p.name).filter((n) => !taken.some((t) => same(t, n)));
+  const pools = [rsvpsFree, rsvpsAll, boardFree];
+  for (const nick of nicks) {
+    const clean = nick.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
+    if (!clean) continue;
+    const tokens = clean.split(/\s+/).filter(Boolean);
+    const rules = [
+      // 1. Initials match (e.g. "SR" → "Sam Rivera")
+      (x) => {
+        const w = x.toLowerCase().split(/\s+/).filter(Boolean);
+        if (w.length < 2) return false;
+        const init = w.map((t) => t[0]).join(""), fl = w[0][0] + w[w.length - 1][0];
+        return clean.length >= 2 && clean.length <= 4 && (clean === init || clean === fl);
+      },
+      // 2. First initial + last name in any token (e.g. "srivera pro" → "Sam Rivera")
+      (x) => {
+        const w = x.toLowerCase().split(/\s+/).filter(Boolean);
+        return w.length >= 2 && w[w.length - 1].length >= 2 && tokens.some((t) => t === w[0][0] + w[w.length - 1]);
+      },
+      // 3. Nickname is a substring (≥ 4 chars) of first or last name (e.g. "vera" in "Rivera")
+      (x) => {
+        const w = x.toLowerCase().split(/\s+/).filter(Boolean);
+        return clean.length >= 4 && w.some((part) => part.includes(clean));
+      },
+      // 4. First token starts a first or last name (≥ 3 chars)
+      (x) => {
+        const w = x.toLowerCase().split(/\s+/).filter(Boolean);
+        return tokens[0].length >= 3 && w.some((part) => part.startsWith(tokens[0]));
+      },
+    ];
+    for (const pool of pools) {
+      for (const rule of rules) {
+        const hit = uniqueName(pool, rule, same);
+        if (hit) return canon(hit);
+      }
+    }
+  }
+  return null;
+}
+// Applies PokerNow players_sessions data onto game g (mutating g unless dry: true).
+// PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents).
+function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } = {}) {
+  const b = g.buyin || 2000, d = deadOf(people, accounts);
+  const same = (a, b) => samePerson(people, a, b, accounts);
+  const canon = (raw) => {
+    const f = findPerson(people, raw, {}, accounts);
+    return f.p ? f.p.name : (g.rsvps.find((r) => same(r.name, raw))?.name || capName(raw.trim()));
+  };
+  const entries = Object.values(data.playersInfos || {}).filter((p) => p && typeof p === "object" && p.id);
+  const activeEntries = entries.filter((p) => (p.buyInSum || 0) > 0 || (p.buyOutSum || 0) > 0 || (p.inGame || 0) > 0 || (p.nitEscrow || 0) > 0);
+  // Pass 1: high-confidence matches
+  const matched = [], rawUnmatched = [];
+  for (const pn of activeEntries) {
+    const m = matchPokerNow(pn, g, people, accounts, aliases, same, canon);
+    if (m.name && !(d.is(m.name) && !g.rsvps.some((r) => same(r.name, m.name)))) matched.push({ pn, ...m });
+    else rawUnmatched.push({ pn, nicks: m.nicks });
+  }
+  // Aggregate by person (a player who rejoined with a second PokerNow ID sums cleanly)
+  const byPerson = [];
+  for (const item of matched) {
+    let agg = byPerson.find((x) => same(x.name, item.name));
+    if (!agg) byPerson.push((agg = { name: item.name, buyIn: 0, buyOut: 0, inGame: 0, nitEscrow: 0, items: [] }));
+    agg.buyIn += Math.round(item.pn.buyInSum || 0);
+    agg.buyOut += Math.round(item.pn.buyOutSum || 0);
+    agg.inGame += Math.round(item.pn.inGame || 0);
+    agg.nitEscrow += Math.round(item.pn.nitEscrow || 0);
+    agg.items.push(item);
+  }
+  const taken = byPerson.map((x) => x.name);
+  // Pass 2: build unmatched list with smart one-tap guesses
+  const unmatched = rawUnmatched.map(({ pn, nicks }) => {
+    const guess = guessPokerNow(nicks, g, people, taken, same, canon);
+    return {
+      id: pn.id, name: nicks[0] || pn.id,
+      buyIn: Math.round(pn.buyInSum || 0), buyOut: Math.round(pn.buyOutSum || 0),
+      inGame: Math.round((pn.inGame || 0) + (pn.nitEscrow || 0)), net: Math.round(pn.net || 0),
+      ...(guess ? { guess } : {}),
+    };
+  });
+  const links = matched.map(({ pn, name, via, nicks }) => ({
+    id: pn.id, nick: nicks[0] || pn.id, name, via,
+    buyIn: Math.round(pn.buyInSum || 0), buyOut: Math.round(pn.buyOutSum || 0),
+    inGame: Math.round((pn.inGame || 0) + (pn.nitEscrow || 0)), net: Math.round(pn.net || 0),
+  }));
+  const rsvps = dry ? g.rsvps.map((r) => ({ ...r, ...(r.log ? { log: [...r.log] } : {}) })) : g.rsvps;
+  const potInFlight = Math.round((data.buyInTotal || 0) - (data.buyOutTotal || 0) - (data.inGameTotal || 0) - (data.nitEscrowTotal || 0));
+  const prevZero = g.pnSync?.zero || {}, nextZero = {};
+  let changed = false, boardDirty = false;
+  const diff = [];
+  for (const agg of byPerson) {
+    let idx = rsvps.findIndex((r) => same(r.name, agg.name));
+    let r;
+    const before = idx >= 0 ? { in: Math.round((rsvps[idx].buys || 0) * b), cashed: rsvps[idx].cashed || 0, out: rsvps[idx].out, left: !!rsvps[idx].left } : null;
+    if (idx < 0) {
+      if (rsvps.length >= 60) continue;
+      r = { name: agg.name, status: "in", t: now, here: now };
+      rsvps.push(r);
+      idx = rsvps.length - 1;
+      changed = true;
+    } else {
+      r = rsvps[idx];
+      if (r.status !== "in") { r.status = "in"; r.t = r.t ?? now; changed = true; }
+    }
+    const isBanker = !!g.banker && same(r.name, g.banker);
+    const active = agg.inGame + agg.nitEscrow;
+    const curIn = Math.round((r.buys || 0) * b);
+    let rowChanged = !before;
+    if (curIn !== agg.buyIn) {
+      const targetBuys = agg.buyIn > 0 ? units(agg.buyIn / b) : 0;
+      const delta = units(targetBuys - (r.buys || 0));
+      if (targetBuys > 0) r.buys = targetBuys; else delete r.buys;
+      r.ok = isBanker ? (r.buys || 0) : Math.min(r.ok || 0, r.buys || 0);
+      if (!r.ok) delete r.ok;
+      if (delta) logged(r, now, { by: delta });
+      rowChanged = true;
+      if (r.out !== undefined) boardDirty = true;
+    }
+    if (active > 0) {
+      if (r.out !== undefined) {
+        // Bought back in after cashing out
+        if (r.paid) r.gave = cashOf(r);
+        if (r.left && now - r.left > HOLD) r.here = now;
+        r.here = r.here || now;
+        delete r.out; delete r.left; delete r.away; delete r.paid; delete r.less;
+        if (agg.buyOut > 0) r.cashed = agg.buyOut; else delete r.cashed;
+        if (!dry) reopen(g);
+        rowChanged = true;
+        boardDirty = true;
+      } else {
+        if (!r.here) { r.here = now; rowChanged = true; }
+        if (r.left || r.away) { delete r.left; delete r.away; rowChanged = true; }
+        if ((r.cashed || 0) !== agg.buyOut) {
+          if (agg.buyOut > 0) r.cashed = agg.buyOut; else delete r.cashed;
+          rowChanged = true;
+        }
+      }
+    } else {
+      // Cashed out / left the table (inGame === 0 && nitEscrow === 0).
+      // Mid-hand (potInFlight > 0), a seated player who just went all-in temporarily shows inGame === 0:
+      // wait one poll cycle before marking them cashed out so an all-in runout never flashes them as busted.
+      const zKey = r.name.toLowerCase();
+      if (r.out !== undefined && cashOf(r) === agg.buyOut) {
+        if (!r.left) { r.left = now; rowChanged = true; }
+      } else if (r.out === undefined && r.here && !r.left && potInFlight > 0 && !prevZero[zKey]) {
+        nextZero[zKey] = now;
+      } else {
+        let prevCashed = r.cashed || 0;
+        if (prevCashed > agg.buyOut) { delete r.cashed; prevCashed = 0; }
+        const newOut = agg.buyOut - prevCashed;
+        if (r.out !== undefined && r.out !== newOut) { delete r.paid; delete r.less; }
+        r.out = newOut;
+        r.here = r.here || now;
+        r.left = r.left || now;
+        delete r.away;
+        logged(r, now, { out: newOut });
+        rowChanged = true;
+        boardDirty = true;
+      }
+    }
+    if (rowChanged) {
+      changed = true;
+      diff.push({ name: r.name, before, after: { in: Math.round((r.buys || 0) * b), cashed: r.cashed || 0, out: r.out, active } });
+    }
+  }
+  const sync = {
+    at: now,
+    inGame: Math.round((data.inGameTotal || 0) + (data.nitEscrowTotal || 0)),
+    buyIn: Math.round(data.buyInTotal || 0),
+    buyOut: Math.round(data.buyOutTotal || 0),
+    players: activeEntries.length,
+    matched: matched.length,
+    unmatched,
+    links,
+    ...(Object.keys(nextZero).length ? { zero: nextZero } : {}),
+  };
+  return { changed, boardDirty, sync, diff };
+}
 const archiveDue = (g, now) => !g.archived && now > endMs(g) + (g.rsvps.some((r) => r.buys) && !g.settled?.final ? UNSETTLED_AFTER : ARCHIVE_AFTER);
 // Everyone still at the table leaves when it ended (now, if the admin ends it early; or when they
 // got there, if later); cash-outs stay.
@@ -1739,7 +2133,18 @@ function deadOf(people, accounts) {
 function hideIn(x, d) {
   if (Array.isArray(x)) return x.map((y) => hideIn(y, d));
   if (!x || typeof x !== "object") return x;
-  if (Array.isArray(x.rsvps)) return { ...x, rsvps: x.rsvps.map((r) => (d.is(r.name) ? { ...r, name: DEACT } : r)), ...(d.is(x.banker) ? { banker: DEACT } : {}), ...(d.is(x.chips) ? { chips: DEACT } : {}) };
+  if (Array.isArray(x.rsvps)) return {
+    ...x,
+    rsvps: x.rsvps.map((r) => (d.is(r.name) ? { ...r, name: DEACT } : r)),
+    ...(d.is(x.banker) ? { banker: DEACT } : {}),
+    ...(d.is(x.chips) ? { chips: DEACT } : {}),
+    ...(x.pnMap ? { pnMap: Object.fromEntries(Object.entries(x.pnMap).map(([k, v]) => [k, d.is(v) ? DEACT : v])) } : {}),
+    ...(x.pnSync ? { pnSync: { ...x.pnSync,
+      ...(x.pnSync.zero ? { zero: undefined } : {}),
+      ...(x.pnSync.links ? { links: x.pnSync.links.map((l) => (d.is(l.name) ? { ...l, name: DEACT } : l)) } : {}),
+      ...(x.pnSync.unmatched ? { unmatched: x.pnSync.unmatched.map((u) => (d.is(u.guess) ? { ...u, guess: DEACT } : u)) } : {}),
+    } } : {}),
+  };
   if (Array.isArray(x.people)) return { ...x, people: x.people.map((p) => (d.ids.has(p.id) ? { id: p.id, name: DEACT } : p)) };
   return { ...x, ...(x.games ? { games: hideIn(x.games, d) } : {}), ...(x.board ? { board: hideIn(x.board, d) } : {}) };
 }
@@ -1938,6 +2343,19 @@ async function games(req, env, path, v) {
       if (body.room !== null && !room) return json({ error: "That isn't a PokerNow room's link" }, 400);
       const out = await store(env).room({ id: body.id, room, as: v.name, host });
       return out.error ? json({ error: out.error }, out.status) : json(out.games);
+    }
+    if (body && body.pnSync !== undefined) {
+      if (!isId(body.id) || !["now", "pause", "resume", "preview"].includes(body.pnSync)) return json({ error: "Bad request" }, 400);
+      const s = store(env);
+      const out = body.pnSync === "pause" || body.pnSync === "resume"
+        ? await s.setPnSync({ id: body.id, off: body.pnSync === "pause", as: v.name, host })
+        : await s.syncPokerNow({ id: body.id, as: v.name, host, preview: body.pnSync === "preview" });
+      return out.error ? json({ error: out.error }, out.status || 400) : json(out);
+    }
+    if (body && Array.isArray(body.pnLinks)) {
+      if (!isId(body.id) || !body.pnLinks.length || body.pnLinks.length > 60) return json({ error: "Bad request" }, 400);
+      const out = await store(env).linkPokerNow({ id: body.id, links: body.pnLinks, as: v.name, host });
+      return out.error ? json({ error: out.error }, out.status || 400) : json(out);
     }
     if (body?.settle) {
       if (!isName(body.name) || !isId(body.id)) return json({ error: "Bad request" }, 400);
