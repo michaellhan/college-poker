@@ -894,7 +894,7 @@ export class Store extends DurableObject {
       if (now > end + 3600e3) continue;
       const h = rid && hosts[g.id]?.gameId === rid ? hosts[g.id] : null;
       if (h && now >= start - 1800e3 && now <= end + 1800e3) {
-        rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass });
+        rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
         wait = Math.min(wait, 3000); // a live room: top-ups and seat requests
       }
       if (!g.room && now < end) {
@@ -907,7 +907,7 @@ export class Store extends DurableObject {
         if (t.done || t.err) continue;
         const link = (g.pnSync?.links || []).find((l) => samePerson(people, l.name, t.name, accounts));
         jobs.push({ kind: "topup", gameId: g.id, topupId: t.id, name: t.name, cents: t.cents, ...(link ? { pnId: link.id, nick: link.nick } : {}),
-          roomId: rid, npt: h.npt, socketPass: h.socketPass });
+          roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
         wait = Math.min(wait, 1000);
       }
     }
@@ -916,6 +916,19 @@ export class Store extends DurableObject {
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
   // counts as a buy-in here once the ledger syncs. → { games } or { error, status }.
+  // TEMP one-off: host a room someone made by hand with the bot's PokerNow account (its Chrome is signed in).
+  async pnAdopt({ id, npt, socketPass, apt, end }) {
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g || !g.room || !pokerNowId(g.room)) return { error: "No room on that game", status: 404 };
+    if (end) g.end = end;
+    g.pnBot = true;
+    const hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
+    hosts[id] = { gameId: pokerNowId(g.room), npt, socketPass, ...(apt ? { apt } : {}), at: Date.now() };
+    await this.ctx.storage.put(PN_HOSTS, hosts);
+    await this.#save(all);
+    return { ok: true, id, date: g.date, start: g.start, end: g.end, room: g.room, pnBot: g.pnBot, buyin: g.buyin, pnSync: g.pnSync || null,
+      rsvps: g.rsvps.map((r) => ({ name: r.name, status: r.status, buys: r.buys, out: r.out, ok: r.ok })) };
+  }
   async pnTopup({ id, name, cents }) {
     const people = (await this.board()).people, accounts = await this.accounts(), now = Date.now();
     const all = await this.list(), g = all.find((x) => x.id === id);
@@ -948,6 +961,8 @@ export class Store extends DurableObject {
       const room = roomLink(r.room), rid = pokerNowId(r.room);
       const npt = typeof r.npt === "string" && r.npt.length > 0 && r.npt.length < 500 ? r.npt : "";
       const socketPass = typeof r.socketPass === "string" && r.socketPass.length > 0 && r.socketPass.length < 500 ? r.socketPass : "";
+      // signed in to PokerNow in the bot's Chrome: the account's cookie, which its host calls need for the room's owner
+      const apt = typeof r.apt === "string" && r.apt.length > 0 && r.apt.length < 500 ? r.apt : "";
       if (!room || !rid || !npt || !socketPass) return { error: "Bad room report", status: 400 };
       const all = await this.list(), g = all.find((x) => x.id === r.gameId);
       if (!g) return { error: "That game is gone", status: 404 };
@@ -956,7 +971,7 @@ export class Store extends DurableObject {
         g.room = room; delete g.pnMap; delete g.pnSync; g.pnBot = true;
         g.pnAuto = { n: (g.pnAuto?.n || 0) + 1, at: now, ok: true };
         const hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
-        hosts[g.id] = { gameId: rid, npt, socketPass, at: now };
+        hosts[g.id] = { gameId: rid, npt, socketPass, ...(apt ? { apt } : {}), at: now };
         await this.ctx.storage.put(PN_HOSTS, hosts);
         await this.#save(all);
         await this.syncPokerNow({ id: g.id, auto: true }).catch(() => null);
@@ -2465,6 +2480,12 @@ async function pnBotRoute(req, env, kind) {
   const key = env.PN_BOT_KEY || "", got = req.headers.get("x-pn-key") || "";
   if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
   if (kind === "next") return json(await store(env).pnNext());
+  if (kind === "adopt") {
+    let body;
+    try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400); }
+    const out = await store(env).pnAdopt(body);
+    return out.error ? json({ error: out.error }, out.status || 400) : json(out);
+  }
   let body;
   try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400); }
   const out = await store(env).pnReport(body);
@@ -2677,6 +2698,7 @@ const routes = {
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
     if (path.endsWith("/api/pn/next") && req.method === "GET") return pnBotRoute(req, env, "next");
     if (path.endsWith("/api/pn/report") && req.method === "POST") return pnBotRoute(req, env, "report");
+    if (path.endsWith("/api/pn/adopt") && req.method === "POST") return pnBotRoute(req, env, "adopt");
     // everything else in the API needs an approved account or the PIN
     const v = /\/api(\/|$)/.test(path) && (await viewer(req, env));
     if (v === null) return json({ error: "Sign in" }, 401);

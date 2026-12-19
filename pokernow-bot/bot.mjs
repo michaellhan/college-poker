@@ -145,12 +145,13 @@ async function makeRoom(owner) {
       while (Date.now() - t0 < 25000) {
         const m = page.url().match(/pokernow\.com\/games\/([\w-]+)/);
         if (m && made?.gameID === m[1] && made?.socketPass) {
-          const npt = (await ctx.cookies(`${POKERNOW}/`)).find((c) => c.name === "npt")?.value;
+          const jar = await ctx.cookies(`${POKERNOW}/`), npt = jar.find((c) => c.name === "npt")?.value;
+          const apt = jar.find((c) => c.name === "apt")?.value; // signed in to PokerNow: lets the account host its rooms
           if (npt) {
             for (const p of ctx.pages()) {
               if (p !== page && /\/games\/[\w-]+/.test(p.url())) await p.close().catch(() => {});
             }
-            return { ok: true, room: `${POKERNOW}/games/${m[1]}`, npt, socketPass: made.socketPass, roomId: m[1] };
+            return { ok: true, room: `${POKERNOW}/games/${m[1]}`, npt, ...(apt ? { apt } : {}), socketPass: made.socketPass, roomId: m[1] };
           }
         }
         await sleep(400);
@@ -169,11 +170,12 @@ async function makeRoom(owner) {
 }
 
 // ---------- host requests to PokerNow ----------
-async function pnPost(pathname, body, npt) {
+async function pnPost(pathname, body, session) {
+  const cookie = `npt=${session.npt}${session.apt ? `; apt=${session.apt}` : ""}`;
   try {
     const r = await fetch(POKERNOW + pathname, {
       method: "POST",
-      headers: { cookie: `npt=${npt}`, "content-type": "application/json", origin: POKERNOW, "user-agent": UA, accept: "application/json, text/plain, */*" },
+      headers: { cookie, "content-type": "application/json", origin: POKERNOW, "user-agent": UA, accept: "application/json, text/plain, */*" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10000),
     });
@@ -217,9 +219,9 @@ const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, see
 function closeSock(s) { try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
-  if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass)) { closeSock(s); socks.delete(r.gameId); s = null; }
+  if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), rupAt: 0, retryAt: 0, tries: 0 };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), rupAt: 0, retryAt: 0, tries: 0 };
     socks.set(r.gameId, s);
   }
   if (s.ws || now < s.retryAt) return;
@@ -262,7 +264,7 @@ function acceptPending(s) {
     if (now - (s.seen.get(p.id) || 0) < 10000) continue;
     s.seen.set(p.id, now);
     const stack = Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000;
-    pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s.npt).then((r) => {
+    pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s).then((r) => {
       log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status})`);
     });
   }
@@ -286,7 +288,7 @@ async function doTopup(job) {
   if (p.status === "requestedGameIngress") {
     // still waiting to be let in: let them in with their stack plus the top-up
     const stack = (Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000) + job.cents;
-    const r = await pnPost(`/games/${job.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, job.npt);
+    const r = await pnPost(`/games/${job.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, job);
     if (r.ok) return { ok: true, pnId: p.id };
     try { st = await socketState({ roomId: job.roomId, npt: job.npt, socketPass: job.socketPass }); } catch {}
     const again = Object.values(st?.players || {}).find((x) => x.id === p.id);
@@ -294,7 +296,7 @@ async function doTopup(job) {
     else return { ok: false, error: "PokerNow didn't let you in — try again in a moment" };
   }
   if (p.status !== "inGame" && p.status !== "waitingNextGameToEnter") return { ok: false, error: "Sit down at the PokerNow table first, then top up" };
-  const r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: job.cents, stackChangeMode: "add" }, job.npt);
+  const r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: job.cents, stackChangeMode: "add" }, job);
   if (!r.ok) return { ok: false, error: `PokerNow didn't add the chips${r.status ? ` (${r.status})` : ""} — try again` };
   return { ok: true, pnId: p.id };
 }
@@ -306,7 +308,7 @@ async function runRoomJob(job) {
   try { r = owner ? await makeRoom(owner) : { ok: false, error: "No owner name" }; }
   catch (e) { r = { ok: false, error: e.message }; }
   const payload = r.ok
-    ? { kind: "room", gameId: job.gameId, ok: true, room: r.room, npt: r.npt, socketPass: r.socketPass }
+    ? { kind: "room", gameId: job.gameId, ok: true, room: r.room, npt: r.npt, ...(r.apt ? { apt: r.apt } : {}), socketPass: r.socketPass }
     : { kind: "room", gameId: job.gameId, ok: false, error: String(r.error || "PokerNow didn't make the room").slice(0, 160) };
   state.reports.push({ payload, at: Date.now() });
   saveState();
