@@ -916,19 +916,6 @@ export class Store extends DurableObject {
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
   // counts as a buy-in here once the ledger syncs. → { games } or { error, status }.
-  // TEMP one-off: host a room someone made by hand with the bot's PokerNow account (its Chrome is signed in).
-  async pnAdopt({ id, npt, socketPass, apt, end }) {
-    const all = await this.list(), g = all.find((x) => x.id === id);
-    if (!g || !g.room || !pokerNowId(g.room)) return { error: "No room on that game", status: 404 };
-    if (end) g.end = end;
-    g.pnBot = true;
-    const hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
-    hosts[id] = { gameId: pokerNowId(g.room), npt, socketPass, ...(apt ? { apt } : {}), at: Date.now() };
-    await this.ctx.storage.put(PN_HOSTS, hosts);
-    await this.#save(all);
-    return { ok: true, id, date: g.date, start: g.start, end: g.end, room: g.room, pnBot: g.pnBot, buyin: g.buyin, pnSync: g.pnSync || null,
-      rsvps: g.rsvps.map((r) => ({ name: r.name, status: r.status, buys: r.buys, out: r.out, ok: r.ok })) };
-  }
   async pnTopup({ id, name, cents }) {
     const people = (await this.board()).people, accounts = await this.accounts(), now = Date.now();
     const all = await this.list(), g = all.find((x) => x.id === id);
@@ -2480,12 +2467,6 @@ async function pnBotRoute(req, env, kind) {
   const key = env.PN_BOT_KEY || "", got = req.headers.get("x-pn-key") || "";
   if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
   if (kind === "next") return json(await store(env).pnNext());
-  if (kind === "adopt") {
-    let body;
-    try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400); }
-    const out = await store(env).pnAdopt(body);
-    return out.error ? json({ error: out.error }, out.status || 400) : json(out);
-  }
   let body;
   try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400); }
   const out = await store(env).pnReport(body);
@@ -2698,7 +2679,6 @@ const routes = {
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
     if (path.endsWith("/api/pn/next") && req.method === "GET") return pnBotRoute(req, env, "next");
     if (path.endsWith("/api/pn/report") && req.method === "POST") return pnBotRoute(req, env, "report");
-    if (path.endsWith("/api/pn/adopt") && req.method === "POST") return pnBotRoute(req, env, "adopt");
     // everything else in the API needs an approved account or the PIN
     const v = /\/api(\/|$)/.test(path) && (await viewer(req, env));
     if (v === null) return json({ error: "Sign in" }, 401);
