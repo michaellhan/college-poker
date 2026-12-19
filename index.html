@@ -783,6 +783,12 @@ button.pnote { display: block; width: 100%; text-align: left; }
 /* while the game's on, it's the main thing on the card */
 .tsbtn.hot { margin-left: 0; height: 54px; border-radius: 14px; background: var(--fg); color: var(--bg); font-size: 16px; }
 .tsbtn.hot span { color: inherit; opacity: .65; }
+/* an online room's Join and Top up side by side */
+.pnrow { display: flex; gap: 10px; align-items: stretch; margin-top: 14px; }
+.pnrow .tsbtn { margin: 0; width: auto; }
+.pnrow .tsbtn.hot { flex: 1; min-width: 0; }
+.pnrow .tsbtn.tu { flex: none; justify-content: center; height: 54px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
+.pnrow .tsbtn.tu:disabled { opacity: .55; }
 /* the Christmas tournament: its line atop Games, and the champion's ornament */
 #games > .tsbtn:first-child, #games > .sqline:first-child { margin: 0 0 14px; }
 /* a square-up line atop Games, with × to hide it */
@@ -3364,25 +3370,29 @@ function pnStatusLine(g, over = false) {
   if (!g.room || g.archived) return "";
   const admin = !!pin, s = g.pnSync, un = s?.unmatched || [];
   const btn = (attr, text) => `<button type="button" class="link" data-g="${g.id}" ${attr}>${text}</button>`;
+  // players only hear about it when syncing is stopped; admins get the whole line and its controls
+  if (!admin) return s?.off ? '<p class="also">Auto-sync paused</p>' : "";
   const parts = [];
   if (s?.off) parts.push("Auto-sync paused");
-  else if (s?.err && admin) parts.push(`<span class="pnwarn">Sync error: ${esc(s.err)}</span>`);
+  else if (s?.err) parts.push(`<span class="pnwarn">Sync error: ${esc(s.err)}</span>`);
   else if (s?.at) parts.push(`Auto-syncing from PokerNow · ${ago(s.at)}`);
   else if (!over) parts.push("Auto-syncing from PokerNow");
-  if (admin) {
-    parts.push(btn("data-pnnow", "Sync now"));
-    if ((s?.links?.length || un.length) && !un.length) parts.push(btn("data-pnsync", "Player links"));
-    if (!over) parts.push(btn("data-pnpause", s?.off ? "Resume" : "Pause"));
-    if (!over) parts.push(btn("data-room", "Change the link"));
-  }
-  const linkBtn = admin && un.length
+  parts.push(btn("data-pnnow", "Sync now"));
+  if ((s?.links?.length || un.length) && !un.length) parts.push(btn("data-pnsync", "Player links"));
+  if (!over) parts.push(btn("data-pnpause", s?.off ? "Resume" : "Pause"));
+  if (!over) parts.push(btn("data-room", "Change the link"));
+  const linkBtn = un.length
     ? `<button type="button" class="tsbtn" data-g="${g.id}" data-pnsync><b>Link ${un.length} PokerNow ${un.length === 1 ? "player" : "players"}</b><span>${esc(un.map((u) => u.name).slice(0, 3).join(", "))}${un.length > 3 ? "…" : ""} ›</span></button>` : "";
   return linkBtn + (parts.length ? `<p class="also">${parts.join(" · ")}</p>` : "");
 }
 function roomRow(g) {
   const runs = runsRoom(g), m = minutesInto(g), soon = m < mins(g.start);
   const b = (text, cls) => `<button type="button" class="${cls}" data-g="${g.id}" data-room>${text}</button>`;
-  if (g.room) return `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>${pnStatusLine(g)}`;
+  if (g.room) {
+    const join = `<a class="tsbtn hot" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>↗</span></a>`;
+    const up = pnTopupBtn(g);
+    return (up ? `<div class="pnrow">${join}${up}</div>` : join) + pnTopupNote(g) + pnStatusLine(g);
+  }
   if (!runs) return `<p class="also">Played on PokerNow. ${soon ? `The room goes up here on its own at ${fmtTime(g.start)}.` : "The Join button shows up here once the room's up."}</p>`;
   // iPhones only get alerts in the home-screen app
   const ios = !pushOk() && homePhone() === "ios" && !navigator.standalone ? ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>' : "";
@@ -3394,16 +3404,32 @@ function roomRow(g) {
 // cashed out.
 const pnMine = (g) => (me ? rsvpOf(g, me) : null);
 const pnTopupOpen = (g) => g.online && g.room && g.pnBot && !g.archived;
-function pnTopupRow(g) {
+// What the Top up button and its note say: null unless this player can top up (in the game, not cashed out).
+function pnTopupState(g) {
   const r = pnMine(g);
-  if (!pnTopupOpen(g) || !r || r.status !== "in" || r.out !== undefined) return "";
+  if (!pnTopupOpen(g) || !r || r.status !== "in" || r.out !== undefined) return null;
   const last = [...(g.pnTopups || [])].reverse().find((t) => lc(t.name) === lc(r.name));
-  const st = last && Date.now() - last.at < 120e3
-    ? last.done ? `<p class="also">Added ${usd(last.cents)} to your PokerNow stack ✓</p>`
-      : last.err ? `<p class="also pnwarn">Top-up didn't go through: ${esc(last.err)}</p>`
-      : `<p class="also">Adding ${usd(last.cents)} to your PokerNow stack…</p>` : "";
-  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(r.name));
-  return `<button type="button" class="tsbtn" data-g="${g.id}" data-topup><b>Top up</b><span>${esc(link ? `${usd(link.inGame)} in chips · in for ${usd(link.buyIn)}` : "Add chips on PokerNow")} ›</span></button>${st}`;
+  const fresh = last && Date.now() - last.at < 120e3 ? last : null;
+  return { r, fresh, pend: !!fresh && !fresh.done && !fresh.err };
+}
+// Beside Join on PokerNow: "Adding…" while the bot is on it.
+function pnTopupBtn(g) {
+  const s = pnTopupState(g);
+  return s ? `<button type="button" class="tsbtn tu" data-g="${g.id}" data-topup${s.pend ? " disabled" : ""}><b>${s.pend ? "Adding…" : "Top up"}</b></button>` : "";
+}
+// How the last top-up went, for a couple of minutes after it was asked for.
+function pnTopupNote(g) {
+  const f = pnTopupState(g)?.fresh;
+  if (!f || (!f.done && !f.err)) return "";
+  return f.done ? `<p class="also">Added ${usd(f.cents)} to your stack ✓</p>`
+    : `<p class="also pnwarn">Top-up didn't go through: ${esc(f.err)}</p>`;
+}
+// Once the night has rolled past on the list there's no Join row, so Top up gets its own.
+function pnTopupRow(g) {
+  const s = pnTopupState(g);
+  if (!s) return "";
+  const link = (g.pnSync?.links || []).find((l) => lc(l.name) === lc(s.r.name));
+  return `<button type="button" class="tsbtn" data-g="${g.id}" data-topup${s.pend ? " disabled" : ""}><b>${s.pend ? "Adding…" : "Top up"}</b><span>${esc(link ? `${usd(link.inGame)} in chips · in for ${usd(link.buyIn)}` : "Add chips on PokerNow")} ›</span></button>${pnTopupNote(g)}`;
 }
 function topupSheet(g) {
   const r = pnMine(g), b = buyin(g), amts = [...new Set([b, 2 * b, 3 * b, 5 * b])].filter((c) => c >= 500 && c <= 50000);
@@ -3434,7 +3460,7 @@ function topupSheet(g) {
         const cur = games.find((x) => x.id === g.id);
         const t = [...(cur?.pnTopups || [])].reverse().find((x) => lc(x.name) === lc(who) && x.cents === pick && !x.done && !x.err);
         topupWatch = { gameId: g.id, name: who, cents: pick, topupId: t?.id || "", at: Date.now() };
-        toast(`Adding ${usd(pick)} to your PokerNow stack…`);
+        toast(`Adding ${usd(pick)} to your stack…`);
       });
     };
   });
@@ -3449,7 +3475,7 @@ function settleTopup() {
     [...tops].reverse().find((x) => lc(x.name) === lc(topupWatch.name) && x.cents === topupWatch.cents && x.at >= topupWatch.at - 2000);
   if (!t || (!t.done && !t.err)) return;
   topupWatch = null;
-  toast(t.done ? `Added ${usd(t.cents)} to your PokerNow stack ✓` : `Top-up didn't go through: ${t.err}`);
+  toast(t.done ? `Added ${usd(t.cents)} to your stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
 async function pnPost(body) {
   const r = await fetch(API + "/games/rsvp", {
@@ -3633,7 +3659,7 @@ function drawGameCard(g, solo = false) {
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
     ${g.online && !over ? roomRow(g) : g.online && over && !g.archived && g.room && pin ? pnStatusLine(g, true) : ""}
-    ${g.online ? pnTopupRow(g) : ""}
+    ${g.online && over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} coming later` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${waitBlock}

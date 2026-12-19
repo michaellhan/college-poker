@@ -1004,7 +1004,7 @@ export class Store extends DurableObject {
     const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases();
     const res = applyPokerNow(g, fetched.data, people, accounts, aliases, now, { dry: preview });
     if (preview) return { preview: res };
-    g.pnSync = { ...(g.pnSync?.off ? { off: true } : {}), ...res.sync };
+    g.pnSync = { ...(g.pnSync?.off ? { off: true } : {}), ...(g.pnSync?.adj ? { adj: g.pnSync.adj } : {}), ...res.sync };
     let games = await this.#save(all), board;
     if (res.changed || res.boardDirty) {
       if (!res.sync.unmatched.length) {
@@ -2073,6 +2073,14 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
     agg.nitEscrow += Math.round(item.pn.nitEscrow || 0);
     agg.items.push(item);
   }
+  // Manual corrections to PokerNow's ledger for this game (g.pnSync.adj, by person name in lower case): cents added to
+  // their buy-ins / cash-outs before anything else looks at them. A top-up taken back on PokerNow (remove chips) counts
+  // there as a cash-out, so its buy-in can be adjusted back here.
+  const adj = g.pnSync?.adj || {}, adjOf = (name) => adj[String(name).toLowerCase()] || null;
+  for (const agg of byPerson) {
+    const a = adjOf(agg.name);
+    if (a) { agg.buyIn = Math.max(0, agg.buyIn + Math.round(a.buyIn || 0)); agg.buyOut = Math.max(0, agg.buyOut + Math.round(a.buyOut || 0)); }
+  }
   const taken = byPerson.map((x) => x.name);
   // Pass 2: build unmatched list with smart one-tap guesses
   const unmatched = rawUnmatched.map(({ pn, nicks }) => {
@@ -2084,11 +2092,10 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
       ...(guess ? { guess } : {}),
     };
   });
-  const links = matched.map(({ pn, name, via, nicks }) => ({
-    id: pn.id, nick: nicks[0] || pn.id, name, via,
-    buyIn: Math.round(pn.buyInSum || 0), buyOut: Math.round(pn.buyOutSum || 0),
-    inGame: Math.round((pn.inGame || 0) + (pn.nitEscrow || 0)), net: Math.round(pn.net || 0),
-  }));
+  const links = matched.map(({ pn, name, via, nicks }) => {
+    const a = adjOf(name), buyIn = Math.max(0, Math.round(pn.buyInSum || 0) + Math.round(a?.buyIn || 0)), buyOut = Math.max(0, Math.round(pn.buyOutSum || 0) + Math.round(a?.buyOut || 0)), inGame = Math.round((pn.inGame || 0) + (pn.nitEscrow || 0));
+    return { id: pn.id, nick: nicks[0] || pn.id, name, via, buyIn, buyOut, inGame, net: inGame + buyOut - buyIn };
+  });
   const rsvps = dry ? g.rsvps.map((r) => ({ ...r, ...(r.log ? { log: [...r.log] } : {}) })) : g.rsvps;
   const potInFlight = Math.round((data.buyInTotal || 0) - (data.buyOutTotal || 0) - (data.inGameTotal || 0) - (data.nitEscrowTotal || 0));
   const prevZero = g.pnSync?.zero || {}, nextZero = {};
