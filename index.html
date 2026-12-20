@@ -5276,7 +5276,7 @@ function gameSheet(g) {
   // a new game goes on today, or the next day without a game
   let day = gameToday();
   while (games.some((x) => x.date === day)) day = shiftDate(day, 1);
-  const cur = g || { id: uid(), date: day, start: "21:00", end: "03:00", seats: 8, rsvps: [], banker: null, chips: null, later: true, online: onlineOn(day) }; // pay at the end unless set otherwise
+  const cur = g || { id: uid(), date: day, start: "21:00", end: "06:00", seats: 8, rsvps: [], banker: null, chips: null, later: true, online: onlineOn(day) }; // pay at the end unless set otherwise
   const rsvps = [...cur.rsvps], gone = new Set(); // gone: names crossed off here
   // Every buy-in on the table is counted at the game's buy-in: once people have bought in, changing it asks whether what
   // they're in for stays (the stakes changed) or is counted again at the new one (it was set wrong).
