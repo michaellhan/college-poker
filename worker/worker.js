@@ -698,7 +698,7 @@ export class Store extends DurableObject {
   // Seat alerts: subscriptions by account name (lowercase), and who was waiting / seated at each live table at the last look.
   async pushSave(name, sub) {
     const all = (await this.ctx.storage.get("push")) || {}, k = name.toLowerCase();
-    all[k] = [...(all[k] || []).filter((x) => x.endpoint !== sub.endpoint), { endpoint: sub.endpoint }].slice(-5);
+    all[k] = [...(all[k] || []).filter((x) => x.endpoint !== sub.endpoint), { endpoint: sub.endpoint, ...(sub.ios ? { ios: true } : {}) }].slice(-5);
     await this.ctx.storage.put("push", all); return { ok: true };
   }
   async pushDrop(name, endpoint) {
@@ -734,6 +734,17 @@ export class Store extends DurableObject {
     }
   }
   // What the alert an account just got is about (an hour at most): { title, body, tag, url }.
+  // For the page's "Get alerts on this iPhone": whether this account has alerts going to an iPhone (one saved before
+  // subscriptions said where they're from counts if it's Apple's push service), and whether it has
+  // ever opened the site as the home-screen app on an iPhone (the page says so with /api/me?app=1). Safari can't see the app
+  // itself, so without this an iPhone with the app on its home screen still got told to add it.
+  async homeApp(name, seen) {
+    const k = name.toLowerCase(), subs = (await this.ctx.storage.get("push")) || {};
+    let apps = (await this.ctx.storage.get("homeApps")) || {};
+    if (seen && !apps[k]) { apps = { ...apps, [k]: Date.now() }; await this.ctx.storage.put("homeApps", apps); }
+    const onPhone = (subs[k] || []).some((x) => x.ios ?? x.endpoint.startsWith("https://web.push.apple.com/"));
+    return { ...(onPhone ? { alerts: true } : {}), ...(apps[k] ? { homeApp: true } : {}) };
+  }
   async pushWhy(name) {
     const w = ((await this.ctx.storage.get("pushWhy")) || {})[name.toLowerCase()];
     if (!w || Date.now() - w.t > 36e5) return SEAT_ALERT;
@@ -2324,7 +2335,7 @@ async function accountRoutes(req, env, path) {
       return out.error ? json({ error: out.error }, out.status) : json(out.profile);
     }
     // each visit pushes the sign-in's expiry out again, so someone who keeps using the site stays signed in
-    const me = v.name ? { ...((await s.profiles()).find((p) => p.name === v.name) || { name: v.name }), ...((await s.isAdmin(v.name)) ? { isAdmin: true } : {}), ...((await s.isOwner(v.name)) ? { isOwner: true } : {}), ...((await s.adminAsked(v.name)) ? { adminAsk: await s.adminAsked(v.name) } : {}), ...pinOn } : { ...v, ...pinOn };
+    const me = v.name ? { ...((await s.profiles()).find((p) => p.name === v.name) || { name: v.name }), ...((await s.isAdmin(v.name)) ? { isAdmin: true } : {}), ...((await s.isOwner(v.name)) ? { isOwner: true } : {}), ...((await s.adminAsked(v.name)) ? { adminAsk: await s.adminAsked(v.name) } : {}), ...(await s.homeApp(v.name, new URL(req.url).searchParams.has("app"))), ...pinOn } : { ...v, ...pinOn };
     return token && !req.headers.get("x-pin") ? signedIn(me, token, req.url) : json(me);
   }
   if (path.endsWith("/api/profiles")) {
@@ -2674,7 +2685,7 @@ const routes = {
       if (!v.name) return json({ error: "Sign in with your account" }, 401);
       let body = {}; try { body = await req.json(); } catch {}
       const ep = typeof body?.endpoint === "string" && /^https:\/\//.test(body.endpoint) && body.endpoint.length < 1000 ? body.endpoint : null;
-      if (req.method === "POST") return ep ? json(await store(env).pushSave(v.name, { endpoint: ep })) : json({ error: "Bad request" }, 400);
+      if (req.method === "POST") return ep ? json(await store(env).pushSave(v.name, { endpoint: ep, ios: body.ios === true })) : json({ error: "Bad request" }, 400);
       if (req.method === "DELETE") return json(await store(env).pushDrop(v.name, ep));
       return json({ error: "Method not allowed" }, 405);
     }

@@ -2116,7 +2116,7 @@ async function pushOn() {
     await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(k.key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-    const r = await fetch(API + "/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    const r = await fetch(API + "/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint, ios: homePhone() === "ios" }) });
     if (!r.ok) throw new Error();
     localStorage.setItem("lb.push", "1"); toast("Notifications are on"); render();
   } catch { toast("Couldn't turn on notifications"); }
@@ -3394,8 +3394,11 @@ function roomRow(g) {
     return (up ? `<div class="pnrow">${join}${up}</div>` : join) + pnTopupNote(g) + pnStatusLine(g);
   }
   // Once it's up, everyone in or a maybe, the banker and the admins get an alert (see Store.roomUp).
-  // iPhones only get alerts in the home-screen app
-  const ios = !pushOk() && homePhone() === "ios" && !navigator.standalone ? ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>' : "";
+  // iPhones only get alerts in the home-screen app. Safari can't tell the app's on the home screen, so the server says
+  // whether this account has alerts on a device already (then they come, nothing to do) or has opened the app before.
+  const ios = pushOk() || homePhone() !== "ios" || inHomeApp() || account?.alerts ? ""
+    : account?.homeApp ? ' <button type="button" class="link" data-happ>Get alerts on this iPhone</button>'
+    : ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>';
   const told = runs || ["in", "maybe"].includes(pnMine(g)?.status) ? pushOffer() || ios : "";
   const when = `The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${told}`;
   if (!runs) return `<p class="also">${soon ? when : `Played on PokerNow. The Join button shows up here once the room's up.${told}`}</p>`;
@@ -3802,6 +3805,8 @@ function gameClick(e) {
   const sqx = e.target.closest("[data-sqx]"); if (sqx) return hideSquare(sqx.dataset.sqx);
   if (e.target.closest("[data-joinroom]")) return track("room_joined"); // a link of its own, in a new tab
   if (e.target.closest("[data-hsteps]")) return homeSteps("alerts");
+  if (e.target.closest("[data-happ]")) return openSheet(`<h2>Open ${esc(SITE.name)} from your home screen</h2><p class="sub">iPhones only send alerts to the home-screen app, not to Safari. Open it from its icon, then tap <b>Notify me</b>.</p>
+    <button class="primary" type="button" id="hsok">Got it</button>`, (root) => { root.querySelector("#hsok").onclick = closeSheet; });
   if (!inPage(e)) return;
   const b = e.target.closest("[data-g]"); if (!b) return;
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
@@ -5537,11 +5542,12 @@ async function identify() {
 }
 async function start() {
   if (SITE.down) return showGate(); // a brand-new site whose storage isn't up yet: "Starting up", which retries on its own
-  let r = await fetch(API + "/me", { cache: "no-store" }).catch(() => null);
+  const meUrl = API + "/me" + (inHomeApp() && homePhone() === "ios" ? "?app=1" : "");
+  let r = await fetch(meUrl, { cache: "no-store" }).catch(() => null);
   if (savedPin) { // remembered on this device, even if Admin's off: forgotten if it's been changed since; with nobody signed in, it's what lets the host in
     const u = await fetch(API + "/unlock", { method: "POST", headers: { "x-pin": savedPin } }).catch(() => null);
     if (u?.status === 401) rememberPin(null);
-    else if (u?.ok && r?.status === 401) r = await fetch(API + "/me", { cache: "no-store" }).catch(() => null);
+    else if (u?.ok && r?.status === 401) r = await fetch(meUrl, { cache: "no-store" }).catch(() => null);
   }
   if (r?.status === 401) { pinOn = !!(await r.json().catch(() => ({}))).pinOn; return showGate(); }
   if (r?.ok) { account = await r.json(); pinOn = !!account.pinOn; identify(); }
@@ -6408,6 +6414,12 @@ $("list").onclick = (e) => {
 };
 document.addEventListener("keydown", (e) => e.key === "Escape" && !$("modal").hidden && closeSheet());
 document.addEventListener("visibilitychange", () => !gated && document.visibilityState === "visible" && load(true));
+// Safari on an iPhone: coming back after opening the home-screen app (or turning alerts on there), drop the setup link.
+document.addEventListener("visibilitychange", async () => {
+  if (gated || document.visibilityState !== "visible" || !account?.name || homePhone() !== "ios" || inHomeApp() || account.alerts) return;
+  const m = await fetch(API + "/me", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (m && (!!m.alerts !== !!account.alerts || !!m.homeApp !== !!account.homeApp)) { account = { ...account, alerts: m.alerts, homeApp: m.homeApp }; homeBar(); render(); }
+});
 setInterval(() => !gated && document.visibilityState === "visible" && $("modal").hidden && load(true), 15000);
 // A top-up on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
 setInterval(() => {
@@ -6420,11 +6432,12 @@ setInterval(() => {
 // tapping it brings up the steps for that phone's browser, which also come up on their own once per phone. Not on a
 // table screen or the rules page.
 const HOME_TIP = "tp.homescreen", HOME_BAR = "tp.homebar", HOME_WEEK = SITE.homeTip || ["0000-01-01", "9999-12-31"];
+const inHomeApp = () => !!navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const homePhone = (ua = navigator.userAgent) => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : "";
 function homeTipOn() {
   const d = latestNight();
   if (d < HOME_WEEK[0] || d > HOME_WEEK[1] || !homePhone()) return false;
-  return !(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+  return !inHomeApp() && !account?.homeApp && !account?.alerts; // this account has the app on a phone already
 }
 function homeBar() {
   let off = false;
@@ -6454,7 +6467,7 @@ function homeSteps(from) {
   else if (/SamsungBrowser/.test(ua)) steps = [`Tap the menu <b>☰</b> at the bottom right`, `Tap <b>Add page to</b>, then <b>Home screen</b>`, `Tap <b>Add</b>`];
   else steps = [`Tap ${dots} at the top right`, `Tap <b>Add to Home screen</b><small>Or Install app.</small>`, `Tap <b>Add</b> or <b>Install</b>`];
   track("homescreen_tip_shown", { os, from });
-  openSheet(`<h2>Put ${esc(SITE.name)} on your home screen</h2><p class="sub">It opens like an app: one tap to RSVP, check in and see the board. Takes ten seconds.</p>
+  openSheet(`<h2>Put ${esc(SITE.name)} on your home screen</h2><p class="sub">${from === "alerts" ? "iPhones only send alerts to the home-screen app. Already there? Open it from its icon and tap <b>Notify me</b>." : "It opens like an app: one tap to RSVP, check in and see the board. Takes ten seconds."}</p>
     <ol class="hsteps">${steps.map((t) => `<li><span>${t}</span></li>`).join("")}</ol>
     <button class="primary" type="button" id="hsok">Got it</button>`, (root) => { root.querySelector("#hsok").onclick = closeSheet; });
 }
