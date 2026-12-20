@@ -3397,7 +3397,7 @@ function roomRow(g) {
   // iPhones only get alerts in the home-screen app. Safari can't tell the app's on the home screen, so the server says
   // whether this account has alerts on a device already (then they come, nothing to do) or has opened the app before.
   const ios = pushOk() || homePhone() !== "ios" || inHomeApp() || account?.alerts ? ""
-    : account?.homeApp ? ' <button type="button" class="link" data-happ>Get alerts on this iPhone</button>'
+    : account?.homeApp || saidHaveApp() ? ' <button type="button" class="link" data-happ>Get alerts on this iPhone</button>'
     : ' <button type="button" class="link" data-hsteps>Get alerts on this iPhone</button>';
   const told = runs || ["in", "maybe"].includes(pnMine(g)?.status) ? pushOffer() || ios : "";
   const when = `The room goes up on PokerNow by itself at ${fmtTime(g.start)}.${told}`;
@@ -3805,8 +3805,11 @@ function gameClick(e) {
   const sqx = e.target.closest("[data-sqx]"); if (sqx) return hideSquare(sqx.dataset.sqx);
   if (e.target.closest("[data-joinroom]")) return track("room_joined"); // a link of its own, in a new tab
   if (e.target.closest("[data-hsteps]")) return homeSteps("alerts");
-  if (e.target.closest("[data-happ]")) return openSheet(`<h2>Open ${esc(SITE.name)} from your home screen</h2><p class="sub">iPhones only send alerts to the home-screen app, not to Safari. Open it from its icon, then tap <b>Notify me</b>.</p>
-    <button class="primary" type="button" id="hsok">Got it</button>`, (root) => { root.querySelector("#hsok").onclick = closeSheet; });
+  if (e.target.closest("[data-happ]")) return openSheet(`<h2>Open ${esc(SITE.name)} from your home screen</h2><p class="sub">iPhones only send alerts to the home-screen app, not to Safari. Open it from its icon, then tap <b>Notify me</b>.</p>${REDO}
+    <button class="primary" type="button" id="hsok">Got it</button><button class="secondary" type="button" id="hsnone" style="margin-top:10px">It's not on my home screen</button>`, (root) => {
+    root.querySelector("#hsok").onclick = closeSheet;
+    root.querySelector("#hsnone").onclick = () => { try { localStorage.removeItem(HOME_HAVE); } catch {} render(); homeSteps("alerts"); };
+  });
   if (!inPage(e)) return;
   const b = e.target.closest("[data-g]"); if (!b) return;
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
@@ -6432,12 +6435,22 @@ setInterval(() => {
 // tapping it brings up the steps for that phone's browser, which also come up on their own once per phone. Not on a
 // table screen or the rules page.
 const HOME_TIP = "tp.homescreen", HOME_BAR = "tp.homebar", HOME_WEEK = SITE.homeTip || ["0000-01-01", "9999-12-31"];
-const inHomeApp = () => !!navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+const inHomeApp = () => !!navigator.standalone || ["standalone", "fullscreen", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches);
+// "It's already on my home screen" on the steps: Safari can't see the icon (one added with Open as Web App off opens
+// in Safari), so take their word for it on this device (only: another phone on the account may not have it) and stop asking.
+const HOME_HAVE = "tp.homehave";
+const saidHaveApp = () => { try { return !!localStorage.getItem(HOME_HAVE); } catch { return false; } };
+function haveApp() {
+  try { localStorage.setItem(HOME_HAVE, "1"); localStorage.setItem(HOME_TIP, latestNight()); } catch {}
+  closeSheet(); track("homescreen_have_it");
+  homeBar(); render();
+}
+const REDO = `<p class="sub" style="font-size:13px">Opens with Safari's address bar? Then it's a bookmark, which can't get alerts: press and hold the icon, Remove Bookmark, and add it again with <b>Open as Web App</b> on.</p>`;
 const homePhone = (ua = navigator.userAgent) => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : "";
 function homeTipOn() {
   const d = latestNight();
   if (d < HOME_WEEK[0] || d > HOME_WEEK[1] || !homePhone()) return false;
-  return !inHomeApp() && !account?.homeApp && !account?.alerts; // this account has the app on a phone already
+  return !inHomeApp() && !saidHaveApp() && !account?.homeApp && !account?.alerts; // this account has the app on a phone already
 }
 function homeBar() {
   let off = false;
@@ -6468,8 +6481,11 @@ function homeSteps(from) {
   else steps = [`Tap ${dots} at the top right`, `Tap <b>Add to Home screen</b><small>Or Install app.</small>`, `Tap <b>Add</b> or <b>Install</b>`];
   track("homescreen_tip_shown", { os, from });
   openSheet(`<h2>Put ${esc(SITE.name)} on your home screen</h2><p class="sub">${from === "alerts" ? "iPhones only send alerts to the home-screen app. Already there? Open it from its icon and tap <b>Notify me</b>." : "It opens like an app: one tap to RSVP, check in and see the board. Takes ten seconds."}</p>
-    <ol class="hsteps">${steps.map((t) => `<li><span>${t}</span></li>`).join("")}</ol>
-    <button class="primary" type="button" id="hsok">Got it</button>`, (root) => { root.querySelector("#hsok").onclick = closeSheet; });
+    <ol class="hsteps">${steps.map((t) => `<li><span>${t}</span></li>`).join("")}</ol>${ios ? REDO : ""}
+    <button class="primary" type="button" id="hsok">Got it</button>${ios ? '<button class="secondary" type="button" id="hshave" style="margin-top:10px">It\'s already on my home screen</button>' : ""}`, (root) => {
+    root.querySelector("#hsok").onclick = closeSheet;
+    root.querySelector("#hshave")?.addEventListener("click", haveApp);
+  });
 }
 
 showRules(onRules()); // /rules shows at once, before the sign-in check comes back
