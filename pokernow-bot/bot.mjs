@@ -231,7 +231,7 @@ function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0 };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
     socks.set(r.gameId, s);
   }
   if (s.ws || now < s.retryAt) return;
@@ -407,6 +407,30 @@ function shuffleEvery(gameId) {
   try { return Number(JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")).shuffle?.[gameId]) || 0; } catch { return 0; }
 }
 const act = (s, action) => { try { s.ws.send(`42["action",${JSON.stringify(action)}]`); } catch {} };
+// Taps Shuffle Seats SHUFFLE_TAPS times, reading the seats back after each tap, and logs how many players ended up
+// somewhere new. If nobody moved at all it goes round again (twice at most), then lets the game go on.
+const SHUFFLE_TAPS = 7;
+const seatsOf = (s) => new Map((s.state?.seats || []).map(([seat, id]) => [id, seat]));
+const movedFrom = (a, b) => [...b].filter(([id, seat]) => a.has(id) && a.get(id) !== seat).length;
+async function shuffleSeats(s) {
+  const first = seatsOf(s);
+  for (let round = 1; round <= 3; round++) {
+    let prev = seatsOf(s), changed = 0, taps = 0;
+    for (; taps < SHUFFLE_TAPS && s.state?.status === "waiting"; taps++) {
+      act(s, { type: "RS" });
+      await sleep(400);
+      s.rupAt = Date.now(); act(s, { type: "RUP" });
+      await sleep(500);
+      const cur = seatsOf(s);
+      if (movedFrom(prev, cur)) changed++;
+      prev = cur;
+    }
+    const moved = movedFrom(first, prev);
+    log("shuffle", s.gameId, `tapped ${taps} times, seats changed after ${changed}; ${moved} of ${prev.size} players in a new seat`);
+    if (changed || s.state?.status !== "waiting") return;
+  }
+  log("shuffle", s.gameId, "SEATS DID NOT MOVE");
+}
 function shuffleTick(s) {
   const st = s.state, now = Date.now();
   if (!st || s.ws?.readyState !== 1) return;
@@ -423,8 +447,13 @@ function shuffleTick(s) {
   }
   if (now - s.rupAt > 3000) { s.rupAt = now; act(s, { type: "RUP" }); }
   if (st.status === "waiting") {
-    if (!s.shuffledAt) { s.shuffledAt = now; act(s, { type: "RS" }); return log("shuffle", s.gameId, "shuffling seats"); }
-    if (now - s.shuffledAt < 4000 || now - s.startAt < 10000) return;
+    if (s.shuffling) return;
+    if (!s.shuffledAt) {
+      s.shuffling = true;
+      shuffleSeats(s).catch((e) => log("shuffle", s.gameId, "error:", e.message)).finally(() => { s.shuffling = false; s.shuffledAt = Date.now(); });
+      return;
+    }
+    if (now - s.shuffledAt < 1500 || now - s.startAt < 10000) return;
     s.startAt = now;
     pnPost(`/games/${s.roomId}/start-game`, {}, s).then((r) => {
       log("shuffle", s.gameId, r.ok ? "dealing again" : `not restarted (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);

@@ -16,7 +16,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   What the host changes after that stays. To change the defaults, put them all under `"game"` in `config.json`, by
   PokerNow's field names (see `GAME_DEFAULTS` in `bot.mjs`).
 - **Seat shuffles** — `"shuffle": { "<game id>": 30 }` in `config.json` reshuffles that game's seats every 30 minutes:
-  the bot stops the game after the hand, taps Shuffle Seats and starts it again.
+  the bot stops the game after the hand, taps Shuffle Seats 7 times, checks in the log that players moved, and starts it again.
 - **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before.
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
