@@ -9,11 +9,12 @@
 //            once START_MIN (6) players are seated: PokerNow waits for the host to do that, and nobody else can.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
+//   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty and the straddle); what the host changes after stays.
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
-// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile? })
-// State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, reports not yet delivered)
+// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game? })
+// State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, rooms set up, reports not yet delivered)
 // Logs:   stdout (launchd writes ~/Library/Logs/pokernow-bot.log).
 import fs from "node:fs";
 import path from "node:path";
@@ -49,8 +50,9 @@ const PROFILE = config.profile || path.join(DIR, "chrome-profile");
 function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
-    return { done: s.done && typeof s.done === "object" ? s.done : {}, reports: Array.isArray(s.reports) ? s.reports : [] };
-  } catch { return { done: {}, reports: [] }; }
+    return { done: s.done && typeof s.done === "object" ? s.done : {}, reports: Array.isArray(s.reports) ? s.reports : [],
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {} };
+  } catch { return { done: {}, reports: [], setUp: {} }; }
 }
 const state = loadState();
 function saveState() {
@@ -175,18 +177,19 @@ async function makeRoom(owner) {
 }
 
 // ---------- host requests to PokerNow ----------
-async function pnPost(pathname, body, session) {
+async function pnFetch(pathname, session, body) {
   const cookie = `npt=${session.npt}${session.apt ? `; apt=${session.apt}` : ""}`;
   try {
     const r = await fetch(POKERNOW + pathname, {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json", origin: POKERNOW, "user-agent": UA, accept: "application/json, text/plain, */*" },
-      body: JSON.stringify(body),
+      method: body ? "POST" : "GET",
+      headers: { cookie, ...(body ? { "content-type": "application/json" } : {}), origin: POKERNOW, "user-agent": UA, accept: "application/json, text/plain, */*" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(10000),
     });
     return { ok: r.ok, status: r.status, text: await r.text() };
   } catch (e) { return { ok: false, status: 0, text: e.message || "network error" }; }
 }
+const pnPost = (pathname, body, session) => pnFetch(pathname, session, body);
 const socketUrl = ({ roomId, socketPass }) =>
   `wss://www.pokernow.com/socket.io/?gameID=${roomId}&firstConnection=true&layout=d&sp=${encodeURIComponent(socketPass)}&EIO=3&transport=websocket`;
 const wsOpts = (npt) => ({ headers: { Origin: POKERNOW, Cookie: `npt=${npt}`, "User-Agent": UA } });
@@ -226,7 +229,7 @@ function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0 };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0 };
     socks.set(r.gameId, s);
   }
   if (s.ws || now < s.retryAt) return;
@@ -250,6 +253,7 @@ function syncRooms(rooms) {
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
     maybeStart(s); // the start's grace period ends between socket messages
     reportTable(s); // a held seat's time runs out between socket messages
+    if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
 function onSock(s, d) {
@@ -360,6 +364,34 @@ function maybeStart(s) {
     log("start", s.gameId, r.ok ? `dealt the first hand (${seated} seated)` : `not started (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     if (r.ok) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
   });
+}
+
+// ---------- the room's settings ----------
+// PokerNow's names: sevenDeuceBounty is chips (cents) from each player to a 7-2 winner (PokerNow Plus, so the owner's
+// account has to be signed in); aS lets the player left of the big blind straddle for 2 BB.
+const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true };
+const SETUP_TRIES = 5, SETUP_EVERY = 60000;
+async function roomConfigs(s) {
+  const r = await pnFetch(`/games/${s.roomId}/current_or_next_configs`, s);
+  try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; }
+}
+const hasDefaults = (c) => !!c && Object.entries(GAME_DEFAULTS).every(([k, v]) => c[k] === v);
+async function setUpRoom(s) {
+  if (state.setUp[s.roomId] || s.settingUp || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
+  s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
+  try {
+    let now = await roomConfigs(s), r = null;
+    if (now && !hasDefaults(now)) {
+      r = await pnPost(`/games/${s.roomId}/update_game`, { ...now, ...GAME_DEFAULTS }, s);
+      now = r.ok ? await roomConfigs(s) : null;
+    }
+    if (hasDefaults(now)) {
+      state.setUp[s.roomId] = true;
+      for (const k of Object.keys(state.setUp).slice(0, -100)) delete state.setUp[k];
+      saveState();
+      log("settings", s.gameId, "set", JSON.stringify(GAME_DEFAULTS));
+    } else log("settings", s.gameId, "not set", r ? `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}` : "- couldn't read them");
+  } finally { s.settingUp = false; }
 }
 
 // ---------- top-ups ----------
