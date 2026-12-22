@@ -38,7 +38,7 @@ That's it. A game for tonight goes up every morning, and people RSVP to it.
   when they cash out.
 - **Paying up**: by default people settle with the banker once, when they cash out. The game card lists who pays
   whom, with Venmo links.
-- **Leaderboard, Results, Stats**: by season (each month; December and January count as one).
+- **Leaderboard, Results, Stats**: by season (each calendar month).
 - **House rules**: `/rules`, the one page anyone can see without an account. Write your own in **Admin → Tools →
   Site settings** (until you do, it shows a sample set of rules).
 - **Admins**: in **Admin → Accounts**, tap someone, then **Make admin**. Only the owner can.

@@ -81,7 +81,7 @@ export const DEFAULT_CHIPS = [
 ];
 const fresh = () => ({
   v: 1, id: "christmas-2026", name: "Christmas Tournament", date: "", start: "19:00", place: "", note: "",
-  open: false, buyin: 2000, cap: 0, stack: 20000, late: 4, seats: 8,
+  open: false, buyin: 2000, cap: 0, stack: 20000, late: 4, seats: 10,
   levels: DEFAULT_LEVELS, chips: DEFAULT_CHIPS, directors: [], replyTo: "",
   entries: [], tables: [], drawn: 0, final: false, started: 0, ended: 0,
   clock: { i: 0, run: false, at: 0, left: DEFAULT_LEVELS[0].min * 60e3 },

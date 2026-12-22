@@ -10,7 +10,7 @@ workers_dev = true
 # The page (index.html, tournament.html) and its images are built into the worker, so a deploy is live at once.
 [[rules]]
 type = "Text"
-globs = ["**/*.html"]
+globs = ["**/*.html", "**/pickers.js"]
 fallthrough = true
 
 [[rules]]

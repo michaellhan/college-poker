@@ -5,9 +5,12 @@
 // (POST /api/pn/report):
 //   - room:  when an online game starts, make its PokerNow room in the site's Chrome profile (headed Chrome:
 //            PokerNow's Turnstile won't pass headless) and report the link and host session. The tab stays on the
-//            game, watching (not seated), and the bot accepts seat requests there.
+//            game, watching (not seated), and the bot accepts seat requests there and deals the first hand (Start Game)
+//            once START_MIN (6) players are seated: PokerNow waits for the host to do that, and nobody else can.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
+//   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
+//   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
 // Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile? })
 // State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, reports not yet delivered)
@@ -17,6 +20,8 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -215,13 +220,13 @@ function socketState(session, timeout = 8000) {
 // ---------- rooms the bot hosts: accept seat requests ----------
 // One socket per live room; when someone asks for a seat (requestedGameIngress), approve them with the stack they asked
 // for, like the host tapping Accept. (The owner isn't playing or watching, so nobody else would let them in.)
-const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries }
+const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries, startAt, seatedAt }
 function closeSock(s) { try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), rupAt: 0, retryAt: 0, tries: 0 };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0 };
     socks.set(r.gameId, s);
   }
   if (s.ws || now < s.retryAt) return;
@@ -243,6 +248,8 @@ function syncRooms(rooms) {
   for (const [id, s] of [...socks]) if (!want.has(id)) { closeSock(s); socks.delete(id); }
   for (const s of socks.values()) {
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
+    maybeStart(s); // the start's grace period ends between socket messages
+    reportTable(s); // a held seat's time runs out between socket messages
   }
 }
 function onSock(s, d) {
@@ -250,24 +257,109 @@ function onSock(s, d) {
   if (!d.startsWith("42")) return;
   let ev, payload;
   try { [ev, payload] = JSON.parse(d.slice(2)); } catch { return; }
-  if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; acceptPending(s); }
-  else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); }
+  if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; acceptPending(s); maybeStart(s); }
+  else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); maybeStart(s); }
   else if (ev === "gC" && payload) {
-    if (payload.players) { s.state = s.state || { players: {} }; s.state.players = s.state.players || {}; Object.assign(s.state.players, payload.players); acceptPending(s); }
+    if (payload.players) { s.state = s.state || { players: {} }; s.state.players = s.state.players || {}; Object.assign(s.state.players, payload.players); acceptPending(s); maybeStart(s); }
+    if ("requestedAddOns" in payload) { s.state = s.state || { players: {} }; s.state.requestedAddOns = payload.requestedAddOns; acceptPending(s); }
     if (Date.now() - s.rupAt > 2000) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
   } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120));
 }
 function acceptPending(s) {
   const now = Date.now();
-  for (const p of Object.values(s.state?.players || {})) {
-    if (p.status !== "requestedGameIngress" || !p.id) continue;
-    if (now - (s.seen.get(p.id) || 0) < 10000) continue;
-    s.seen.set(p.id, now);
-    const stack = Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000;
-    pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s).then((r) => {
-      log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+  reportTable(s);
+  // Rebuys: with Allow Rebuy on, a busted player's Rebuy waits in requestedAddOns ({ playerID: chips }) for the owner's
+  // Approve, and the table pauses for it. Approve it as asked, up to REBUY_MAX (more is left for the owner to decide).
+  for (const [id, value] of Object.entries(s.state?.requestedAddOns || {})) {
+    if (!Number.isInteger(value) || value <= 0) continue;
+    const key = `${id}:${value}`, last = s.addOns.get(key);
+    if (last && now - last < 10000) continue;
+    s.addOns.set(key, now);
+    const name = s.state.players?.[id]?.name || id;
+    if (value > REBUY_MAX) { if (!last) log("rebuy", s.gameId, name, value, "chips - over", REBUY_MAX, "so left for the owner"); continue; }
+    pnPost(`/api/games/${s.roomId}/resolve-requested-add-on`, { playerID: id, approved: true, value }, s).then((r) => {
+      log("rebuy", s.gameId, name, value, "chips", r.ok ? "approved" : `not approved (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     });
   }
+  if (s.addOns.size > 200) for (const [k, t] of s.addOns) if (now - t > 600e3) s.addOns.delete(k);
+}
+const REBUY_MAX = 50000; // $500, the most a top-up on the site can be
+
+// Seats go in the site's line: the bot tells the Worker who's seated and who's asking (when that changes, and every
+// TABLE_EVERY so a held seat's five minutes can run out), and lets in whoever the answer allows (Store.pnTable). A table
+// with no seat count lets everyone in, as before. A report that fails keeps the Worker's last answer (a seat held for
+// someone stays theirs) for GATE_KEEP; with no answer for longer than that, everyone gets in rather than nobody.
+const TABLE_EVERY = 15000, TABLE_GAP = 1500, GATE_KEEP = 5 * 60e3;
+// Whether this PokerNow player may be let in now, as far as the Worker last said: null when it never said (or not lately).
+function gateAllows(s, id) {
+  const g = s?.gate;
+  if (!g || Date.now() - g.at > GATE_KEEP) return null;
+  return !g.gate || g.allow.has(id);
+}
+const SEAT_STATUSES = new Set(["inGame", "waitingNextGameToEnter", "requestedGameIngress"]);
+function tablePlayers(s) {
+  return Object.values(s.state?.players || {}).filter((p) => p?.id && SEAT_STATUSES.has(p.status))
+    .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name : "", status: p.status }));
+}
+function reportTable(s, force = false) {
+  if (!s.state) return;
+  const players = tablePlayers(s), now = Date.now();
+  const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",");
+  if (s.tableBusy) { if (sig !== s.tableSig) s.tableAgain = true; return; }
+  if (!force && sig === s.tableSig && now - s.tableAt < TABLE_EVERY) return;
+  if (now - s.tableAt < TABLE_GAP) { s.tableAgain = true; return; } // syncRooms picks it up on the next round
+  s.tableBusy = true; s.tableAt = now; s.tableSig = sig; s.tableAgain = false;
+  api("/api/pn/report", { method: "POST", body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players }) })
+    .then(({ res, data }) => (res.ok && data?.ok ? data : null), () => null)
+    .then((out) => {
+      const asking = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
+      if (out) {
+        s.gate = { gate: !!out.gate, allow: new Set(Array.isArray(out.allow) ? out.allow : []), at: Date.now() };
+        s.seats = Number.isInteger(out.seats) && out.seats > 0 ? out.seats : 0; // a smaller table deals once it's full
+        maybeStart(s);
+      }
+      else if (asking.length && gateAllows(s, "") === null) log("seat", s.gameId, "no answer from the site - letting everyone in");
+      for (const p of asking) {
+        if (gateAllows(s, p.id) === false) {
+          if (!s.waitLogged.has(p.id)) { s.waitLogged.add(p.id); log("seat", s.gameId, p.name || p.id, "waiting: the seat is held for the site's line"); }
+          continue;
+        }
+        approve(s, s.state?.players?.[p.id] || p);
+      }
+    })
+    .finally(() => { s.tableBusy = false; if (s.tableAgain) reportTable(s); });
+}
+function approve(s, p) {
+  const now = Date.now();
+  if (now - (s.seen.get(p.id) || 0) < 10000) return;
+  s.seen.set(p.id, now);
+  s.waitLogged.delete(p.id);
+  const stack = Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000;
+  pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s).then((r) => {
+    log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+  });
+}
+
+// The first hand: PokerNow shows only the host a Start Game button (status "waiting", no hand dealt yet: no gN) and
+// deals nothing until it's tapped, and the players see "waiting for the owner" meanwhile. Once START_MIN players are
+// seated, start after a few seconds (so people sitting down together all make the first hand); PokerNow deals on by itself
+// after that, and later players join between hands. A momentary dip below START_MIN seated (a socket update mid-approval)
+// doesn't restart the wait: only the game starting does.
+const START_MIN = 6, START_GRACE_MS = 5000;
+function maybeStart(s) {
+  const st = s.state, now = Date.now();
+  if (!st) return;
+  if (st.gN || (st.status && st.status !== "waiting")) { s.seatedAt = 0; return; } // started
+  if (st.mode && st.mode !== "4fun" || st.nit?.active) return;
+  const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
+  if (seated < Math.max(2, Math.min(START_MIN, s.seats || START_MIN))) return; // (a table of fewer seats: once it's full)
+  if (!s.seatedAt) { s.seatedAt = now; log("start", s.gameId, seated, "seated - starting in", START_GRACE_MS / 1000, "s"); }
+  if (now - s.seatedAt < START_GRACE_MS || now - s.startAt < 10000) return;
+  s.startAt = now;
+  pnPost(`/games/${s.roomId}/start-game`, {}, s).then((r) => {
+    log("start", s.gameId, r.ok ? `dealt the first hand (${seated} seated)` : `not started (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    if (r.ok) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
+  });
 }
 
 // ---------- top-ups ----------
@@ -286,6 +378,9 @@ async function doTopup(job) {
   let p = find();
   if (!p) return { ok: false, error: "I couldn't find you at the PokerNow table — sit down with your name here as your PokerNow nickname, then try again" };
   if (p.status === "requestedGameIngress") {
+    // waiting for a seat the site's line hasn't given them yet (see reportTable): no getting in this way either
+    // (nor before the site has said who may sit, after a restart, say: it may be holding the seat for someone else)
+    if (gateAllows(socks.get(job.gameId), p.id) !== true) return { ok: false, error: "You're still waiting for a seat — top up once you're sitting at the PokerNow table" };
     // still waiting to be let in: let them in with their stack plus the top-up
     const stack = (Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000) + job.cents;
     const r = await pnPost(`/games/${job.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, job);
@@ -351,6 +446,24 @@ async function tick() {
   return Math.max(1000, Number(out.waitMs) || 15000);
 }
 
+// The mini's repo-sync updates this folder but doesn't restart the bot, so a pushed fix would otherwise wait for the
+// next reboot. Between ticks (never mid-job), exit if the code changed; launchd (KeepAlive) starts the new code, and
+// run.sh reinstalls dependencies if package-lock.json changed. Rooms and top-ups survive: sockets come back from
+// /api/pn/next and undelivered reports are in state.json.
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const codeHash = () => {
+  const h = createHash("sha1");
+  for (const f of ["bot.mjs", "package-lock.json", "run.sh"]) { try { h.update(fs.readFileSync(path.join(HERE, f))); } catch { h.update("-"); } }
+  return h.digest("hex");
+};
+const CODE = codeHash();
+let codeCheckedAt = Date.now();
+function codeChanged() {
+  if (Date.now() - codeCheckedAt < 30000) return false;
+  codeCheckedAt = Date.now();
+  return codeHash() !== CODE;
+}
+
 let stop = false;
 process.on("SIGTERM", () => { stop = true; });
 process.on("SIGINT", () => { stop = true; });
@@ -358,6 +471,7 @@ log("pokernow-bot starting →", BASE, "· profile", PROFILE);
 while (!stop) {
   let wait = 3000;
   try { wait = await tick(); } catch (e) { log("tick error:", e.stack || e.message); wait = 4000; }
+  if (codeChanged()) { log("code updated - restarting"); break; }
   for (let t = 0; t < wait && !stop; t += 200) await sleep(Math.min(200, wait - t));
 }
 for (const s of socks.values()) closeSock(s);

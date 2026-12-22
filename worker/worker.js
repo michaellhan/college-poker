@@ -23,12 +23,14 @@
 //   not): the PokerNow room an online game is played in. The bot on the mini (pokernow-bot/) makes it when the game starts
 //   and puts its link up by itself; an admin or the banker can still paste one instead. At the start the bot also gets the
 //   room's host session so it can let players in and add chips when they top up here; if the room isn't up a minute later
-//   the admins and the banker get an alert. Buy-ins and cash-outs only come from PokerNow's public ledger (players_sessions)
-//   when an admin syncs them.
+//   the admins and the banker get an alert. Buy-ins and cash-outs come from PokerNow's public ledger (players_sessions):
+//   synced by themselves once a minute while the game's on, and when an admin taps Sync now (Store.#syncLive).
 // POST /api/games/rsvp { id, pnSync: "now"|"preview" } or { id, pnLinks: [{ pnId, name, nick?, remember? }] }
 //   from an admin: sync now, preview diff, or link PokerNow players to names.
 // POST /api/games/rsvp { id, pnTopup: { name, cents } }: top a player up on PokerNow (the bot adds the chips with the host
 //   session; it counts as a buy-in here once they're in). See Store.pnTopup.
+// POST /api/games/rsvp { id, stacks: { name: cents | null } }: the banker or an admin counts the stacks at the table (see
+//   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the bot on the mini asks what to
 //   do and reports back (see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
@@ -44,7 +46,7 @@
 //   (paid out their cash-out less what they owe, or pays in the difference). Missing: buy-ins there count as paid.
 //   table: a game's name when there's more than one that night ("Table 2"); it's in the game's address.
 //   online: true for a game played on PokerNow instead of in person; room: its room there (a pokernow.com link).
-// A game for tonight, 9pm to 6am with 8 seats and pay at the end, goes up every morning unless that night already has one.
+// A game for tonight, 9pm to 6am with 10 seats and pay at the end, goes up every morning unless that night already has one.
 // POST /api/games/rsvp → no PIN, body { id, name, status, banker, chips, at }: sets
 //   that name's RSVP and when they'll get there (banker: true also signs them up to bank; an answer never drops it).
 //   Or body { id, name, bank: true|false }: banking that table or not, whatever their answer (the banker doesn't have to be in).
@@ -92,7 +94,8 @@
 //   One table at a time: whoever's in at a table (an RSVP, check-in, buy-in or switch) comes off that
 //   night's other open tables they haven't bought in at; a table they did buy in at keeps them, as left,
 //   so what they won or lost there still counts. Someone with buy-ins at another table has to cash
-//   out there first (409). Banking a table is apart from playing at it: the banker can be anyone, at
+//   out there first (409). Online tables are apart: someone can play two (or more) online tables that night at
+//   once, so sitting at one doesn't take them off another they're sitting at; only a switch moves them. Banking a table is apart from playing at it: the banker can be anyone, at
 //   another table or not playing at all, and keeps banking wherever they sit (their own chips, if they
 //   played there, go back into the bank they keep).
 //   Their night on the leaderboard is every table they played at, added up.
@@ -150,6 +153,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { DurableObject } from "cloudflare:workers";
 // The page itself, built into the worker (wrangler.toml's Text rule), so a deploy is live at once.
 import PAGE_HTML from "../index.html";
+// The site's own menus, calendar and time picker in place of the browser's, for both pages.
+import PICKERS_JS from "../pickers.js";
 // The home-screen icon and the link-preview image, built in too (wrangler.toml's Data rule).
 import ICON_PNG from "../icon.png";
 import PREVIEW_PNG from "../preview.png";
@@ -346,8 +351,21 @@ function tidy(nights) {
 // the same moment all land instead of overwriting each other, as they could in KV.
 const GAMES = "games";
 const PN_ALIASES = "pnAliases"; // remembered PokerNow nickname (lowercase) → player name
+const PN_EMPTY = "pnEmpty"; // the live sync: game id → { room, at (last look), sig (ledger when first seen empty), done (ledger it synced) }
+const PN_EMPTY_MS = 60e3; // how often an online game's ledger is synced while it's on
+const PN_TOPUP_QUIET = 30e3; // no automatic sync this soon after a top-up's chips went in (a ledger read just before would undo it)
+// A top-up whose chips went in but PokerNow's ledger doesn't show yet (it can take until the hand ends): each sync counts
+// them anyway, for up to this long, so it doesn't take them back. After that the ledger wins.
+const PN_TOPUP_LAG = 15 * 60e3;
 const PN_HOSTS = "pnHosts"; // PokerNow host sessions for rooms the bot made: game id → { gameId, npt, socketPass, at }
 const PN_TOPUP_MS = 90e3, PN_TOPUP_KEEP = 30, PN_TOPUP_MIN = 500, PN_TOPUP_MAX = 50000; // top-up wait, kept per game, $5–$500
+// Bought in and not cashed out: someone with a stack at the table (see Store.stacks).
+const inChips = (r) => !!r && r.status === "in" && (r.buys || 0) > 0 && r.out === undefined;
+const PN_STACK_KEEP = 3 * 60e3; // mid-hand, a sync keeps the stacks from between hands this long (see applyPokerNow)
+const STACK_PING = 60 * 60e3; // live (in-person) games: ping once per hour to update chip stacks
+const STACK_STALE = 45 * 60e3; // players whose stack is older than this (or unset) get the hourly ping
+const PN_HOLD = 5 * 60e3; // a seat that opens at a full online table is held this long for whoever's next in line (see pnTable)
+const PN_SEATS_MAX = 10; // a PokerNow table's seats
 const PN_ROOM_LEAD = 20e3; // the bot starts making the room this long before the start, so it's up by then
 const ROOM_GRACE = 75e3; // how long after the start the bot's room gets before admins and the banker are alerted
 const ZEROS = "zeros-back"; // zerosBack has run
@@ -381,7 +399,8 @@ const SW_JS = `const SEAT = ${JSON.stringify(SEAT_ALERT)};
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(clients.claim()));
 self.addEventListener("push", (e) => e.waitUntil(fetch("/api/push?why").then((r) => (r.ok ? r.json() : SEAT)).catch(() => SEAT)
-  .then((n) => self.registration.showNotification(n.title, { body: n.body, icon: "/icon.png", tag: n.tag, data: n.url }))));
+  .then((n) => self.registration.showNotification(n.title, { body: n.body, icon: "/icon.png", tag: n.tag, data: n.url,
+    ...(n.sticky ? { requireInteraction: true, renotify: true, vibrate: [300, 120, 300, 120, 600] } : {}) }))));
 self.addEventListener("notificationclick", (e) => {
   const url = e.notification.data || "/";
   e.notification.close();
@@ -713,6 +732,7 @@ export class Store extends DurableObject {
     const was = (await this.ctx.storage.get("seatSeen")) || {}, now = {}, tell = [];
     for (const g of all) {
       if (g.archived || !g.rsvps.some((r) => r.status === "in" && r.here)) continue;
+      if (pnGated(g)) continue; // the bot's PokerNow room: pnTable holds the seat and sends the alert
       const { seated, waiting } = seating(g), lc = (r) => r.name.toLowerCase();
       now[g.id] = waiting.map(lc);
       for (const r of seated) if (was[g.id]?.includes(lc(r))) tell.push(lc(r));
@@ -752,14 +772,18 @@ export class Store extends DurableObject {
     return what;
   }
   // ---------- an online game's room & PokerNow ledger sync ----------
-  // The Durable Object alarm tells admins and the banker (a minute after the start) when an online game still has no room
-  // link, in case the bot on the mini couldn't make it. PokerNow's ledger is only read onto a game when an admin taps
-  // Sync now (or links players): nothing syncs by itself.
+  // The Durable Object alarm handles two things:
+  // 1) Online games: tells admins and the banker (a minute after the start) when a game still has no room link.
+  // 2) Live (in-person) games: pings players with stale/unset stacks, the banker, and admins once per hour to update stacks.
   async #scheduleAlarm(games) {
-    const now = Date.now(), asked = (await this.ctx.storage.get("roomAsked")) || {};
+    const now = Date.now();
+    const asked = (await this.ctx.storage.get("roomAsked")) || {};
+    const stackPinged = (await this.ctx.storage.get("stackPinged")) || {};
     const times = [];
     for (const g of games) {
       if (needsRoom(g, now) && asked[g.id] !== startMs(g)) times.push(startMs(g) + ROOM_GRACE);
+      const stAt = stackPingAt(g, now, stackPinged);
+      if (stAt !== null) times.push(stAt);
     }
     const at = times.length ? Math.max(now + 1000, Math.min(...times)) : null, set = await this.ctx.storage.getAlarm();
     if (at === null) { if (set !== null) await this.ctx.storage.deleteAlarm(); }
@@ -773,14 +797,45 @@ export class Store extends DurableObject {
     const asked = Object.fromEntries(all.filter((g) => !g.archived && was[g.id]).map((g) => [g.id, was[g.id]]));
     for (const g of due) asked[g.id] = startMs(g);
     await this.ctx.storage.put("roomAsked", asked); // first, so a retry doesn't ask twice
-    if (due.length) {
+    const wasStack = (await this.ctx.storage.get("stackPinged")) || {};
+    const dueStacks = all.filter((g) => { const at = stackPingAt(g, now, wasStack); return at !== null && at <= now + 1000; });
+    const stackPinged = Object.fromEntries(all.filter((g) => !g.archived && wasStack[g.id]).map((g) => [g.id, wasStack[g.id]]));
+    for (const g of dueStacks) stackPinged[g.id] = now;
+    await this.ctx.storage.put("stackPinged", stackPinged); // first, so a retry doesn't ping twice
+    if (due.length || dueStacks.length) {
       const accounts = await this.accounts(), people = (await this.board()).people;
+      const same = (a, b) => samePerson(people, a, b, accounts);
       for (const g of due) {
-        const who = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && samePerson(people, a.name, g.banker, accounts))));
+        const who = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && same(a.name, g.banker))));
         const n = g.rsvps.filter((r) => r.status === "in").length, label = tableLabel(g, all);
         const why = g.pnAuto?.err ? `Auto-create failed (${String(g.pnAuto.err).slice(0, 120)}).` : "It's not up yet.";
-        await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `Start ${label ? `${label}'s` : "tonight's"} PokerNow room`,
-          body: `${n ? `${n} in` : "Nobody's in yet"}. ${why} Make the room, then paste its link here.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}?room` }).catch((e) => console.error("room alert", e));
+        await this.#alert(who.map((a) => a.name.toLowerCase()), { title: `${label ? `${label}'s` : "Tonight's"} PokerNow room isn't up`,
+          body: `${n ? `${n} in` : "Nobody's in yet"}. ${why} Check the bot on the mini.`, tag: "room-" + g.id, url: `/${gameSlug(g, all)}` }).catch((e) => console.error("room alert", e));
+      }
+      for (const g of dueStacks) {
+        const active = stackActive(g);
+        const stale = active.filter((r) => { const t = stackAtFor(g, r, same); return !t || now - t >= STACK_STALE; });
+        if (!stale.length) continue;
+        const label = tableLabel(g, all), slug = `/${gameSlug(g, all)}`;
+        const managers = accounts.filter((a) => a.status === "approved" && (a.admin || (g.banker && same(a.name, g.banker))));
+        const mgrKeys = new Set(managers.map((a) => a.name.toLowerCase()));
+        const players = accounts.filter((a) => a.status === "approved" && !mgrKeys.has(a.name.toLowerCase()) && stale.some((r) => same(a.name, r.name)));
+        if (managers.length) {
+          await this.#alert(managers.map((a) => a.name.toLowerCase()), {
+            title: "Update live stacks",
+            body: `${label ? `${label}: ` : ""}${stale.length} ${stale.length === 1 ? "player needs" : "players need"} a stack update. Tap to set stacks.`,
+            tag: "stacks-" + g.id,
+            url: `${slug}?stacks=1`,
+          }).catch((e) => console.error("stack alert", e));
+        }
+        if (players.length) {
+          await this.#alert(players.map((a) => a.name.toLowerCase()), {
+            title: "Update your stack",
+            body: `${label ? `${label}: ` : ""}Hourly check-in — tap to enter your chips.`,
+            tag: "stacks-" + g.id,
+            url: `${slug}?mystack=1`,
+          }).catch((e) => console.error("stack alert", e));
+        }
       }
     }
     await this.#scheduleAlarm(all);
@@ -813,7 +868,7 @@ export class Store extends DurableObject {
     const changed = pokerNowId(g.room) !== pokerNowId(room), first = !g.room && !!room;
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
-    if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; await this.#dropHost(id); }
+    if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; await this.#dropHost(id); }
     const games = await this.#save(all);
     if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
     return { games };
@@ -842,7 +897,7 @@ export class Store extends DurableObject {
       const f = findPerson(people, raw, {}, accounts);
       const canon = f.p ? f.p.name : (g.rsvps.find((r) => samePerson(people, r.name, raw, accounts))?.name || raw);
       map[pnId] = canon;
-      if (item.remember !== false && typeof item.nick === "string" && item.nick.trim() && item.nick.trim().length <= 60) {
+      if (item.remember !== false && typeof item.nick === "string" && item.nick.trim() && item.nick.trim().length <= 60 && !genericNick(item.nick)) {
         aliases[item.nick.trim().toLowerCase()] = canon;
         aliasChanged = true;
       }
@@ -876,7 +931,7 @@ export class Store extends DurableObject {
     const wantsLinks = all.some((g) => g.online && !g.archived && (g.pnTopups || []).some((t) => !t.done && !t.err));
     const people = wantsLinks ? (await this.board()).people : [], accounts = wantsLinks ? await this.accounts() : [];
     const jobs = [], rooms = [];
-    let wait = 60000; // nothing on: check back once a minute
+    let wait = 60000, basesChanged = false; // nothing on: check back once a minute
     for (const g of all) {
       if (!g.online || g.archived) continue;
       const start = startMs(g), end = endMs(g), rid = pokerNowId(g.room);
@@ -896,16 +951,54 @@ export class Store extends DurableObject {
       if (!waiting.length) continue;
       // which PokerNow player they are, from the ledger as it is now (only read: nothing on the game changes)
       const led = await fetchPokerNow(g.room).catch(() => null);
-      const links = [...(led?.data ? applyPokerNow(g, led.data, people, accounts, await this.pnAliases(), now, { dry: true }).sync.links : []).sort((a, b) => b.inGame - a.inGame), ...(g.pnSync?.links || [])];
+      const dryRun = led?.data ? applyPokerNow(g, led.data, people, accounts, await this.pnAliases(), now, { dry: true }) : null;
+      const links = [...(dryRun ? dryRun.sync.links : []).sort((a, b) => b.inGame - a.inGame), ...(g.pnSync?.links || [])];
       for (const t of waiting) {
+        // their PokerNow buy-ins before the bot adds the chips: the ledger has the top-up once it shows this plus its chips
+        // (only before the bot first gets the job: a ledger read after that may have the chips already)
+        if (t.base === undefined && !t.sent) { if (dryRun) t.base = dryRun.rawIn(t.name); else t.sent = true; basesChanged = true; }
         const link = links.find((l) => samePerson(people, l.name, t.name, accounts));
         jobs.push({ kind: "topup", gameId: g.id, topupId: t.id, name: t.name, cents: t.cents, ...(link ? { pnId: link.id, nick: link.nick } : {}),
           roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
         wait = Math.min(wait, 1000);
       }
     }
+    if (basesChanged) await this.#save(all);
     if (jobs.length) wait = Math.min(wait, 1000);
+    await this.#syncLive(all, now).catch((e) => console.error("pokernow sync", e));
     return { jobs, rooms, waitMs: Math.max(1000, wait), owner: this.env.OWNER || "" };
+  }
+  // PokerNow's ledger onto an online game by itself, once a minute from its start until it's archived, as an admin's
+  // Sync now would: buy-ins, who's still at the table and cash-outs follow PokerNow. Top-ups count as soon as their chips
+  // are in (pnReport), and the ledger has them too; a sync skips a game while a top-up is going through or just went in,
+  // so a ledger read from just before can't take it back. Once the table is empty (everyone left, no hand in play) it
+  // syncs that once, after it's still empty a minute later, and then leaves the game alone until someone sits back down.
+  // Checked from pnNext (the bot asks at least once a minute).
+  async #syncLive(all, now) {
+    const was = (await this.ctx.storage.get(PN_EMPTY)) || {}, seen = {};
+    let changed = false;
+    for (const g of all) {
+      if (!g.online || !g.room || g.archived || !pokerNowId(g.room) || now < startMs(g)) continue;
+      const e = was[g.id]?.room === g.room ? { ...was[g.id] } : { room: g.room };
+      seen[g.id] = e;
+      if (now - (e.at || 0) < PN_EMPTY_MS) continue;
+      if (topupBusy(g, now)) continue; // look again on the next ask
+      e.at = now; changed = true;
+      const led = await fetchPokerNow(g.room).catch(() => null), d = led?.data;
+      if (!d) { console.error("pokernow sync", g.id, led?.error || "no ledger"); continue; }
+      const buyIn = Math.round(d.buyInTotal || 0), buyOut = Math.round(d.buyOutTotal || 0);
+      const empty = buyIn > 0 && !Math.round(d.inGameTotal || 0) && !Math.round(d.nitEscrowTotal || 0) && buyOut >= buyIn;
+      const sig = `${buyIn}:${buyOut}`;
+      if (empty) {
+        if (e.done === sig) continue;
+        if (e.sig !== sig) { e.sig = sig; continue; } // empty: make sure it still is a minute from now
+      } else delete e.sig;
+      const out = await this.syncPokerNow({ id: g.id, host: true, auto: true, fetched: led }).catch((err) => (console.error("pokernow sync", g.id, err.stack || err), { error: err.message }));
+      if (out?.error) console.error("pokernow sync", g.id, out.error);
+      else console.log("pokernow sync", g.id, out?.skipped ? "skipped (top-up)" : `${out?.diff?.length || 0} changed, ${out?.sync?.unmatched?.length || 0} unmatched`);
+      if (empty && !out?.error && !out?.skipped) e.done = sig;
+    }
+    if (changed || Object.keys(was).some((id) => !seen[id])) await this.ctx.storage.put(PN_EMPTY, seen);
   }
   // Top up: a player on the site adds chips to their PokerNow stack (the bot adds them with the host session), and it
   // counts as a buy-in here once they're in (see pnReport). → { games } or { error, status }.
@@ -918,7 +1011,8 @@ export class Store extends DurableObject {
     if (now >= endMs(g)) return { error: "This game is over", status: 409 };
     const r = g.rsvps.find((x) => samePerson(people, x.name, name, accounts));
     if (!r || r.status !== "in") return { error: "You're not in this game", status: 409 };
-    if (r.out !== undefined) return { error: "You've cashed out of this game", status: 409 };
+    // busted ($0 out, as the sync marks a player with no chips left) can top up from their seat; cashed out with chips can't
+    if (r.out !== undefined && r.out !== 0) return { error: "You've cashed out of this game", status: 409 };
     if (!host && !(await this.is(as, r.name))) return { error: `Only ${r.name} can top up their stack`, status: 403 };
     if (!Number.isInteger(cents) || cents < PN_TOPUP_MIN || cents > PN_TOPUP_MAX) return { error: "Choose an amount between $5 and $500", status: 400 };
     const tops = (g.pnTopups || []).map((t) => (!t.done && !t.err && now - t.at > PN_TOPUP_MS ? { ...t, err: "PokerNow didn't answer in time — try again" } : t));
@@ -927,9 +1021,130 @@ export class Store extends DurableObject {
     g.pnTopups = tops.slice(-PN_TOPUP_KEEP);
     return { games: await this.#save(all) };
   }
+  // Stacks: admins or the banker can set any player's chip stack (one or all at once), and any signed-in player in chips
+  // at the table can set their own stack mid-game whenever. Per-player timestamps (t) keep buy-in adjustments accurate when
+  // one player updates without recounting everyone else. Online, PokerNow's ledger gives them on each sync (pnSync.stacks),
+  // and newer counts here still show. → { games } or { error, status }.
+  async stacks({ id, stacks, as, host }) {
+    const people = (await this.board()).people, accounts = await this.accounts(), now = Date.now();
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    const canAll = await this.#canRunRoom(g, as, host);
+    if (!canAll && !as) return { error: "Sign in to set your stack", status: 403 };
+    const prevAt = g.stacks?.at || now;
+    const c = { ...(g.stacks?.c || {}) };
+    const t = Object.fromEntries(Object.keys(c).map((k) => [k, g.stacks?.t?.[k] || prevAt]));
+    for (const [name, cents] of Object.entries(stacks)) {
+      const r = g.rsvps.find((x) => samePerson(people, x.name, name, accounts));
+      if (!r) return { error: `${name} isn't on this game`, status: 404 };
+      if (!canAll && !samePerson(people, as, r.name, accounts)) return { error: "You can only set your own stack", status: 403 };
+      for (const k of Object.keys(c)) if (samePerson(people, k, r.name, accounts)) { delete c[k]; delete t[k]; }
+      if (cents === null) continue;
+      if (!inChips(r)) return { error: `${r.name} isn't in for chips at the table`, status: 409 };
+      c[r.name] = cents;
+      t[r.name] = now;
+    }
+    // (anyone who's cashed out or gone since is left out)
+    for (const k of Object.keys(c)) if (!inChips(g.rsvps.find((x) => x.name === k))) { delete c[k]; delete t[k]; }
+    if (Object.keys(c).length) g.stacks = { at: now, ...(as ? { by: as } : {}), c, t }; else delete g.stacks;
+    return { games: await this.#save(all) };
+  }
+  // The bot's live look at a PokerNow room it hosts (whenever it changes, and every 15 seconds): who's in a seat and who's
+  // asking for one. At a table with a seat count (pnGated), seats go in the site's line: whoever's checked in here (Join
+  // waitlist) and isn't at the PokerNow table yet, first come first served. When a seat opens and someone's in line, it's
+  // held PN_HOLD for the first of them: an alert goes to their devices (and the page rings if it's open), and the bot
+  // lets only them into it. If they haven't sat down by then, they come off the waitlist (told so) and it's held for the
+  // next. Anyone else asking waits in PokerNow's queue meanwhile, and someone the site knows who asks while the table's
+  // full goes on the waitlist here by themselves. With nobody in line, anyone may take a free seat.
+  // → { ok, gate: false } (let everyone in, as before) or { ok, gate: true, allow: [PokerNow player ids to let in now] }.
+  async pnTable(r) {
+    const all = await this.list(), g = all.find((x) => x.id === r?.gameId), now = Date.now();
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (!pnGated(g) || pokerNowId(g.room) !== r.roomId || now >= endMs(g)) return { ok: true, gate: false };
+    const players = (Array.isArray(r.players) ? r.players.slice(0, 60) : [])
+      .filter((p) => p && typeof p.id === "string" && p.id && p.id.length < 40)
+      .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name.slice(0, 60) : "", status: typeof p.status === "string" ? p.status : "" }));
+    const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases(), d = deadOf(people, accounts);
+    const same = (a, b) => samePerson(people, a, b, accounts);
+    const canon = (raw) => { const f = findPerson(people, raw, {}, accounts); return f.p ? f.p.name : (g.rsvps.find((x) => same(x.name, raw))?.name || capName(raw.trim())); };
+    const who = (p) => matchPokerNow({ id: p.id, names: p.name ? [p.name] : [] }, g, people, accounts, aliases, same, canon).name || null;
+    const sat = players.filter((p) => p.status === "inGame" || p.status === "waitingNextGameToEnter");
+    const asking = players.filter((p) => p.status === "requestedGameIngress");
+    const satNames = sat.map(who).filter(Boolean), seated = (name) => satNames.some((n) => same(n, name));
+    const rowOf = (name) => g.rsvps.find((x) => same(x.name, name));
+    const line = () => g.rsvps.filter((x) => pnInLine(x) && !seated(x.name)).sort((a, b) => a.here - b.here);
+    let changed = false;
+    const told = [], missed = [], moved = [], holds = [];
+    const askingAs = (name) => asking.some((p) => { const n = who(p); return n && same(n, name); });
+    // holds that are done: taken (they're seated now), off the line, or run out: the next one's turn. Someone whose
+    // five minutes ran out goes off the waitlist, or to the back of it if they're still asking for a seat on PokerNow.
+    for (const h of g.pnHolds || []) {
+      const x = rowOf(h.name);
+      if (!x || !pnInLine(x) || seated(x.name)) { changed = true; continue; }
+      if (now - h.at >= PN_HOLD) {
+        changed = true; delete x.away;
+        if (askingAs(x.name)) { x.here = now; moved.push(x.name); continue; }
+        missed.push(x.name);
+        if (x.buys || x.out !== undefined) x.left = now; else delete x.here;
+        continue;
+      }
+      holds.push(h);
+    }
+    // a free seat for each in line, in order, till the free seats are all held
+    const free = Math.max(0, Math.min(g.seats, PN_SEATS_MAX) - sat.length);
+    // how many PokerNow seats are taken, players the site can't name too: the page's "full" (Join waitlist) goes by it
+    if (g.pnTaken !== sat.length) { g.pnTaken = sat.length; changed = true; }
+    for (const x of line()) {
+      if (holds.length >= free) break;
+      if (holds.some((h) => same(h.name, x.name))) continue;
+      holds.push({ name: x.name, at: now }); told.push(x.name); changed = true;
+    }
+    // a hold bound to a PokerNow player who's gone (asked from another device, say) takes their next request instead
+    for (const h of holds) if (h.pnId && !players.some((p) => p.id === h.pnId)) { delete h.pnId; changed = true; }
+    let open = free - holds.length; // more than 0 only once everyone in line has a seat held
+    const allow = [], asked = new Set(g.pnAsked || []);
+    for (const p of asking) {
+      const n = who(p);
+      // a hold lets one PokerNow player in: the first asking as them, then only that one (pnId) while it lasts
+      const h = n && holds.find((x) => same(x.name, n) && (!x.pnId || x.pnId === p.id));
+      if (h) { if (!h.pnId) h.pnId = p.id; if (!allow.includes(p.id)) allow.push(p.id); continue; }
+      if (n && holds.some((x) => same(x.name, n))) continue; // a second PokerNow player as the same person
+      if (open > 0) { allow.push(p.id); open--; continue; }
+      // the table's full (or its free seats are held): someone the site knows goes to the back of the line here
+      if (!n || d.is(n) || seated(n) || genericNick(p.name) || missed.some((m) => same(m, n))) continue;
+      // each PokerNow request puts them in line once: leaving the waitlist here sticks while that request still waits
+      if (asked.has(p.id)) continue;
+      asked.add(p.id);
+      const i = g.rsvps.findIndex((x) => same(x.name, n));
+      // (in line already; or still in for chips here, just up from their PokerNow seat: the ledger sync says so soon)
+      if (i >= 0 && (pnInLine(g.rsvps[i]) || (g.rsvps[i].status === "in" && g.rsvps[i].buys && g.rsvps[i].out === undefined))) continue;
+      if (i < 0 && g.rsvps.length >= 60) continue;
+      const was = i >= 0 ? g.rsvps[i] : null, row = tableAction(was, was?.name || n, { checkin: "here" }, now);
+      row.here = now; // the back of the line, whatever they had before
+      if (i >= 0) g.rsvps[i] = row; else g.rsvps.push(row);
+      changed = true;
+    }
+    const askedNow = asking.map((p) => p.id).filter((id) => asked.has(id)); // only requests still waiting
+    if (JSON.stringify(askedNow) !== JSON.stringify(g.pnAsked || [])) { if (askedNow.length) g.pnAsked = askedNow; else delete g.pnAsked; changed = true; }
+    const next = holds.length ? holds : undefined;
+    if (JSON.stringify(next) !== JSON.stringify(g.pnHolds)) changed = true;
+    if (next) g.pnHolds = next; else delete g.pnHolds;
+    if (changed) {
+      const games = await this.#save(all), url = `/${gameSlug(g, games)}`;
+      // to their account, whatever name they're on the game under (an alias, an old name)
+      const lc = (n) => { const a = accounts.find((x) => x.status === "approved" && same(x.name, n)); return (a ? a.name : n).toLowerCase(); };
+      if (told.length) this.ctx.waitUntil(this.#alert(told.map(lc), { title: "Your PokerNow seat is held", body: `A seat opened. Sit down on PokerNow within ${PN_HOLD / 60e3} minutes or it goes to the next person in line.`, tag: "seat-" + g.id, url, sticky: true }).catch((e) => console.error("seat alert", e)));
+      if (missed.length) this.ctx.waitUntil(this.#alert(missed.map(lc), { title: "Your held seat went to the next person", body: "You didn't sit down within 5 minutes, so you're off the waitlist. Tap Join waitlist on the game to get back in line.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
+      if (moved.length) this.ctx.waitUntil(this.#alert(moved.map(lc), { title: "Your held seat went to the next person", body: "You didn't sit down within 5 minutes, so you're at the back of the waitlist now.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
+      if (told.length || missed.length || moved.length) console.log("seat line", g.id, told.length ? `held for ${told.join(", ")}` : "", missed.length ? `missed: ${missed.join(", ")}` : "", moved.length ? `to the back: ${moved.join(", ")}` : "");
+    }
+    return { ok: true, gate: true, allow, seats: Math.min(g.seats, PN_SEATS_MAX) };
+  }
   // The bot's answer to a job: a room it made (or why not), or a top-up it did (or why not). → { ok: true } or { error, status }.
   async pnReport(r) {
     const now = Date.now();
+    if (r?.kind === "table") return this.pnTable(r);
     if (r?.kind === "room") {
       if (!r.ok) {
         const all = await this.list(), g = all.find((x) => x.id === r.gameId);
@@ -968,24 +1183,37 @@ export class Store extends DurableObject {
       if (t.done || (t.err && !r.ok)) return { ok: true };
       if (r.ok) { t.done = now; delete t.err; if (typeof r.pnId === "string" && r.pnId && r.pnId.length < 40) t.pnId = r.pnId; }
       else t.err = String(r.error || "Couldn't add the chips").slice(0, 160);
-      const p = r.ok && !g.archived && g.rsvps.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
+      // A sync since the top-up was asked for may already have these chips (and whatever happened to them after, such as
+      // losing them again), so a count here could be off: PokerNow has them now, so its ledger sets the row instead.
+      const synced = r.ok && !g.archived && (g.pnSync?.at || 0) >= t.at;
+      const p = r.ok && !g.archived && !synced && g.rsvps.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
       if (p) { // the chips are in: it's a buy-in here (a later Sync now sets the same total from PokerNow's ledger)
         const by = units(t.cents / (g.buyin || 2000));
+        // busted ($0 out) and bought back in: at the table again, as a sync would put them. Not for a real cash-out a
+        // sync recorded before this report came in: that already counts these chips, and the next sync sets the buy-ins.
+        if (p.out === 0) {
+          if (p.paid) p.gave = cashOf(p);
+          if (p.left && now - p.left > HOLD) p.here = now;
+          if (cashOf(p) > 0) p.cashed = cashOf(p);
+          delete p.out; delete p.left; delete p.away; delete p.paid; delete p.less;
+          reopen(g);
+        }
         p.buys = units((p.buys || 0) + by);
         if (g.banker && g.banker.toLowerCase() === p.name.toLowerCase()) p.ok = p.buys;
         if (!p.here) p.here = now;
         logged(p, now, { by });
       }
       await this.#save(all);
-      if (p && g.settled) await this.post({ id: g.id, live: true, host: true }).catch(() => null);
+      if (synced) await this.syncPokerNow({ id: g.id, host: true }).catch((e) => console.error("pokernow sync", g.id, e.stack || e));
+      else if (p && g.settled) await this.post({ id: g.id, live: true, host: true }).catch(() => null);
       return { ok: true };
     }
     return { error: "Unknown job", status: 400 };
   }
   // Fetch PokerNow's ledger and sync buy-ins and cash-outs onto this game (or preview without saving).
-  // Only when an admin asks for it.
-  // → { games, board?, sync, preview? } or { error, status }.
-  async syncPokerNow({ id, host, preview = false }) {
+  // When an admin asks for it, or auto: once a minute while the game's on (#syncLive, with the ledger it already read).
+  // → { games, board?, sync, preview? }, { games, skipped: true } (auto, a top-up came in meanwhile) or { error, status }.
+  async syncPokerNow({ id, host, preview = false, auto = false, fetched: got = null }) {
     const initial = await this.list(), g0 = initial.find((x) => x.id === id);
     if (!g0) return { error: "That game is gone", status: 404 };
     if (g0.archived && !preview) return ARCHIVED;
@@ -993,10 +1221,12 @@ export class Store extends DurableObject {
     if (!g0.online || !g0.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
     const room = g0.room;
     // Fetch outside any mutation so concurrent RSVPs never get overwritten.
-    const fetched = await fetchPokerNow(room);
+    const fetched = got || (await fetchPokerNow(room));
     const all = await this.list(), g = all.find((x) => x.id === id);
     if (!g || g.room !== room || (g.archived && !preview)) return { games: all };
     const now = Date.now();
+    // a top-up's chips that went in after this ledger was read: it would take them back (until the next sync)
+    if (auto && topupBusy(g, now)) return { games: all, skipped: true };
     if (fetched.error) {
       if (preview) return { error: fetched.error, status: 502 };
       g.pnSync = { ...(g.pnSync || {}), at: now, err: fetched.error };
@@ -1087,7 +1317,18 @@ export class Store extends DurableObject {
     }
     return { games: await this.#save([...all.filter((x) => x.id !== game.id), was ? keepTable(game, was, gone) : game]) };
   }
-  async remove(id) { return this.#save((await this.list()).filter((x) => x.id !== id)); }
+  // Deleting a game takes what it put on the board off that night too, so its wins and losses go with it: its record
+  // and results by hand, and for a table with no record that the page shows the rest of the night under, that too
+  // (see tableShare). keep: merging the table into the night instead, where everyone's results stay.
+  async remove(id, keep) {
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    // everything read and worked out before anything's written, so nothing in between can leave the game gone and its results not
+    const cur = keep || !g ? null : await this.board(), take = cur ? tableShare(cur, all, g) : {};
+    const next = Object.keys(take).length ? boardWithout(cur, g.date, take, all.filter((x) => x.date === g.date && x !== g), await this.accounts()) : null;
+    const games = await this.#save(all.filter((x) => x.id !== id));
+    if (next) await this.#saveBoard(cur, { ...next, rev: cur.rev + 1, updated: new Date().toISOString(), note: `Deleted a game ${dayLabel(g.date)}`.slice(0, 80) });
+    return games;
+  }
   // Just the banker (anyone: banking isn't a seat), pay at the end or the seats on one game, on what's saved now, so an RSVP
   // that came in a moment ago stays. → { games } or { error, status }.
   async setting({ id, banker, later, seats }) {
@@ -1100,13 +1341,13 @@ export class Store extends DurableObject {
     if (seats !== undefined) g.seats = seats;
     return { games: await this.#save(all) };
   }
-  // Tonight's game, 9pm to 6am with 8 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
+  // Tonight's game, 9pm to 6am with 10 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
   // so a game the host deletes stays deleted. Online from the date the settings say, if they do.
   async nightly(date) {
     const all = await this.list();
     const s = siteFrom(await this.siteStored(), this.env);
     if (all.some((g) => g.date === date) || !s.daily) return all;
-    return this.#save([...all, { id: rid(), date, start: "21:00", end: "06:00", seats: 8, rsvps: [], banker: null, chips: null, later: true, ...(s.online && date >= s.online ? { online: true } : {}) }]);
+    return this.#save([...all, { id: rid(), date, start: "21:00", end: "06:00", seats: 10, rsvps: [], banker: null, chips: null, later: true, ...(s.online && date >= s.online ? { online: true } : {}) }]);
   }
   // The admin ending a table now: archived as if its time had come. → { games } or { error, status }
   async end(id) {
@@ -1316,7 +1557,7 @@ export class Store extends DurableObject {
     const j = to.rsvps.findIndex((r) => r.name.toLowerCase() === lc), r = tableAction(to.rsvps[j], i >= 0 ? g.rsvps[i].name : name, { checkin: "here" }, now);
     if (j < 0) to.rsvps.push(r); else to.rsvps[j] = r;
     if (to.rsvps.length > 60) return { error: "Too many RSVPs", status: 400 };
-    const no = leaveOthers(all, to, r.name, now, mine);
+    const no = leaveOthers(all, to, r.name, now, mine, true);
     if (no) return no;
     return { games: await this.#save(all) };
   }
@@ -1438,8 +1679,13 @@ export class Store extends DurableObject {
     // posts again, so the board follows. Unless it was results entered by hand at a table (hand): those, and the
     // board's side of them, go back exactly as they were.
     const cur = await this.list(), all = structuredClone(cur), exact = !!u.b, touched = unGames(all, u.g, exact, skip);
-    const board = await this.board(), nb = exact ? unBoard(board, { p: [], n: u.b.n }, skip) : null;
-    const next = nb && { ...board, nights: tidy(nb.nights), rev: board.rev + 1, updated: new Date().toISOString(), note: "Undid a change from Activity" };
+    // a deleted game brought back, or one that came back taken off again: its results go on (or off) on top of what the
+    // night is now, and only when the game really did come back or go (a second click of the same Undo moves nothing)
+    const whole = u.g.filter((e) => e.was || e.added), moved = new Set(whole.filter((e) => !cur.some((g) => g.id === e.id) !== !all.some((g) => g.id === e.id))
+      .map((e) => (e.was || cur.find((g) => g.id === e.id)).date));
+    const ub = exact && whole.length ? { p: moved.size ? u.b.p : [], n: u.b.n.filter(([, bd, ad]) => moved.has(bd || ad)) } : u.b;
+    const board = await this.board(), nb = exact ? (whole.length ? unBoardAdd : unBoard)(board, { p: ub.p, n: ub.n }, skip) : null;
+    const next = nb && { ...board, people: nb.people, nights: tidy(nb.nights), rev: board.rev + 1, updated: new Date().toISOString(), note: "Undid a change from Activity" };
     const lines = [...gameChanges(cur, all), ...(next ? boardChanges(board, next) : [])];
     if (dry || !lines.length) return { lines, skip };
     const games = await this.#save(all);
@@ -1784,11 +2030,14 @@ function recorded(was, by, banker, now, paid = true) {
 // → null, or { error, status } when they still have chips out somewhere (nothing's saved then).
 // same: whether a name there is them, under any of their names ("Elizabeth Moore" at one table is "Liz Moore"
 // at the other); just the same spelling without it.
-function leaveOthers(all, g, name, now, same = (n) => n?.toLowerCase() === name.toLowerCase()) {
+// Online, two tables at once: someone sitting at another online table that night (checked in and not gone, or
+// with chips out there) stays there too, each table's results their own; only a switch (moving) takes them off it.
+function leaveOthers(all, g, name, now, same = (n) => n?.toLowerCase() === name.toLowerCase(), moving = false) {
   for (const x of all) {
     if (x === g || x.date !== g.date || x.archived) continue;
     const i = x.rsvps.findIndex((r) => same(r.name)), r = x.rsvps[i];
     if (!r) continue;
+    if (!moving && g.online && x.online && r.status === "in" && ((r.here && !r.left) || (r.buys && r.out === undefined))) continue;
     const where = tableLabel(x, all) || "the other table";
     const banks = same(x.banker); // still banks it from here (the banker never cashes out: they keep the bank)
     if (r.status === "in" && r.buys && r.out === undefined && !banks) return { error: `${r.name} has to cash out at ${where} first`, status: 409 };
@@ -1850,7 +2099,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -1914,7 +2163,40 @@ const startMs = (g) => atMs(g.date, g.start);
 // When a game ends (ms): the next morning if it ends past midnight.
 const endMs = (g) => atMs(g.end <= g.start ? nextDay(g.date) : g.date, g.end);
 // An online game still to be played (or on now) with no room up.
+// An online table in the bot's room with a seat count: its PokerNow seats go in the site's line (see Store.pnTable).
+const pnGated = (g) => !!(g.online && g.room && g.pnBot && g.seats && !g.archived);
+// In line for a PokerNow seat (when not at the PokerNow table): checked in here and not gone, and not still in for chips
+// at PokerNow (someone who just left the PokerNow table, before the ledger sync says so).
+const pnInLine = (x) => x.status === "in" && !!x.here && !x.left && !x.away && !(x.buys && x.out === undefined);
 const needsRoom = (g, now) => !!g.online && !g.room && !g.archived && now < endMs(g);
+// Live (in-person) games with players holding chips (at least one non-banker, so an already-wrapped table doesn't ping).
+function stackActive(g) {
+  if (g.online || g.archived) return [];
+  const active = g.rsvps.filter(inChips);
+  return active.some((r) => !g.banker || r.name.toLowerCase() !== g.banker.toLowerCase()) ? active : [];
+}
+function stackAtFor(g, r, same = (a, b) => a.toLowerCase() === b.toLowerCase()) {
+  const st = g.stacks;
+  if (!st?.c) return 0;
+  const k = Object.keys(st.c).find((n) => same(n, r.name));
+  return k === undefined ? 0 : (st.t?.[k] || st.at || 0);
+}
+function firstBuyAt(g, r) {
+  const e = (r.log || []).find((x) => x.by > 0 && x.t);
+  return Math.max(startMs(g), e ? e.t : startMs(g));
+}
+// When the next hourly live-stack ping should fire for g (ms), or null if not applicable.
+function stackPingAt(g, now, pinged) {
+  if (now >= endMs(g)) return null;
+  const active = stackActive(g);
+  if (!active.length) return null;
+  const oldest = Math.min(...active.map((r) => Math.max(stackAtFor(g, r), firstBuyAt(g, r))));
+  const at = Math.max(oldest, pinged[g.id] || 0) + STACK_PING;
+  return at < endMs(g) ? at : null;
+}
+// A top-up going through, or one whose chips went in within PN_TOPUP_QUIET and that has no base to tell from the ledger
+// whether it's there yet (see applyPokerNow): an automatic sync waits for it.
+const topupBusy = (g, now) => (g.pnTopups || []).some((t) => (!t.done && !t.err) || (t.done && t.base === undefined && now - t.done < PN_TOPUP_QUIET));
 function pokerNowId(room) {
   const m = typeof room === "string" && room.match(/pokernow\.(?:com|club)\/(?:clubs\/[\w-]+\/)?games\/([\w-]+)/i);
   return m ? m[1] : null;
@@ -1947,17 +2229,22 @@ function uniqueName(candidates, pred, same) {
   }
   return hits.length === 1 ? hits[0] : null;
 }
+// A nickname anyone could have ("guest", "Player 3"): linked for one night only, never remembered for future nights.
+const genericNick = (nick) => /^\s*(guest|player|user|anon|anonymous|unknown|test|me|you|host|owner|name|nickname|poker|pokernow)\s*[#-]?\s*\d*\s*$/i.test(String(nick || ""));
 // Match one PokerNow player to a person on this game/board with high confidence (no risky fuzzy auto-matches).
 function matchPokerNow(pn, g, people, accounts, aliases, same, canon) {
   const nicks = [...new Set((pn.names || []).map((x) => (typeof x === "string" ? x.trim().replace(/\s+/g, " ") : "")).filter(Boolean))];
   if (g.pnMap?.[pn.id]) return { name: canon(g.pnMap[pn.id]), via: "map", nicks };
-  for (const nick of nicks) {
+  // A nickname anyone could have ("guest") never matches by itself, not by a remembered nickname nor by a name on the
+  // board (someone with "Guest" among their names): only an admin's link for the night (pnMap, above) does.
+  const named = nicks.filter((n) => !genericNick(n));
+  for (const nick of named) {
     const a = aliases[nick.toLowerCase()];
     if (a) return { name: canon(a), via: "alias", nicks };
   }
   const rsvpNames = g.rsvps.map((r) => r.name);
   const allBoardNames = people.flatMap((p) => [p.name, ...(p.aka || [])]);
-  for (const nick of nicks) {
+  for (const nick of named) {
     const n = nick.toLowerCase();
     // Exact match against game RSVPs, board names/aka, or accounts
     const rExact = rsvpNames.find((x) => x.toLowerCase() === n);
@@ -1967,7 +2254,7 @@ function matchPokerNow(pn, g, people, accounts, aliases, same, canon) {
     const aExact = accounts.find((a) => a.name.toLowerCase() === n);
     if (aExact) return { name: canon(aExact.name), via: "exact", nicks };
   }
-  for (const nick of nicks) {
+  for (const nick of named) {
     const n = nick.toLowerCase();
     // Unique first-name match among tonight's game RSVPs (e.g. "Sam" → "Sam Rivera")
     if (!n.includes(" ") && n.length >= 2) {
@@ -2058,6 +2345,7 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
     let agg = byPerson.find((x) => same(x.name, item.name));
     if (!agg) byPerson.push((agg = { name: item.name, buyIn: 0, buyOut: 0, inGame: 0, nitEscrow: 0, items: [] }));
     agg.buyIn += Math.round(item.pn.buyInSum || 0);
+    agg.raw = agg.buyIn;
     agg.buyOut += Math.round(item.pn.buyOutSum || 0);
     agg.inGame += Math.round(item.pn.inGame || 0);
     agg.nitEscrow += Math.round(item.pn.nitEscrow || 0);
@@ -2070,6 +2358,17 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
   for (const agg of byPerson) {
     const a = adjOf(agg.name);
     if (a) { agg.buyIn = Math.max(0, agg.buyIn + Math.round(a.buyIn || 0)); agg.buyOut = Math.max(0, agg.buyOut + Math.round(a.buyOut || 0)); }
+  }
+  // Top-ups whose chips went in (pnReport) but aren't in the ledger yet: PokerNow's buy-ins for the player as they were
+  // just before (t.base, read as the bot was given the job) plus the top-up is what the ledger shows once it has them.
+  // Until then they count here as bought in and in their stack, so a busted player who topped up stays at the table.
+  const rawIn = (name) => byPerson.find((x) => same(x.name, name))?.raw || 0;
+  for (const t of g.pnTopups || []) {
+    if (!t.done || t.base === undefined || t.seen || t.lag) continue;
+    const agg = byPerson.find((x) => same(x.name, t.name));
+    if ((agg?.raw || 0) >= t.base + t.cents) { if (!dry) t.seen = now; continue; }
+    if (now - t.done > PN_TOPUP_LAG) { if (!dry) t.lag = now; continue; }
+    if (agg) { agg.buyIn += t.cents; agg.inGame += t.cents; }
   }
   const taken = byPerson.map((x) => x.name);
   // Pass 2: build unmatched list with smart one-tap guesses
@@ -2144,7 +2443,9 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
       // wait one poll cycle before marking them cashed out so an all-in runout never flashes them as busted.
       const zKey = r.name.toLowerCase();
       if (r.out !== undefined && cashOf(r) === agg.buyOut) {
-        if (!r.left) { r.left = now; rowChanged = true; }
+        // (not someone back on the waitlist since they cashed out: Join waitlist / I'm back after it, or pnTable)
+        const outAt = [...(r.log || [])].reverse().find((e) => e.out !== undefined)?.t || 0;
+        if (!r.left && !(outAt && r.here > outAt)) { r.left = now; rowChanged = true; }
       } else if (r.out === undefined && r.here && !r.left && potInFlight > 0 && !prevZero[zKey]) {
         nextZero[zKey] = now;
       } else {
@@ -2166,8 +2467,30 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
       diff.push({ name: r.name, before, after: { in: Math.round((r.buys || 0) * b), cashed: r.cashed || 0, out: r.out, active } });
     }
   }
+  // Someone the last sync credited with a PokerNow entry that now goes to someone else (relinked, or a "guest" an old
+  // remembered nickname gave them) and who has no entry of their own any more: what they had from PokerNow is taken back,
+  // or the same chips would count for two people.
+  const wasLinked = [...new Set((g.pnSync?.links || []).map((l) => l.name))];
+  for (const name of wasLinked) {
+    if (byPerson.some((x) => same(x.name, name))) continue;
+    const r = rsvps.find((x) => same(x.name, name));
+    if (!r || (!r.buys && r.out === undefined && !r.cashed)) continue;
+    const before = { in: Math.round((r.buys || 0) * b), cashed: r.cashed || 0, out: r.out, left: !!r.left };
+    if (r.out !== undefined || r.cashed) boardDirty = true;
+    if (r.buys) logged(r, now, { by: -r.buys });
+    delete r.buys; delete r.ok; delete r.cashed; delete r.out; delete r.paid; delete r.less; delete r.gave;
+    changed = true;
+    diff.push({ name: r.name, before, after: { in: 0, cashed: 0, out: undefined, active: 0 } });
+  }
+  // Each player's chips at the PokerNow table now (what the game card shows as their stack). Mid-hand the ledger leaves out
+  // what's in the pot, so a sync then keeps the stacks from between hands, unless they're over PN_STACK_KEEP old.
+  const fresh = Object.fromEntries(byPerson.filter((a) => a.inGame + a.nitEscrow > 0).map((a) => [a.name, a.inGame + a.nitEscrow]));
+  const prevStacks = g.pnSync?.stacks;
+  const stacks = potInFlight > 0 && prevStacks && now - prevStacks.at < PN_STACK_KEEP
+    ? { ...prevStacks, c: Object.fromEntries(Object.entries(prevStacks.c || {}).filter(([n]) => fresh[n] !== undefined)) } : { at: now, c: fresh };
   const sync = {
     at: now,
+    stacks,
     inGame: Math.round((data.inGameTotal || 0) + (data.nitEscrowTotal || 0)),
     buyIn: Math.round(data.buyInTotal || 0),
     buyOut: Math.round(data.buyOutTotal || 0),
@@ -2177,7 +2500,7 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
     links,
     ...(Object.keys(nextZero).length ? { zero: nextZero } : {}),
   };
-  return { changed, boardDirty, sync, diff };
+  return { changed, boardDirty, sync, diff, rawIn };
 }
 const archiveDue = (g, now) => !g.archived && now > endMs(g) + (g.rsvps.some((r) => r.buys) && !g.settled?.final ? UNSETTLED_AFTER : ARCHIVE_AFTER);
 // Everyone still at the table leaves when it ended (now, if the admin ends it early; or when they
@@ -2213,6 +2536,8 @@ function seating(g, now = Date.now()) {
   const at = (r) => r.here && !r.left, gone = (r) => r.away && now - r.away > HOLD, first = (a, b) => a.here - b.here;
   const here = ins.filter((r) => at(r) && !gone(r)).sort(first), lapsed = ins.filter((r) => at(r) && gone(r)).sort(first);
   const kept = lapsed.slice(0, Math.max(0, seats - here.length));
+  if (pnGated(g)) return { seated: [...here.filter((r) => !pnInLine(r)), ...kept].sort(first), waiting: here.filter(pnInLine),
+    coming: ins.filter((r) => !r.here).sort(plan), left: [...ins.filter((r) => r.left), ...lapsed.slice(kept.length)] };
   return { seated: [...here.slice(0, seats), ...kept].sort(first), waiting: here.slice(seats), coming: ins.filter((r) => !r.here).sort(plan),
     left: [...ins.filter((r) => r.left), ...lapsed.slice(kept.length)] };
 }
@@ -2274,12 +2599,19 @@ function hideIn(x, d) {
       ...(x.pnSync.zero ? { zero: undefined } : {}),
       ...(x.pnSync.links ? { links: x.pnSync.links.map((l) => (d.is(l.name) ? { ...l, name: DEACT } : l)) } : {}),
       ...(x.pnSync.unmatched ? { unmatched: x.pnSync.unmatched.map((u) => (d.is(u.guess) ? { ...u, guess: DEACT } : u)) } : {}),
+      ...(x.pnSync.stacks ? { stacks: hideStacks(x.pnSync.stacks, d) } : {}),
     } } : {}),
+    ...(x.stacks ? { stacks: hideStacks(x.stacks, d) } : {}),
     ...(x.pnTopups ? { pnTopups: x.pnTopups.map((t) => (d.is(t.name) ? { ...t, name: DEACT } : t)) } : {}),
+    ...(x.pnHolds ? { pnHolds: x.pnHolds.map((h) => (d.is(h.name) ? { ...h, name: DEACT } : h)) } : {}),
   };
   if (Array.isArray(x.people)) return { ...x, people: x.people.map((p) => (d.ids.has(p.id) ? { id: p.id, name: DEACT } : p)) };
   return { ...x, ...(x.games ? { games: hideIn(x.games, d) } : {}), ...(x.board ? { board: hideIn(x.board, d) } : {}) };
 }
+// Stacks ({ at, by?, c: { name: cents }, t?: { name: ms } }) with deactivated people's left out.
+const hideStacks = (st, d) => ({ ...st, ...(d.is(st.by) ? { by: DEACT } : {}),
+  c: Object.fromEntries(Object.entries(st.c || {}).filter(([n]) => !d.is(n))),
+  ...(st.t ? { t: Object.fromEntries(Object.entries(st.t).filter(([n]) => !d.is(n))) } : {}) });
 // Only Admin turned on (the PIN, an admin key or a host session) sees everyone's real name: an admin's account with
 // Admin off sees "Deactivated", like everyone else.
 const seesAll = async (env, v) => !!v?.admin;
@@ -2505,6 +2837,13 @@ async function games(req, env, path, v) {
       const out = await store(env).pnTopup({ id: body.id, name: t.name, cents: t.cents, as: v.name, host });
       return out.error ? json({ error: out.error }, out.status || 400) : json(out); // { games }, like the other PokerNow calls
     }
+    // { id, stacks: { name: cents | null } }: the banker (or an admin) counts everyone's chips at the table
+    if (body && body.stacks !== undefined) {
+      const st = body.stacks, list = st && typeof st === "object" && !Array.isArray(st) ? Object.entries(st) : null;
+      if (!isId(body.id) || !list || !list.length || list.length > 60 || !list.every(([n, c]) => isName(n) && (c === null || (Number.isInteger(c) && c >= 0 && c <= 1e7)))) return json({ error: "Bad request" }, 400);
+      const out = await store(env).stacks({ id: body.id, stacks: st, as: v.name, host });
+      return out.error ? json({ error: out.error }, out.status || 400) : json(out); // { games }, like the PokerNow calls
+    }
     if (body?.settle) {
       if (!isName(body.name) || !isId(body.id)) return json({ error: "Bad request" }, 400);
       const out = await store(env).post({ id: body.id, as: v.name, host });
@@ -2551,7 +2890,7 @@ async function games(req, env, path, v) {
     const no = await pinRefusal(req, env);
     if (no) return no;
     if (!body || typeof body !== "object") return json({ error: "Bad request" }, 400);
-    if (body.remove) return json(await store(env).remove(body.remove));
+    if (body.remove) return json(await store(env).remove(body.remove, body.keep === true));
     if (body.set) { // one setting on one game (the table screen's banker and pay links), leaving the rest as the server has it
       const { id, banker, later, seats } = body.set;
       if (!isId(id) || (banker !== undefined && banker !== null && !isName(banker)) || (later !== undefined && typeof later !== "boolean") ||
@@ -3057,7 +3396,7 @@ async function undoRoute(req, env, path) {
   if (e.undo.g) {
     const g = gamesPatch(before.games, after.games);
     await log(gameChanges(before.games, after.games).join("\n") || out.lines.join("\n"),
-      undoOf({ g, b: g?.some((x) => x.f?.hand) && boardPatch(before.board, after.board) }));
+      undoOf({ g, b: g?.some((x) => x.f?.hand || x.was || x.added) && boardPatch(before.board, after.board) }));
   } else await log(boardChanges(before.board, after.board).join("\n"), undoOf({ b: boardPatch(before.board, after.board) }));
   return json(out);
 }
@@ -3095,7 +3434,7 @@ async function withLog(req, env) {
     else if (games) {
       const after = await s.list(), g = gamesPatch(before.games, after);
       what = gameChanges(before.games, after).join("\n");
-      undo = undoOf({ g, b: g?.some((x) => x.f?.hand) && boardPatch(before.board, await s.board()) });
+      undo = undoOf({ g, b: g?.some((x) => x.f?.hand || x.was) && boardPatch(before.board, await s.board()) });
     } else {
       const after = await s.board();
       what = boardChanges(before, after).join("\n") || "Edited the board";
@@ -3217,6 +3556,54 @@ function boardWith(cur, date, results, prev, accounts = []) {
   return { next, ids };
 }
 
+// What one table accounts for on its night: its record and results by hand, plus, for a table with no record when it's
+// the night's only table or the only one there with no record, whatever no table accounts for (how the page shows it,
+// see index.html's tableParts). A table with a record takes only that: the rest can be a merged table's, kept on purpose.
+// { person id: cents }, only for who's on the night now.
+function tableShare(board, games, g) {
+  const n = board.nights.find((x) => x.date === g.date);
+  if (!n) return {};
+  const night = games.filter((x) => x.date === g.date), own = (x) => [...Object.entries(x.settled?.ids || {}), ...Object.entries(x.hand || {})];
+  const take = {}, rest = { ...n.results }, owned = new Set();
+  for (const x of night) for (const [pid, c] of own(x)) { rest[pid] = (rest[pid] || 0) - c; owned.add(pid); if (x === g) take[pid] = (take[pid] || 0) + c; }
+  const bare = night.length === 1 ? night : night.filter((x) => !recordOn(x));
+  if (!recordOn(g) && bare.length === 1 && bare[0] === g) for (const [pid, c] of Object.entries(rest)) if (c || !owned.has(pid)) take[pid] = (take[pid] || 0) + c;
+  return Object.fromEntries(Object.entries(take).filter(([pid]) => pid in n.results));
+}
+// The board with take ({ person id: cents }) off the night of date. Someone left at $0 stays on it when another table
+// that night (others) still has them, else comes off; a bare name (see boardWith) with no night left goes too.
+// → { people, nights } with the rest of the board, or null when there's no such night.
+function boardWithout(cur, date, take, others, accounts = []) {
+  const nights = cur.nights.map((n) => ({ ...n, results: { ...n.results } })), n = nights.find((x) => x.date === date);
+  if (!n) return null;
+  const kept = new Set(others.flatMap((x) => [...Object.keys(x.settled?.ids || {}), ...Object.keys(x.hand || {})]));
+  for (const [pid, c] of Object.entries(take)) {
+    if (!(pid in n.results)) continue;
+    n.results[pid] -= c;
+    if (n.results[pid] === 0 && !kept.has(pid)) delete n.results[pid];
+  }
+  const bare = (p) => Object.keys(p).every((k) => k === "id" || k === "name") && !accounts.some((a) => a.name.toLowerCase() === p.name.toLowerCase());
+  const people = cur.people.filter((p) => !(p.id in take) || nights.some((x) => p.id in x.results) || !bare(p));
+  return { ...cur, people, nights: tidy(nights) };
+}
+// Undoing a deleted game (or redoing it): what it took off the board goes back (or off) on top of what's there now (the table's record comes
+// back with it, so the two still agree, whatever changed on the night since), and anyone it took off the board.
+function unBoardAdd(cur, u, skip) {
+  const { people } = unBoard(cur, { p: u.p, n: [] }, skip), nights = cur.nights.map((x) => ({ ...x, results: { ...x.results } }));
+  for (const [id, bd, ad, r] of u.n) {
+    const date = bd || ad;
+    let n = nights.find((x) => x.id === id) || nights.find((x) => x.date === date);
+    if (!n) nights.push((n = { id, date, results: {} }));
+    for (const [pid, [from, to]] of Object.entries(r)) {
+      n.results[pid] = (n.results[pid] || 0) + (from || 0) - (to || 0);
+      if (from === null && n.results[pid] === 0) delete n.results[pid]; // off the night before that change: off again, not $0
+    }
+  }
+  const here = new Set(people.map((p) => p.id));
+  for (const n of nights) for (const pid of Object.keys(n.results)) if (!here.has(pid)) delete n.results[pid];
+  return { people, nights };
+}
+
 const slug = (name) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 const escAttr = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -3238,6 +3625,7 @@ async function page(req, env) {
   if (!url.pathname.startsWith(dir)) return notFound();
   const rest = url.pathname.slice(dir.length);
   if (IMAGES[rest]) return new Response(IMAGES[rest], { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+  if (rest === "pickers.js") return new Response(PICKERS_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } });
   const site = await siteOf(env);
   // The home-screen app is the whole site and opens at its front page. Without this, iOS makes the app only the folder
   // of the page it was added from (/christmas/ from a tournament page), and shows the rest of the site with browser
