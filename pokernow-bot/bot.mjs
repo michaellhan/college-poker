@@ -258,6 +258,14 @@ function syncRooms(rooms) {
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
+// A mid-hand change has only the fields that changed ({ stack } after a bet): they go onto the player as known, since a
+// player left with no id or status would look like they'd got up, and their seat like it was free.
+function mergePlayers(players, changes) {
+  for (const [id, p] of Object.entries(changes)) {
+    if (p === null) delete players[id];
+    else if (p && typeof p === "object") players[id] = { ...players[id], ...p };
+  }
+}
 function onSock(s, d) {
   if (d === "2") { try { s.ws?.send("3"); } catch {} return; }
   if (!d.startsWith("42")) return;
@@ -266,7 +274,7 @@ function onSock(s, d) {
   if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; acceptPending(s); maybeStart(s); }
   else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); maybeStart(s); }
   else if (ev === "gC" && payload) {
-    if (payload.players) { s.state = s.state || { players: {} }; s.state.players = s.state.players || {}; Object.assign(s.state.players, payload.players); acceptPending(s); maybeStart(s); }
+    if (payload.players) { s.state = s.state || { players: {} }; mergePlayers(s.state.players ||= {}, payload.players); acceptPending(s); maybeStart(s); }
     if ("requestedAddOns" in payload) { s.state = s.state || { players: {} }; s.state.requestedAddOns = payload.requestedAddOns; acceptPending(s); }
     if (Date.now() - s.rupAt > 2000) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
   } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120));

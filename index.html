@@ -3359,7 +3359,7 @@ function seating(g, now = Date.now()) {
   const kept = lapsed.slice(0, Math.max(0, seats - here.length));
   // Online in the bot's PokerNow room: seated is who's at the PokerNow table (in for chips there) and the line is everyone
   // else checked in, in the order they got in it; the bot gives PokerNow seats out in that order (see pnHeld).
-  if (pnGated(g)) return { seated: [...here.filter((r) => !pnInLine(r)), ...kept].sort(first), waiting: here.filter(pnInLine),
+  if (pnGated(g)) return { seated: [...here.filter((r) => !pnInLine(g, r)), ...kept].sort(first), waiting: here.filter((r) => pnInLine(g, r)),
     coming: ins.filter((r) => !r.here).sort(plan), left: [...ins.filter((r) => r.left), ...lapsed.slice(kept.length)] };
   return { seated: [...here.slice(0, seats), ...kept].sort(first), waiting: here.slice(seats), coming: ins.filter((r) => !r.here).sort(plan),
     left: [...ins.filter((r) => r.left), ...lapsed.slice(kept.length)] };
@@ -3369,7 +3369,8 @@ function seating(g, now = Date.now()) {
 // Same as pnGated / pnInLine in the worker (Store.pnTable).
 const PN_HOLD = 5 * 60e3;
 const pnGated = (g) => !!(g.online && g.room && g.pnBot && g.seats && !g.archived);
-const pnInLine = (r) => r.status === "in" && !!r.here && !r.left && !r.away && !(r.buys && r.out === undefined);
+const pnChips = (g, r) => (g.pnSync?.stacks?.at || 0) >= r.here && Object.entries(g.pnSync.stacks.c || {}).some(([n, c]) => c > 0 && lc(n) === lc(r.name));
+const pnInLine = (g, r) => r.status === "in" && !!r.here && !r.left && !r.away && !(r.buys && r.out === undefined) && !pnChips(g, r);
 // The seat held for this name now (pnHolds: { name, at }), or null.
 // (by the person, so a hold under another of their names on the game still finds them)
 const pnHeld = (g, name) => {
@@ -3426,7 +3427,7 @@ const showArrival = (root) => root.querySelectorAll(".arrive .opts").forEach((o)
 });
 
 // ---------- live stacks ----------
-// What each player at the table has in chips now. Online, PokerNow's ledger gives them on each sync (once a minute while
+// What each player at the table has in chips now. Online, PokerNow's ledger gives them on each sync (every 30 seconds while
 // the game's on: g.pnSync.stacks); in person, admins or the banker can set everyone's stack (or any player's), and any
 // player in chips can put in their own stack mid-game whenever (g.stacks: { at, by, c: { name: cents }, t: { name: ms } }).
 // Per-player timestamps keep buy-in adjustments accurate when one person updates on their own; live games ping once an hour.
