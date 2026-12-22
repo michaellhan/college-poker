@@ -1075,13 +1075,18 @@ export class Store extends DurableObject {
     const rowOf = (name) => g.rsvps.find((x) => same(x.name, name));
     const line = () => g.rsvps.filter((x) => pnInLine(x) && !seated(x.name)).sort((a, b) => a.here - b.here);
     let changed = false;
-    const told = [], missed = [], moved = [], holds = [];
+    const told = [], missed = [], moved = [], refilled = [], holds = [];
+    const free = Math.max(0, Math.min(g.seats, PN_SEATS_MAX) - sat.length);
     const askingAs = (name) => asking.some((p) => { const n = who(p); return n && same(n, name); });
     // holds that are done: taken (they're seated now), off the line, or run out: the next one's turn. Someone whose
     // five minutes ran out goes off the waitlist, or to the back of it if they're still asking for a seat on PokerNow.
-    for (const h of g.pnHolds || []) {
+    // A held seat that filled up again (whoever busted bought back in, or the owner let someone sit) is no longer theirs to
+    // take: the hold ends, the last one given first, and they keep their place in line for the next seat.
+    const waiting = (g.pnHolds || []).filter((h) => { const x = rowOf(h.name); return x && pnInLine(x) && !seated(x.name); });
+    if (waiting.length !== (g.pnHolds || []).length) changed = true;
+    while (waiting.length > free) { refilled.push(rowOf(waiting.pop().name).name); changed = true; }
+    for (const h of waiting) {
       const x = rowOf(h.name);
-      if (!x || !pnInLine(x) || seated(x.name)) { changed = true; continue; }
       if (now - h.at >= PN_HOLD) {
         changed = true; delete x.away;
         if (askingAs(x.name)) { x.here = now; moved.push(x.name); continue; }
@@ -1092,7 +1097,6 @@ export class Store extends DurableObject {
       holds.push(h);
     }
     // a free seat for each in line, in order, till the free seats are all held
-    const free = Math.max(0, Math.min(g.seats, PN_SEATS_MAX) - sat.length);
     // how many PokerNow seats are taken, players the site can't name too: the page's "full" (Join waitlist) goes by it
     if (g.pnTaken !== sat.length) { g.pnTaken = sat.length; changed = true; }
     for (const x of line()) {
@@ -1137,7 +1141,8 @@ export class Store extends DurableObject {
       if (told.length) this.ctx.waitUntil(this.#alert(told.map(lc), { title: "Your PokerNow seat is held", body: `A seat opened. Sit down on PokerNow within ${PN_HOLD / 60e3} minutes or it goes to the next person in line.`, tag: "seat-" + g.id, url, sticky: true }).catch((e) => console.error("seat alert", e)));
       if (missed.length) this.ctx.waitUntil(this.#alert(missed.map(lc), { title: "Your held seat went to the next person", body: "You didn't sit down within 5 minutes, so you're off the waitlist. Tap Join waitlist on the game to get back in line.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
       if (moved.length) this.ctx.waitUntil(this.#alert(moved.map(lc), { title: "Your held seat went to the next person", body: "You didn't sit down within 5 minutes, so you're at the back of the waitlist now.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
-      if (told.length || missed.length || moved.length) console.log("seat line", g.id, told.length ? `held for ${told.join(", ")}` : "", missed.length ? `missed: ${missed.join(", ")}` : "", moved.length ? `to the back: ${moved.join(", ")}` : "");
+      if (refilled.length) this.ctx.waitUntil(this.#alert(refilled.map(lc), { title: "The table filled up again", body: "The seat held for you was taken back. You keep your place on the waitlist and get the next one.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
+      if (told.length || missed.length || moved.length || refilled.length) console.log("seat line", g.id, told.length ? `held for ${told.join(", ")}` : "", missed.length ? `missed: ${missed.join(", ")}` : "", moved.length ? `to the back: ${moved.join(", ")}` : "", refilled.length ? `seat filled again: ${refilled.join(", ")}` : "");
     }
     return { ok: true, gate: true, allow, seats: Math.min(g.seats, PN_SEATS_MAX) };
   }
