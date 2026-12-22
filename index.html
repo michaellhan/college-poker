@@ -3484,7 +3484,7 @@ function stacksNote(g, attrs = "") {
 function playerStackSheet(g0, whoName = me) {
   const g = games.find((x) => x.id === g0.id) || g0, r = rsvpOf(g, whoName), b = buyin(g);
   if (!r || !inChips(r)) return toast("You're not in for chips at this table");
-  const you = !!me && lc(r.name) === lc(me), st = stackOf(g, r), inn = Math.round(paidIn(r) * b), earlier = r.cashed || 0;
+  const you = !!me && lc(r.name) === lc(me), st = stackOf(g, r), inn = inFor(g, r), earlier = earlierOut(g, r);
   const remind = !g.online ? alertOffer() : "";
   openSheet(`<h2>${you ? "Your stack" : `${escName(r.name)}'s stack`}</h2>
     <p class="sub">In ${usd(inn)}${earlier ? ` · out ${usd(earlier)} earlier` : ""}${st ? ` · updated ${ago(st.at)}` : ""}</p>
@@ -3531,8 +3531,8 @@ function stacksSheet(g0) {
   const had = new Set(rows.filter((r) => stackOf(g, r)).map((r) => r.name));
   const remind = !g.online ? alertOffer() : "";
   const row = (r) => {
-    const st = stackOf(g, r), inn = Math.round(paidIn(r) * b);
-    return `<li data-n="${esc(r.name)}"><div class="who"><span class="name">${escName(r.name)}</span><span class="delta">in ${usd(inn)}${r.cashed ? `, out ${usd(r.cashed)}` : ""} · <span data-net></span></span></div>
+    const st = stackOf(g, r), inn = inFor(g, r), earlier = earlierOut(g, r);
+    return `<li data-n="${esc(r.name)}"><div class="who"><span class="name">${escName(r.name)}</span><span class="delta">in ${usd(inn)}${earlier ? `, out ${usd(earlier)}` : ""} · <span data-net></span></span></div>
       <input data-k="c" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${st ? plainUsd(st.c) : ""}" placeholder="0" aria-label="${escName(r.name)}'s chips"></li>`;
   };
   openSheet(`<h2>Stacks</h2><p class="sub">Chips in dollars. Players can also update their own.${
@@ -3843,7 +3843,7 @@ function drawGameCard(g, solo = false) {
     const pc = `pill${n || faint ? " wait" : ""}${me && lc(r.name) === lc(me) ? " me" : ""}`;
     // what each person's in for, and once they've cashed out how they did too (it's on the leaderboard
     // by then), so the table is followable from here and what anyone bought in for stays after it ends
-    const n$ = net(r), in$ = paidIn(r) ? `<i>in ${usd(paidIn(r) * buyin(g))}</i>` : "";
+    const n$ = net(r), in$ = paidIn(r) ? `<i>in ${usd(inFor(g, r))}</i>` : "";
     const st = over ? null : stackOf(g, r), up = st && st.c + (r.cashed || 0) - paidIn(r) * buyin(g);
     const money = over && !played.length ? "" : (n$ !== null ? `<i class="${cls(n$)}">${fmt(n$)}</i>` : "") + (st ? `<i class="st ${cls(up)}" title="Stack now (${fmt(up)})">${usd(st.c)}</i>` : "") + in$;
     const inner = `${n ? `<i class="n">${n}</i>` : ""}${escName(r.name)}${n && on && r.here ? `<i>${span(Date.now() - r.here)}</i>` : ""}${
@@ -4223,6 +4223,13 @@ function recorded(was, by, banker, now, paid = true) {
 const units = (x) => Math.round(x * 1e9) / 1e9;
 // All they've cashed out: this round's, and earlier rounds' from before they bought back in (cashed). Same as in the worker.
 const cashOf = (r) => (r?.cashed || 0) + (r?.out || 0);
+// Chips taken off the table and still playing (or bought back in since): what someone's shown as in for is less that, and
+// so is what they've cashed out, so $60 in with $40 out earlier reads "in $20". Only for showing: how they did and
+// what's owed come to the same either way, and Fix amounts still edits every buy-in and cash-out as it was.
+const backOf = (g, r) => (r && !(g.banker && lc(r.name) === lc(g.banker)) ? Math.min(Math.round(paidIn(r) * buyin(g)), r.cashed || 0) : 0);
+const inFor = (g, r) => Math.round(paidIn(r) * buyin(g)) - backOf(g, r);
+const outFor = (g, r) => cashOf(r) - backOf(g, r); // cashed out over and above that
+const earlierOut = (g, r) => (r?.cashed || 0) - backOf(g, r); // the same, from earlier rounds only
 // What the bank still has to hand them of it: gave is what it handed them for rounds before they bought back in. Same as in the worker.
 const toPay = (r) => cashOf(r) - (r?.gave || 0);
 // Every buy-in since they cashed out taken back: they never came back, so they're cashed out again.
@@ -4421,7 +4428,7 @@ function squareBlock(g) {
     const pay = list.reduce((t, x) => t + Math.max(0, x.c), 0), get = list.reduce((t, x) => t - Math.min(0, x.c), 0);
     const amt = (c) => (c > 0 ? `<b>pay ${usd(c)}</b>` : c < 0 ? `<b class="down">collect ${usd(-c)}</b>` : "<b>even</b>");
     const link = (r, c) => (c > 0 ? venmoLink(r.name, c) : c < 0 ? venmoLink(r.name, -c, "charge", "Request") : "");
-    const why = (r) => `in ${usd(paidIn(r) * buyin(g))}${r.out !== undefined || r.cashed ? ` · out ${usd(cashOf(r))}` : " · didn't cash out"}`;
+    const why = (r) => `in ${usd(inFor(g, r))}${r.out !== undefined || earlierOut(g, r) ? ` · out ${usd(outFor(g, r))}` : " · didn't cash out"}`;
     return `<div class="squares"><p class="count">${you ? "Square up" : `${who} squares up`} · ${[pay && `${usd(pay)} to pay out`, get && `${usd(get)} to collect`].filter(Boolean).join(" · ") || "all even"}</p>
       <ol class="akalist settle">${list.map(({ r, c }) => `<li><div class="who"><span class="name">${escName(r.name)}</span><span class="delta">${why(r)}</span></div>
         <div class="owe">${amt(c)}${link(r, c)}<button type="button" class="link" ${id} data-sq="${esc(r.name)}">${c > 0 ? "Paid" : c < 0 ? "Got it" : "Done"}</button></div></li>`).join("")}</ol></div>`;
@@ -4500,11 +4507,11 @@ function tableRow(g, sqLine = g.later) { // sqLine: say what you and the banker 
     // back in on the Table screen; what they cashed out still counts
     const wp = here && waitPlace(g, me), again = !moved && !banker && checkinOpen(g) && !ended(g)
       ? here ? ` · ${wp ? `back, #${wp} for the next seat` : "back at the table"} · ${link('data-ci="left"', "undo")}` : ` · ${link('data-ci="here"', "I'm back")}` : "";
-    out.push(`<p class="also">You cashed out <b>${usd(cashOf(mine))}</b>${settle}${moved ? ` · now at ${esc(tableName(moved))}` : ""}${again}</p>`);
+    out.push(`<p class="also">You cashed out <b>${usd(outFor(g, mine))}</b>${settle}${moved ? ` · now at ${esc(tableName(moved))}` : ""}${again}</p>`);
   } else if (n) {
     const pend = (n - confirmed(mine)) * b;
     const to = esc(g.banker?.split(" ")[0] || "the banker");
-    out.push(`<p class="also">In <b>${usd(n * b)}</b>${mine.cashed ? `, out ${usd(mine.cashed)} earlier` : ""}${banker ? "" : g.later ? " · settle at cash-out" : pend ? ` · ${usd(pend)} unpaid to ${to}` : ""}${sw}${
+    out.push(`<p class="also">In <b>${usd(inFor(g, mine))}</b>${earlierOut(g, mine) ? `, out ${usd(earlierOut(g, mine))} earlier` : ""}${banker ? "" : g.later ? " · settle at cash-out" : pend ? ` · ${usd(pend)} unpaid to ${to}` : ""}${sw}${
       mine.left ? ` · left · ${link('data-ci="here"', "I'm back")}` : mine.away ? ` · ${awayLine(mine)} · ${link('data-ci="here"', "I'm back")}`
       : here ? ` · ${link('data-ci="away"', "step away")}` : ""}</p>`);
   } else if (here && mine.away) {
@@ -4632,7 +4639,7 @@ function cashOut(g, who = me, screen = false) {
   openSheet(`<h2>Cash out${you && !screen ? "" : ` ${esc(r?.name || who)}`}</h2><p class="sub">${keeps
     ? `${you ? "You're" : `${esc(r?.name || who)} is`} banking, so ${they} keep what's left in the bank${bank < 0 ? `, which is ${usd(-bank)} short` : `: ${usd(bank)}`}. That's <b class="${cls(kept)}">${fmt(kept)}</b> tonight, whatever ${they} have. ${you ? "Your" : "Their"} chips should come to ${usd(Math.max(0, left))}. How much ${you ? "do you" : "do they"} have?`
     : none ? `${you ? "You have" : `${esc(r?.name || who)} has`} no buy-in here, so this is just what ${they} went up: what the bank pays ${them}. How much?`
-    : `${you ? "You're" : `${esc(who)} is`} in for ${usd(paid)}${earlier ? `, with ${usd(earlier)} cashed out already` : ""}. How much ${you ? "did you" : "did they"} end with in chips?`}</p>
+    : `${you ? "You're" : `${esc(who)} is`} in for ${usd(inFor(g, r))}${earlierOut(g, r) ? `, with ${usd(earlierOut(g, r))} cashed out already` : ""}. How much ${you ? "did you" : "did they"} end with in chips?`}</p>
     <form class="stack" autocomplete="off"><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="0"></div>
       <button type="button" class="link" data-count style="align-self:flex-start">Count chips by color</button>
       <div class="ccount" hidden>${CHIPS.map(([k, c, l]) => `<label><i class="chip sm ${k}"><span>${l}</span></i><input class="field" data-c="${c}" inputmode="numeric" placeholder="0" aria-label="${l} chips"></label>`).join("")}</div>
@@ -4693,7 +4700,7 @@ function switchSheet(g, who = me, toId) {
   const noSwitch = owes && !pin; // cashing out to switch takes an admin
   if (noSwitch && !anyBoth) return toast(`Only an admin can cash ${you ? "you" : name} out of ${tableName(g)} to switch tables`);
   if (!owes && tables.length === 1 && !anyBoth) return switchTo(g, tables[0], name);
-  openSheet(`<h2>${anyBoth ? "Another table" : "Switch tables"}</h2><p class="sub">${you ? "You're" : `${esc(name)} is`} ${owes ? `in for ${usd(paid)} at` : "at"} ${esc(tableName(g))}.${
+  openSheet(`<h2>${anyBoth ? "Another table" : "Switch tables"}</h2><p class="sub">${you ? "You're" : `${esc(name)} is`} ${owes ? `in for ${usd(inFor(g, r))} at` : "at"} ${esc(tableName(g))}.${
     anyBoth ? ` Online, ${you ? "you" : "they"} can play both at once, or switch and leave ${esc(tableName(g))}.` : ""}</p>
     <form class="stack" autocomplete="off">
       ${tables.length > 1 ? `<div class="seg" data-k="to">${tables.map((x, i) => `<button type="button" data-v="${x.id}"${i ? "" : ' class="on"'}>${esc(tableName(x))}</button>`).join("")}</div>` : ""}
@@ -4862,6 +4869,7 @@ function renderScreen(g) {
   const playing = ins.filter((r) => (banker(r) ? !r.left || done : r.out === undefined && (done ? paidIn(r) || r.here : !(r.left && !paidIn(r))))).sort(byFirst);
   const out = ins.filter((r) => (banker(r) ? r.left && !done : r.out !== undefined)).sort(byFirst);
   const boughtIn = ins.reduce((t, r) => t + paidIn(r) * b, 0), paidOut = ins.reduce((t, r) => t + gotOut(g, r), 0);
+  const backs = ins.reduce((t, r) => t + backOf(g, r), 0); // the totals match the cards: see backOf
   const unpaid = ins.reduce((t, r) => t + (paidIn(r) - confirmed(r)) * b, 0); // phone buy-ins the bank hasn't got yet
   const owed = ins.reduce((t, r) => t + (r.paid || !gotOut(g, r) ? 0 : Math.max(0, toPay(r))), 0); // cash-outs not handed over yet
   const bank = boughtIn - unpaid - paidOut;
@@ -4891,8 +4899,8 @@ function renderScreen(g) {
     const stRow = st
       ? `<div class="strow"><span>Stack</span><b class="${cls(up)}">${usd(st.c)}</b>${canEditSt ? `<button type="button" class="link" data-pstack ${n(r)}>edit</button>` : ""}</div>`
       : canEditSt ? `<div class="strow"><button type="button" class="link" data-pstack ${n(r)}>Set stack</button></div>` : "";
-    return `<div class="pc"><div class="top">${nm(r)}<span class="amt${k ? "" : " zero"}">${k ? usd(k * b) : "—"}</span></div>
-      <div class="note">${note}</div>${stRow}${r.cashed && !banker(r) ? `<div class="note">Back in · out ${usd(r.cashed)} earlier</div>` : ""}${k && r.away && !banker(r) ? `<div class="note">${awayNote(r)}</div>` : ""}${g.later ? "" : got(r)}
+    return `<div class="pc"><div class="top">${nm(r)}<span class="amt${k ? "" : " zero"}">${k ? usd(inFor(g, r)) : "—"}</span></div>
+      <div class="note">${note}</div>${stRow}${r.cashed && !banker(r) ? `<div class="note">Bought in ${usd(k * b)} · ${usd(r.cashed)} cashed out already</div>` : ""}${k && r.away && !banker(r) ? `<div class="note">${awayNote(r)}</div>` : ""}${g.later ? "" : got(r)}
       ${edit ? `<div class="acts"><button type="button" class="${k ? "" : "go"}" data-buy="1" ${n(r)}>${k ? "Rebuy" : "Buy in"} ${usd(b)}</button>
         <button type="button" class="half" data-buy="0.5" ${n(r)} aria-label="Half buy-in, ${usd(b / 2)}">½</button>
         <button type="button" class="other" data-other ${n(r)} aria-label="Buy in for another amount">Other</button>
@@ -4928,8 +4936,8 @@ function renderScreen(g) {
         <button type="button" class="half" data-buy="0.5" ${n(r)} aria-label="Buy back in for half, ${usd(b / 2)}">½</button>
         <button type="button" class="other" data-other ${n(r)} aria-label="Buy back in for another amount">Other</button></div>` : "";
     return `<div class="pc out"><div class="top">${nm(r)}<span class="amt ${cls(net)}">${fmt(net)}</span></div>
-      <div class="note">${paidIn(r) ? `In ${usd(paidIn(r) * b)}` : "No buy-in"}${edit ? ` <button type="button" class="link" data-fixin ${n(r)}>change</button>` : ""} · out ${usd(c)}${edit ? ` <button type="button" class="link" data-cash ${n(r)}>change</button> · <button type="button" class="link" data-unout ${n(r)}>undo cash-out</button>` : ""}</div>${
-      r.cashed ? `<div class="note">${usd(r.cashed)} of that from before buying back in${r.gave ? `, ${usd(r.gave)} of it settled with the bank then` : ""}</div>` : ""}${
+      <div class="note">${paidIn(r) ? `In ${usd(edit ? paidIn(r) * b : inFor(g, r))}` : "No buy-in"}${edit ? ` <button type="button" class="link" data-fixin ${n(r)}>change</button>` : ""} · out ${usd(edit ? c : outFor(g, r))}${edit ? ` <button type="button" class="link" data-cash ${n(r)}>change</button> · <button type="button" class="link" data-unout ${n(r)}>undo cash-out</button>` : ""}</div>${
+      (edit ? r.cashed : earlierOut(g, r)) ? `<div class="note">${usd(edit ? r.cashed : earlierOut(g, r))} of that from before buying back in${r.gave ? `, ${usd(r.gave)} of it settled with the bank then` : ""}</div>` : ""}${
       owe && !square ? `<div class="note owe">Owes the bank ${usd(owe)}</div>${got(r)}` : ""}${pay}${sat}${again}</div>`;
   };
   const stat = (label, c, x = "", sub = "", calm = false) => `<div><span>${label}</span><b${x}>${usd(c)}</b>${sub ? `<small${calm ? ' class="ok"' : ""}>${sub}</small>` : ""}</div>`;
@@ -4937,9 +4945,9 @@ function renderScreen(g) {
   const all = ins.filter((r) => paidIn(r) && !banker(r)), over = all.length && all.every((r) => r.out !== undefined);
   root.innerHTML = `${home}${failBar()}<div class="shead"><div class="st"><h1>${esc(tableName(g))}${openTables(g).sort(tableOrder).map((x) => `<a class="sother" href="${BASE + gameSlug(x)}?screen" data-to="${x.id}">${esc(tableName(x))} ›</a>`).join("")}</h1>
       <p>${esc(nightName(g.date))} · ${gameTime(g)} · ${usd(b)} buy-in · ${g.banker ? `${escName(g.banker)} banking` : "No banker"} · Pay ${g.later ? "at end" : "upfront"}</p></div>
-    <div class="sstats">${g.later ? `${stat("Bought in", boughtIn, "", unpaid < boughtIn && unpaid > 0 ? `${usd(boughtIn - unpaid)} paid` : "", true)}${stat("Cashed out", paidOut)}${
+    <div class="sstats">${g.later ? `${stat("Bought in", boughtIn - backs, "", unpaid < boughtIn - backs && unpaid > 0 ? `${usd(boughtIn - backs - unpaid)} paid` : "", true)}${stat("Cashed out", paidOut - backs)}${
       stat("To pay out", payOut, "", collect > 0 ? `${usd(collect)} to collect` : toSquare.length || !out.length ? "" : "all squared", !collect)}`
-      : `${stat("Bought in", boughtIn, "", unpaid > 0 ? `${usd(unpaid)} unpaid` : "")}${stat("Cashed out", paidOut, "", owed > 0 ? `${usd(owed)} unpaid` : "")}${bank < 0 ? stat("Bank short", -bank, ' class="down"') : stat("In bank", bank)}`}</div></div>
+      : `${stat("Bought in", boughtIn - backs, "", unpaid > 0 ? `${usd(unpaid)} unpaid` : "")}${stat("Cashed out", paidOut - backs, "", owed > 0 ? `${usd(owed)} unpaid` : "")}${bank < 0 ? stat("Bank short", -bank, ' class="down"') : stat("In bank", bank)}`}</div></div>
     ${done ? `<p class="sended"><b>This table has ended.</b>${edit && ins.some(playedAt) ? ` <button type="button" class="link" data-fixall>Fix amounts</button>` : ""}</p>` : ""}
     ${!done && (waiting.length || (live(g) && tableFull(g))) ? `<p class="swait"><b>Waitlist</b> ${waiting.length ? waiting.map((r, i) => `<span>#${i + 1} ${escName(r.name)} · ${span(Date.now() - r.here)}</span>`).join("") : "<span>empty</span>"}${
       edit ? `<button type="button" class="link" data-addwait>+ Add</button>` : ""}</p>` : ""}
@@ -4955,7 +4963,7 @@ function renderScreen(g) {
 function screenBuy(g, name, by) {
   const r = rsvpOf(g, name), who = r?.name || name, b = buyin(g);
   const now = post(g, { id: g.id, name: who, record: who, by });
-  const total = usd(paidIn(rsvpOf(now, who)) * b);
+  const total = usd(inFor(now, rsvpOf(now, who)));
   toast(by > 0 ? `${who}: +${usd(by * b)} · in for ${total}` : `${who}: took back ${usd(-by * b)} · in for ${total}`,
     () => post(g, { id: g.id, name: who, record: who, by: -by }));
 }
