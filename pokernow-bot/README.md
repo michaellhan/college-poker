@@ -11,7 +11,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   has to be at the computer. If the room isn't up a minute after the start, the Worker alerts
   admins and the banker, who can still paste a room link by hand.
 - **Settings** — once per room, the bot sets: 7-2 bounty of 60 chips from each player (needs PokerNow Plus on the
-  signed-in account), UTG straddle, rabbit hunting, 10s to act with a 5s time bank, double board on bomb pots only, rebuys on, and bomb pots off
+  signed-in account), UTG straddle, rabbit hunting, asking players to run it twice, 10s to act with a 5s time bank, double board on bomb pots only, rebuys on, and bomb pots off
   (preset to 5 BB).
   What the host changes after that stays. To change the defaults, put them all under `"game"` in `config.json`, by
   PokerNow's field names (see `GAME_DEFAULTS` in `bot.mjs`).

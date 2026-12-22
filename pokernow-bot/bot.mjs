@@ -372,7 +372,7 @@ function maybeStart(s) {
 // PokerNow's names: sevenDeuceBounty is chips (cents) from each player to a 7-2 winner (PokerNow Plus, so the owner's
 // account has to be signed in); aS lets the player left of the big blind straddle for 2 BB.
 // decisionLimitTime and mTB (time bank) are seconds; doubleBoard "bomb-pot" is "only on bomb pots".
-const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true, decisionLimitTime: 10, mTB: 5, doubleBoard: "bomb-pot", allowStandaloneRebuy: true, rH: true, // rH: rabbit hunting
+const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true, decisionLimitTime: 10, mTB: 5, doubleBoard: "bomb-pot", allowStandaloneRebuy: true, rH: true, rIT: "ask_players", // rH: rabbit hunting, rIT: run it twice
   bombPot: false, bombPotBBQty: 5, bombPotProbability: 5 }; // PokerNow keeps a bomb pot size only with a chance (%) beside it
 const SETUP_SIG = JSON.stringify(GAME_DEFAULTS); // a changed default is applied again to rooms already set up
 const SETUP_TRIES = 5, SETUP_EVERY = 60000;

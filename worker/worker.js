@@ -1169,6 +1169,8 @@ export class Store extends DurableObject {
     const now = Date.now();
     if (r?.kind === "table") return this.pnTable(r);
     if (r?.kind === "adjust") return this.pnAdjust(r);
+    // a read-only look at one game as it's stored, for finding out why a sync went wrong
+    if (r?.kind === "look") { const g = ((await this.ctx.storage.get(GAMES)) || []).find((x) => x.id === r.gameId); return g ? { ok: true, game: g } : { error: "That game is gone", status: 404 }; }
     if (r?.kind === "room") {
       if (!r.ok) {
         const all = await this.list(), g = all.find((x) => x.id === r.gameId);
@@ -2346,7 +2348,8 @@ function guessPokerNow(nicks, g, people, taken, same, canon) {
   return null;
 }
 // Applies PokerNow players_sessions data onto game g (mutating g unless dry: true).
-// PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents).
+// PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents) for the regular dollar nights. The
+// bot-practice week is play chips only: its game's pnSync.adj cancels every buy-in and cash-out, so the rows show $0.
 function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } = {}) {
   const b = g.buyin || 2000, d = deadOf(people, accounts);
   const same = (a, b) => samePerson(people, a, b, accounts);
