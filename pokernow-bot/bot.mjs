@@ -13,7 +13,7 @@
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
-// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game? })
+// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game?, shuffle?: { gameId: minutes } })
 // State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, rooms set up, reports not yet delivered)
 // Logs:   stdout (launchd writes ~/Library/Logs/pokernow-bot.log).
 import fs from "node:fs";
@@ -51,8 +51,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {} };
-  } catch { return { done: {}, reports: [], setUp: {} }; }
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {},
+      shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {} };
+  } catch { return { done: {}, reports: [], setUp: {}, shuffle: {} }; }
 }
 const state = loadState();
 function saveState() {
@@ -229,7 +230,7 @@ function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0 };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0 };
     socks.set(r.gameId, s);
   }
   if (s.ws || now < s.retryAt) return;
@@ -352,7 +353,7 @@ function approve(s, p) {
 const START_MIN = 6, START_GRACE_MS = 5000;
 function maybeStart(s) {
   const st = s.state, now = Date.now();
-  if (!st) return;
+  if (!st || state.shuffle[s.roomId]?.stopping) return; // (a shuffle restarts the game itself)
   if (st.gN || (st.status && st.status !== "waiting")) { s.seatedAt = 0; return; } // started
   if (st.mode && st.mode !== "4fun" || st.nit?.active) return;
   const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
@@ -370,7 +371,7 @@ function maybeStart(s) {
 // PokerNow's names: sevenDeuceBounty is chips (cents) from each player to a 7-2 winner (PokerNow Plus, so the owner's
 // account has to be signed in); aS lets the player left of the big blind straddle for 2 BB.
 // decisionLimitTime and mTB (time bank) are seconds; doubleBoard "bomb-pot" is "only on bomb pots".
-const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true, decisionLimitTime: 10, mTB: 5, doubleBoard: "bomb-pot", allowStandaloneRebuy: true,
+const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true, decisionLimitTime: 10, mTB: 5, doubleBoard: "bomb-pot", allowStandaloneRebuy: true, rH: true, // rH: rabbit hunting
   bombPot: false, bombPotBBQty: 5, bombPotProbability: 5 }; // PokerNow keeps a bomb pot size only with a chance (%) beside it
 const SETUP_SIG = JSON.stringify(GAME_DEFAULTS); // a changed default is applied again to rooms already set up
 const SETUP_TRIES = 5, SETUP_EVERY = 60000;
@@ -396,6 +397,42 @@ async function setUpRoom(s) {
     } else log("settings", s.gameId, "not set", r ? `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}` : "- couldn't read them");
   } finally { s.settingUp = false; }
 }
+
+// ---------- seat shuffles ----------
+// For the games listed in config.json's `shuffle` ({ gameId: minutes }, read live). PokerNow only shuffles a stopped game,
+// so: Stop after the hand (TSG), Shuffle Seats (RS), Start Game. (A restart draws a new dealer and forgives missed
+// blinds.) `stopping` is saved, so a bot restarted halfway still deals again. A stop the host made is left alone.
+function shuffleEvery(gameId) {
+  try { return Number(JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")).shuffle?.[gameId]) || 0; } catch { return 0; }
+}
+const act = (s, action) => { try { s.ws.send(`42["action",${JSON.stringify(action)}]`); } catch {} };
+function shuffleTick(s) {
+  const st = s.state, now = Date.now();
+  if (!st || s.ws?.readyState !== 1) return;
+  let h = state.shuffle[s.roomId];
+  const min = shuffleEvery(s.gameId);
+  if (!min && !h?.stopping) return;
+  if (!h) { h = state.shuffle[s.roomId] = { last: now }; saveState(); log("shuffle", s.gameId, "every", min, "min"); }
+  if (!h.stopping) {
+    const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
+    if (st.status !== "inProgress" || st.sG || now - h.last < min * 60000 || seated < 3) return;
+    h.stopping = now; s.shuffledAt = 0; saveState();
+    act(s, { type: "TSG", decision: true });
+    return log("shuffle", s.gameId, "stopping after this hand");
+  }
+  if (now - s.rupAt > 3000) { s.rupAt = now; act(s, { type: "RUP" }); }
+  if (st.status === "waiting") {
+    if (!s.shuffledAt) { s.shuffledAt = now; act(s, { type: "RS" }); return log("shuffle", s.gameId, "shuffling seats"); }
+    if (now - s.shuffledAt < 4000 || now - s.startAt < 10000) return;
+    s.startAt = now;
+    pnPost(`/games/${s.roomId}/start-game`, {}, s).then((r) => {
+      log("shuffle", s.gameId, r.ok ? "dealing again" : `not restarted (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    });
+  } else if (s.shuffledAt || (!st.sG && now - h.stopping > 30000)) { // dealing again, or the host called the stop off
+    h.last = now; delete h.stopping; s.shuffledAt = 0; saveState();
+  }
+}
+setInterval(() => { for (const s of socks.values()) shuffleTick(s); }, 2000).unref();
 
 // ---------- top-ups ----------
 async function doTopup(job) {
