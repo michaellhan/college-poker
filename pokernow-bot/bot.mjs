@@ -193,7 +193,8 @@ async function pnFetch(pathname, session, body) {
 const pnPost = (pathname, body, session) => pnFetch(pathname, session, body);
 const socketUrl = ({ roomId, socketPass }) =>
   `wss://www.pokernow.com/socket.io/?gameID=${roomId}&firstConnection=true&layout=d&sp=${encodeURIComponent(socketPass)}&EIO=3&transport=websocket`;
-const wsOpts = (npt) => ({ headers: { Origin: POKERNOW, Cookie: `npt=${npt}`, "User-Agent": UA } });
+// (apt: the signed-in account that owns the room. Without it the socket is a stranger, and PokerNow ignores its actions.)
+const wsOpts = (npt, apt) => ({ headers: { Origin: POKERNOW, Cookie: `npt=${npt}${apt ? `; apt=${apt}` : ""}`, "User-Agent": UA } });
 
 // The game's full state, from a one-off socket (the host's view). Resolves the gameState from "registered".
 function socketState(session, timeout = 8000) {
@@ -235,7 +236,7 @@ function ensureSock(r, now) {
   }
   if (s.ws || now < s.retryAt) return;
   let ws;
-  try { ws = new WebSocket(socketUrl(r), wsOpts(r.npt)); } catch { s.retryAt = now + 5000; return; }
+  try { ws = new WebSocket(socketUrl(r), wsOpts(r.npt, r.apt)); } catch { s.retryAt = now + 5000; return; }
   s.ws = ws;
   ws.addEventListener("open", () => { s.tries = 0; try { ws.send("40"); } catch {} });
   ws.addEventListener("message", (ev) => onSock(s, String(ev.data)));
