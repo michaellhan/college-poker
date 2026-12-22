@@ -1141,10 +1141,29 @@ export class Store extends DurableObject {
     }
     return { ok: true, gate: true, allow, seats: Math.min(g.seats, PN_SEATS_MAX) };
   }
+  // Corrects what PokerNow's ledger says for one person in a game (g.pnSync.adj, see applyPokerNow): { gameId, name,
+  // buyIn, buyOut } in cents, added to the ledger's numbers. It replaces the person's last correction, so sending it twice
+  // is safe; 0 and 0 takes it away. Run by hand with the bot's key. → { ok, link, row } or { error, status }.
+  async pnAdjust({ gameId, name, buyIn = 0, buyOut = 0 }) {
+    if (typeof name !== "string" || !name.trim() || !Number.isInteger(buyIn) || !Number.isInteger(buyOut)) return { error: "Bad correction", status: 400 };
+    const all = await this.list(), g = all.find((x) => x.id === gameId), key = name.trim().toLowerCase();
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!(g.pnSync?.links || []).some((l) => l.name.toLowerCase() === key)) return { error: "Nobody by that name is linked to this PokerNow game", status: 404 };
+    const adj = { ...(g.pnSync.adj || {}) };
+    if (buyIn || buyOut) adj[key] = { buyIn, buyOut }; else delete adj[key];
+    g.pnSync = { ...g.pnSync, adj };
+    await this.#save(all);
+    const out = await this.syncPokerNow({ id: gameId, host: true });
+    if (out.error) return { error: `Saved, but the sync failed: ${out.error}`, status: 502 };
+    const now = out.games.find((x) => x.id === gameId);
+    return { ok: true, link: now?.pnSync?.links?.find((l) => l.name.toLowerCase() === key), row: now?.rsvps.find((x) => x.name.toLowerCase() === key), buyin: now?.buyin };
+  }
   // The bot's answer to a job: a room it made (or why not), or a top-up it did (or why not). → { ok: true } or { error, status }.
   async pnReport(r) {
     const now = Date.now();
     if (r?.kind === "table") return this.pnTable(r);
+    if (r?.kind === "adjust") return this.pnAdjust(r);
     if (r?.kind === "room") {
       if (!r.ok) {
         const all = await this.list(), g = all.find((x) => x.id === r.gameId);
