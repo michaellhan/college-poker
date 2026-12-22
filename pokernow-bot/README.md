@@ -10,9 +10,10 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   a few seconds after the sixth player sits (PokerNow deals nothing until the host does), and keeps the host session, so nobody
   has to be at the computer. If the room isn't up a minute after the start, the Worker alerts
   admins and the banker, who can still paste a room link by hand.
-- **Settings** — once per room, the bot turns on the 7-2 bounty (60 chips from each player to the winner) and the
-  UTG straddle. What the host changes after that stays. The bounty needs PokerNow Plus on the signed-in account. For
-  other settings, put `"game": { "sevenDeuceBounty": 60, "aS": true }` (PokerNow's field names) in `config.json`.
+- **Settings** — once per room, the bot sets: 7-2 bounty of 60 chips from each player (needs PokerNow Plus on the
+  signed-in account), UTG straddle, 10s to act with a 5s time bank, double board on bomb pots only, and rebuys on.
+  What the host changes after that stays. To change the defaults, put them all under `"game"` in `config.json`, by
+  PokerNow's field names (see `GAME_DEFAULTS` in `bot.mjs`).
 - **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before.
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in

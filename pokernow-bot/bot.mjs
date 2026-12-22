@@ -9,7 +9,7 @@
 //            once START_MIN (6) players are seated: PokerNow waits for the host to do that, and nobody else can.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
-//   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty and the straddle); what the host changes after stays.
+//   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
@@ -369,7 +369,9 @@ function maybeStart(s) {
 // ---------- the room's settings ----------
 // PokerNow's names: sevenDeuceBounty is chips (cents) from each player to a 7-2 winner (PokerNow Plus, so the owner's
 // account has to be signed in); aS lets the player left of the big blind straddle for 2 BB.
-const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true };
+// decisionLimitTime and mTB (time bank) are seconds; doubleBoard "bomb-pot" is "only on bomb pots".
+const GAME_DEFAULTS = config.game || { sevenDeuceBounty: 60, aS: true, decisionLimitTime: 10, mTB: 5, doubleBoard: "bomb-pot", allowStandaloneRebuy: true };
+const SETUP_SIG = JSON.stringify(GAME_DEFAULTS); // a changed default is applied again to rooms already set up
 const SETUP_TRIES = 5, SETUP_EVERY = 60000;
 async function roomConfigs(s) {
   const r = await pnFetch(`/games/${s.roomId}/current_or_next_configs`, s);
@@ -377,7 +379,7 @@ async function roomConfigs(s) {
 }
 const hasDefaults = (c) => !!c && Object.entries(GAME_DEFAULTS).every(([k, v]) => c[k] === v);
 async function setUpRoom(s) {
-  if (state.setUp[s.roomId] || s.settingUp || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
+  if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
   try {
     let now = await roomConfigs(s), r = null;
@@ -386,7 +388,7 @@ async function setUpRoom(s) {
       now = r.ok ? await roomConfigs(s) : null;
     }
     if (hasDefaults(now)) {
-      state.setUp[s.roomId] = true;
+      state.setUp[s.roomId] = SETUP_SIG;
       for (const k of Object.keys(state.setUp).slice(0, -100)) delete state.setUp[k];
       saveState();
       log("settings", s.gameId, "set", JSON.stringify(GAME_DEFAULTS));
