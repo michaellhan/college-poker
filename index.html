@@ -3625,8 +3625,8 @@ function sitLink(room) {
 function roomRow(g) {
   const runs = runsRoom(g), soon = minutesInto(g) < mins(g.start);
   if (g.room) {
-    const join = `<a class="tsbtn hot" href="${esc(sitLink(g.room))}" target="_blank" rel="noopener" data-joinroom><b>Join on PokerNow</b><span>Sit down ↗</span></a>`;
-    const up = pnTopupBtn(g), h = pnHeld(g, me);
+    const up = pnTopupBtn(g), h = pnHeld(g, me), at = !!me && sittingAt(g, me) && !waitPlace(g, me), full = !at && !h && tableFull(g);
+    const join = `<a class="tsbtn${full ? "" : " hot"}" href="${esc(sitLink(g.room))}" target="_blank" rel="noopener" data-joinroom><b>${at || full ? "Open PokerNow" : "Join on PokerNow"}</b><span>${at ? "Your table" : full ? "Table's full" : "Sit down"} ↗</span></a>`;
     const held = h ? `<div class="seathold" role="alert"><b>Your seat is held</b><span>Sit down on PokerNow in <b data-holdleft="${h.at}">${holdClock(h)}</b> or it goes to the next person in line.</span></div>` : "";
     return held + (up ? `<div class="pnrow">${join}${up}</div>` : join) + pnTopupNote(g) + pnStatusLine(g);
   }
@@ -3909,10 +3909,7 @@ function drawGameCard(g, solo = false) {
           maybes.length ? `<p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p>` : ""}${
           outs.length ? `<p>Out: ${list(outs.map((r) => nameTap(r.name, "mb")))}</p>` : ""}</div>` : ""}
       </div></details>`;
-  // The table's full and you're not at it: one tap once you're here puts you at the back of the line.
-  // (not while you're sitting at another table tonight: that's switching, from your row there)
-  const joinRow = open && (on || pnGated(g)) && full && me && !(mine?.status === "in" && (mine.here || stays(mine))) && !holds(g, "banker") && !sameNight(g).some((x) => sittingAt(x, me))
-    ? `<div class="rs"><button type="button" class="go" data-g="${g.id}" data-join>Join waitlist</button></div>` : "";
+  const joinRow = canJoinWait(g) ? `<div class="rs"><button type="button" class="go" data-g="${g.id}" data-join>Join waitlist</button></div>` : "";
   // The one role: "Needed: [I'll bank]" (banking isn't a seat: the banker doesn't have to be in).
   const roles = (!g.banker ? "<span>Needed:</span>" : "") + role("banker", "Banker");
   const tableBtn = g.date <= latestNight() ? (open && !g.online
@@ -3926,7 +3923,7 @@ function drawGameCard(g, solo = false) {
     <p class="count">${count}${late && !over ? ` · ${late} late` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${stackLine ? `<p class="also">${stackLine}</p>` : ""}
-    ${waitBlock}
+    ${waitBlock}${over ? "" : joinRow}
     ${secondaryBlock}
     ${myRow ? tableRow(g, !inList && !topLine) : ""}
     ${over && (inList || !(topLine || (myRow && outOf(g, mine) !== undefined))) ? squareBlock(g) : ""}
@@ -3934,7 +3931,7 @@ function drawGameCard(g, solo = false) {
     ${solo && fix ? `<button type="button" class="tsbtn" data-g="${g.id}" data-fix>${PENCIL}<b>Fix amounts</b><span>Buy-ins and cash-outs ›</span></button>`
       : solo && wrapped(g) && !ended(g) ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}` : `
     ${roles ? `<div class="rolesline">${roles}</div>` : ""}
-    ${myPlace && !(open && mine.here && !mine.away && !mine.left && !paidIn(mine)) ? `<p class="also">You're #${myPlace} for the next seat.${pushOffer()}</p>` : ""}${joinRow}
+    ${myPlace && !(open && mine.here && !mine.away && !mine.left && (!paidIn(mine) || outOf(g, mine) !== undefined)) ? `<p class="also">You're #${myPlace} for the next seat.${pushOffer()}</p>` : ""}
     ${(open && mine?.status === "in" && mine.here) || stays(mine) ? "" : `<div class="rs">${Object.entries(ST).map(([k, l]) => `<button type="button" data-g="${g.id}" data-st="${k}" class="${mine?.status === k ? "on " + k : ""}">${l}</button>`).join("")}</div>`}
     ${open && (mine?.status === "in" || holds(g, "banker")) ? tableRow(g)
       : mine && mine.status !== "out" && !mine.here && !stays(mine) ? `<div class="arrive">${arriveRow(g, atOf(g, mine), `data-g="${g.id}"`)}</div>` : ""}
@@ -4143,10 +4140,11 @@ function setBank(g, name, on) {
 // At the table, gone, or (the host undoing a tap) neither.
 function checkIn(g, name, what, screen = false) {
   const was = rsvpOf(g, name), back = what === "here" && !!(was?.left || was?.away);
-  const before = seating(g).waiting, now = post(g, { id: g.id, name, checkin: what, ...(screen ? { screen } : {}) });
+  const before = seating(g).waiting, line = waitPlace(g, name), now = post(g, { id: g.id, name, checkin: what, ...(screen ? { screen } : {}) });
   const up = what === "left" && before.find((r) => seating(now).seated.some((x) => lc(x.name) === lc(r.name)));
   const place = waitPlace(now, name);
   toast(what === "away" ? `${name} stepped away · seat held 30 min`
+    : what === "left" && line ? `${name} left the waitlist`
     : what === "left" ? `${name} left${up ? ` · ${up.name} gets the seat` : g.seats ? " · seat's open" : ""}`
     : what === "none" ? `${name}: not here yet` : place ? `${name}: ${back ? "back" : "here"}, #${place} for the next seat` : `${name}: ${back ? "back " : ""}at the table`);
 }
@@ -4363,6 +4361,14 @@ function quickRsvp(g, status) {
 
 // At a table (checked in and not gone) or with chips out there.
 const sittingAt = (x, name) => { const r = rsvpOf(x, name); return !x.archived && r?.status === "in" && ((r.here && !r.left) || (r.buys && r.out === undefined)); };
+// Join waitlist is offered at a full table (or one whose open seats are held for the line) to anyone who hasn't got a seat
+// there or a place in line: someone new, and someone who left or cashed out and wants back in. Not while you're sitting at
+// another table tonight (that's switching, from your row there), nor in person to the banker (banking isn't a seat).
+function canJoinWait(g) {
+  if (!me || g.archived || !checkinOpen(g) || !(live(g) || pnGated(g)) || !(tableFull(g) || seating(g).waiting.length)) return false;
+  if (sittingAt(g, me) || (holds(g, "banker") && !pnGated(g))) return false;
+  return !sameNight(g).some((x) => sittingAt(x, me));
+}
 // Join waitlist: checks you in at a full table, at the back of the line. Sitting at another
 // table tonight, that's switching tables (or, online, playing both).
 function joinWait(g) {
@@ -4474,6 +4480,7 @@ function tableRow(g, sqLine = g.later) { // sqLine: say what you and the banker 
   const mine = rsvpOf(g, me), banker = holds(g, "banker"), b = buyin(g), id = `data-g="${g.id}"`;
   const btn = (attrs, label, go = false) => `<button type="button" ${id} ${attrs}${go ? ' class="go"' : ""}>${label}</button>`;
   const link = (attrs, label) => `<button type="button" class="link" ${id} ${attrs}>${label}</button>`;
+  const heldNote = (wp) => (wp && pnGated(g) && !pnHeld(g, me) ? ` · held ${PN_HOLD / 60e3}m when open${pushOffer() && `.${pushOffer()}`}` : "");
   const out = [];
   // Mark paid: every buy-in the banker hasn't got the money for yet, one tap each.
   const waiting = g.later || (g.banker && wrapped(g)) ? [] : g.rsvps.filter((r) => r.status === "in" && paidIn(r) > confirmed(r)); // pay at the end: nobody pays till they cash out
@@ -4507,25 +4514,24 @@ function tableRow(g, sqLine = g.later) { // sqLine: say what you and the banker 
     // left and cashed out, then back for more: I'm back sits them down again (new in line), and an admin buys them
     // back in on the Table screen; what they cashed out still counts
     const wp = here && waitPlace(g, me), again = !moved && !banker && checkinOpen(g) && !ended(g)
-      ? here ? ` · ${wp ? `back, #${wp} for the next seat` : "back at the table"} · ${link('data-ci="left"', "undo")}` : ` · ${link('data-ci="here"', "I'm back")}` : "";
+      ? here ? (wp ? "" : ` · back at the table · ${link('data-ci="left"', "undo")}`) : canJoinWait(g) ? "" : ` · ${link('data-ci="here"', "I'm back")}` : "";
     out.push(`<p class="also">You cashed out <b>${usd(outFor(g, mine))}</b>${settle}${moved ? ` · now at ${esc(tableName(moved))}` : ""}${again}</p>`);
+    if (wp && !moved && !banker) out.push(`<p class="also">Waitlist #${wp}${heldNote(wp)} · ${link('data-ci="left"', "leave")}</p>`);
   } else if (n) {
     const pend = (n - confirmed(mine)) * b;
     const to = esc(g.banker?.split(" ")[0] || "the banker");
     out.push(`<p class="also">In <b>${usd(inFor(g, mine))}</b>${earlierOut(g, mine) ? `, out ${usd(earlierOut(g, mine))} earlier` : ""}${banker ? "" : g.later ? " · settle at cash-out" : pend ? ` · ${usd(pend)} unpaid to ${to}` : ""}${sw}${
-      mine.left ? ` · left · ${link('data-ci="here"', "I'm back")}` : mine.away ? ` · ${awayLine(mine)} · ${link('data-ci="here"', "I'm back")}`
+      mine.left ? ` · left${canJoinWait(g) ? "" : ` · ${link('data-ci="here"', "I'm back")}`}` : mine.away ? ` · ${awayLine(mine)} · ${link('data-ci="here"', "I'm back")}`
       : here ? ` · ${link('data-ci="away"', "step away")}` : ""}</p>`);
   } else if (here && mine.away) {
     out.push(`<p class="also">Away · ${awayLine(mine)}</p>`,
       `<div class="rs">${btn('data-ci="here"', "I'm back", true)}${btn('data-ci="left"', "I left")}</div>`);
   } else if (here) {
     const wp = waitPlace(g, me); // at a full table: on the waitlist
-    const pnNote = wp && pnGated(g) && !pnHeld(g, me) ? ` · held ${PN_HOLD / 60e3}m when open.${pushOffer()}` : "";
-    out.push(`<p class="also">${wp ? `Waitlist #${wp}` : "At the table"}${pnNote} · ${link('data-ci="none"', wp ? "leave" : "undo")}${sw}</p>`,
+    out.push(`<p class="also">${wp ? `Waitlist #${wp}` : "At the table"}${heldNote(wp)} · ${link('data-ci="none"', wp ? "leave" : "undo")}${sw}</p>`,
       `<div class="rs">${btn('data-ci="away"', "Step away")}${btn('data-ci="left"', "I left")}</div>`);
   } else if (mine?.status === "in" && mine.left) { // left without buying in: they can come back
-    out.push(`<p class="also">You left the table</p>`,
-      `<div class="rs">${btn('data-ci="here"', "I'm back", true)}</div>`);
+    out.push(`<p class="also">You left the table</p>`, canJoinWait(g) ? "" : `<div class="rs">${btn('data-ci="here"', "I'm back", true)}</div>`);
   }
   return out.join("");
 }
@@ -5276,7 +5282,7 @@ function whoSheet(g0, name) {
       };
       const stuck = stays(r), money = !stuck ? "" : ` · in ${usd(paidIn(r) * buyin(g))}${r.out !== undefined ? `, out ${usd(cashOf(r))}` : ""}`;
       const stk = !g.archived && inChips(r) ? stackOf(g, r) : null;
-      const canStack = !g.archived && inChips(r) && runsRoom(g);
+      const canStack = inChips(r) && countsStacks(g);
       box.querySelector(".stack").innerHTML = `<h2>${p ? `<a class="hlink" href="${personUrl(p)}" data-person>${esc(name)}<span>›</span></a>` : esc(name)}</h2><p class="sub">${esc(gameName(g))} · ${
         !r ? "not on this game" : st === "in" ? (where === "here" ? "at the table" : where === "away" ? `stepped away, ${awayLine(r)}` : where === "left" ? "left" : arrivalText(atOf(g, r))) : st === "maybe" ? "maybe" : "out"}${money}${stk ? ` · stack ${usd(stk.c)}` : ""}</p>
         ${canStack ? `<form class="whostack" id="wstf" autocomplete="off" novalidate><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="Stack" value="${stk ? plainUsd(stk.c) : ""}" aria-label="${escName(name)}'s stack"></div><button type="submit">Set stack</button></form><p class="err" id="wsterr" style="margin:0;min-height:0"></p>` : ""}
@@ -5319,9 +5325,9 @@ function whoSheet(g0, name) {
 // Admin: put someone on the waitlist, which checks them in at the back of the line: anyone coming or maybe is
 // one tap, or any name. Someone sitting at another table tonight is switched over (cashed out there first).
 function waitSheet(g) {
-  const cand = g.rsvps.filter((r) => r.status === "maybe" || (r.status === "in" && !r.here)).sort((a, b) => a.name.localeCompare(b.name));
+  const cand = g.rsvps.filter((r) => r.status === "maybe" || (r.status === "in" && (!r.here || (r.left && !inChips(r))))).sort((a, b) => a.name.localeCompare(b.name));
   openSheet(`<h2>Add to the waitlist</h2><p class="sub">${esc(gameName(g))} · they go to the back of the line</p>
-    ${cand.length ? `<p class="count">Coming or maybe</p><div class="pills">${cand.map((r) => `<button type="button" class="pill" data-n="${esc(r.name)}">${escName(r.name)}</button>`).join("")}</div>` : ""}
+    ${cand.length ? `<p class="count">Coming, maybe or left</p><div class="pills">${cand.map((r) => `<button type="button" class="pill" data-n="${esc(r.name)}">${escName(r.name)}</button>`).join("")}</div>` : ""}
     <form class="stack wform" autocomplete="off">
       <input class="field" name="who" placeholder="${cand.length ? "Or someone else" : "Who"}" autocomplete="off" data-1p-ignore data-lpignore="true" maxlength="40" autocapitalize="words">
       <button class="primary" type="submit">Add to waitlist</button><p class="err"></p></form>`, (root) => {
@@ -5451,7 +5457,7 @@ function hostMenu(g) {
   if (g.archived && g.rsvps.length && sameNight(g).length) items.splice(items.length - 1, 0, ["someone", "Move someone to another table"]);
   const open = sameNight(g).filter((x) => !x.archived); // archived tables take nobody
   if (!g.archived && !over) items.push(["add", "Add someone"]);
-  if (!g.archived && g.rsvps.some(inChips)) items.push(["stacks", "Set stacks"]);
+  if (countsStacks(g) && g.rsvps.some(inChips)) items.push(["stacks", "Set stacks"]);
   if (!g.archived && screenMode()) {
     items.push(["banker", g.banker ? "Change banker" : "Set banker"]);
     items.push(["paywhen", g.later ? "Switch to pay upfront" : "Switch to pay at end"]);

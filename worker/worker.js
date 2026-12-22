@@ -2357,8 +2357,7 @@ function guessPokerNow(nicks, g, people, taken, same, canon) {
   return null;
 }
 // Applies PokerNow players_sessions data onto game g (mutating g unless dry: true).
-// PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents) for the regular dollar nights. The
-// bot-practice week is play chips only: its game's pnSync.adj cancels every buy-in and cash-out, so the rows show $0.
+// PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents).
 function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } = {}) {
   const b = g.buyin || 2000, d = deadOf(people, accounts);
   const same = (a, b) => samePerson(people, a, b, accounts);
