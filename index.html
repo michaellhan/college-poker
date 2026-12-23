@@ -3272,7 +3272,9 @@ const dayName = (d) => {
   const t = gameToday();
   return d === t ? "Tonight" : d === shiftDate(t, 1) ? "Tomorrow" : d === shiftDate(t, -1) ? "Last night" : dateLabel(d);
 };
-const gameDay = (g) => (g.archived ? dateLabel(g.date) : dayName(g.date));
+// A night that's over shows its date, not "Tonight", but only once all its tables are, so two tables on one night always
+// read the same.
+const gameDay = (g) => (g.date >= gameToday() && g.archived && !sameNight(g).some((x) => !x.archived) ? dateLabel(g.date) : dayName(g.date));
 // Two tables on one night: "Tonight · Table 1" and "Tonight · Table 2". A game without a name
 // is numbered among that night's games.
 const sameNight = (g) => games.filter((x) => x.id !== g.id && x.date === g.date);
