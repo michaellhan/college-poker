@@ -1,6 +1,6 @@
 // The tournament: <site>/christmas (what, when, register, who's in, payouts, results),
 // /christmas/rules (the official rules), /christmas/clock (the blind clock, for a screen at the venue) and
-// /christmas/run (the director's console: check-in, seats, bust-outs, the clock, setup). One page,
+// /christmas/run (the director's console: check-in, seats, bust-outs, the clock, setup; a tab is /christmas/run/tables). One page,
 // tournament.html, for all four; everything it knows lives in the Tourney Durable Object, which takes one
 // request at a time, so two people registering, or a bust and a clock tap at the same moment, all land.
 //
@@ -49,7 +49,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 
-export const TOURNEY_PAGE = /^christmas(\/(rules|clock|run))?\/?$/;
+export const TOURNEY_PAGE = /^christmas(\/(rules|clock|run(\/(players|tables|clock|setup))?))?\/?$/;
 const REG_COOKIE = "tp_reg";
 // A school email: any address at the site's emailDomain or one of its subdomains (any address, without one).
 const reDomain = (d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -687,7 +687,7 @@ export async function tourneyPage(req, env, html, site) {
   let m;
   try { m = await tourney(env).meta(); } catch { return out; }
   const sub = new URL(req.url).pathname.replace(/^.*christmas\/?/, "").replace(/\/$/, "");
-  const title = `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : sub === "run" ? " · Run" : ""}`;
+  const title = `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
   const day = m.date ? new Date(m.date + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) + " · " + fmtTime(m.start) : "Date to be announced";
   const desc = [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
   const origin = new URL(req.url).origin;

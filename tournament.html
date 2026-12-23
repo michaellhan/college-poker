@@ -23,7 +23,7 @@
 if (window.SITE && SITE.posthog) {
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog&&window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister identify reset alias set_config get_distinct_id get_property setPersonProperties opt_in_capturing opt_out_capturing has_opted_out_capturing onFeatureFlags isFeatureEnabled getFeatureFlag".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
 (() => {
-  const sub = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/$/, "");
+  const sub = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/.*$/, "");
   posthog.init(SITE.posthog, {
     api_host: "https://us.i.posthog.com", defaults: "2026-08-30", person_profiles: "identified_only",
     autocapture: false, capture_heatmaps: false, capture_dead_clicks: false, disable_surveys: true, respect_dnt: true, capture_exceptions: true,
@@ -377,8 +377,8 @@ const DEFAULT_LEVELS = [
   LV(50000, 100000, 100000), LV(60000, 120000, 120000), LV(80000, 160000, 160000), LV(100000, 200000, 200000),
 ];
 
-// Which page: /christmas, /christmas/rules, /christmas/clock or /christmas/run.
-const SUB = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/$/, "");
+// Which page: /christmas, /christmas/rules, /christmas/clock or /christmas/run (and its tabs, /christmas/run/tables).
+const SUB = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/.*$/, "");
 // An admin's key from the main site (Admin on there): sent along, so admins direct the tournament without signing in again.
 let pin = null;
 try { const k = localStorage.getItem("lb.pin2"); if (k && localStorage.getItem("lb.editing") !== "0") pin = k; } catch {}
@@ -987,9 +987,27 @@ async function wake() { try { if (!wl && navigator.wakeLock) { wl = await naviga
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (SUB === "clock" || SUB === "run") wake(); load(); } });
 
 // ================= the director's console =================
-let tab = ["players", "tables", "clock", "setup"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "players";
+// Each tab has its own address, /christmas/run/tables (tournament.js has the same list); /christmas/run is Players.
+// They used to be /christmas/run#tables: those links still open the right tab, and turn into the real address.
+const TABS = [["players", "Players"], ["tables", "Tables"], ["clock", "Clock"], ["setup", "Setup"]];
+const tabUrl = (k) => "/christmas/run/" + k;
+function tabHere() {
+  const known = (k) => TABS.some(([t]) => t === k), old = location.hash.slice(1);
+  if (SUB === "run" && known(old)) history.replaceState(null, "", tabUrl(old));
+  const k = location.pathname.replace(/\/$/, "").split("/").pop();
+  return known(k) ? k : "players";
+}
+let tab = tabHere();
 let pfilter = "all", pquery = "", draft = null, dirty = false, setupDraft = null;
-addEventListener("hashchange", () => { const h = location.hash.slice(1); if (SUB === "run" && ["players", "tables", "clock", "setup"].includes(h) && h !== tab) { tab = h; if (S) renderRun(); } });
+function showTab(k) { if (k === tab) return; tab = k; document.activeElement?.blur?.(); if (S) renderRun(); } // (a field in use holds off a redraw)
+if (SUB === "run") addEventListener("popstate", () => showTab(tabHere()));
+// a tap changes tabs without loading the page again; a click for a new tab or window is the browser's
+function tabTap(e) {
+  const a = e.target.closest("[data-tab]");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (a.dataset.tab !== tab) { history.pushState(null, "", tabUrl(a.dataset.tab)); showTab(a.dataset.tab); }
+}
 function renderRun() {
   document.title = `Run · ${S.t.name}`;
   if (!S.role) {
@@ -1007,11 +1025,10 @@ function renderRun() {
   wake();
   $("app").classList.add("wide");
   $("app").innerHTML = `<header><a class="backbtn" href="/christmas">‹ Tournament</a><span class="hbtns"><a class="lock" href="/christmas/clock" target="_blank">Clock screen ↗</a></span></header>
-    <a class="mline" href="#clock" id="mline"></a>
-    <nav class="tabs">${[["players", "Players"], ["tables", "Tables"], ["clock", "Clock"], ["setup", "Setup"]].map(([k, l]) => `<a href="#${k}" class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</a>`).join("")}</nav>
+    <a class="mline" href="${tabUrl("clock")}" data-tab="clock" id="mline"></a>
+    <nav class="tabs">${TABS.map(([k, l]) => `<a href="${tabUrl(k)}" class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</a>`).join("")}</nav>
     <div id="runbody"></div>`;
-  $("app").querySelector(".tabs").onclick = (e) => { const a = e.target.closest("[data-tab]"); if (!a) return; e.preventDefault(); tab = a.dataset.tab; history.replaceState(null, "", "#" + tab); renderRun(); };
-  $("mline").onclick = (e) => { e.preventDefault(); tab = "clock"; history.replaceState(null, "", "#clock"); renderRun(); };
+  $("app").querySelector(".tabs").onclick = $("mline").onclick = tabTap;
   ({ players: runPlayers, tables: runTables, clock: runClock, setup: runSetup })[tab]();
   paintRunClock();
 }
