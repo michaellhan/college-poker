@@ -33,6 +33,8 @@
 //   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the bot on the mini asks what to
 //   do and reports back (see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
+// POST /api/games/rsvp { id, addTable: "Table 2" } from an admin (their account is enough, Admin on or not): another online
+//   table that night, set up like game id, with its own PokerNow room (see Store.addTable). → { games, id }
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
 //   { move: { from, to, names } } to move people (with everything about them) from one game to another
 //   (archived ones too, so a night's results can go under the right table; both are posted again),
@@ -370,6 +372,7 @@ const STACK_STALE = 45 * 60e3; // players whose stack is older than this (or uns
 const PN_HOLD = 5 * 60e3; // a seat that opens at a full online table is held this long for whoever's next in line (see pnTable)
 const PN_SEATS_MAX = 10; // a PokerNow table's seats
 const PN_ROOM_LEAD = 2 * 60e3; // the bot starts making the room this long before the start, so it's up by then even if it takes a second try
+const TABLE_NAME = /^Table \d{1,2}$/;
 const ROOM_GRACE = 75e3; // how long after the start the bot's room gets before admins and the banker are alerted
 const ZEROS = "zeros-back"; // zerosBack has run
 const BANKER_BACK = "banker-back"; // bankerBack has run
@@ -784,7 +787,7 @@ export class Store extends DurableObject {
     const stackPinged = (await this.ctx.storage.get("stackPinged")) || {};
     const times = [];
     for (const g of games) {
-      if (needsRoom(g, now) && asked[g.id] !== startMs(g)) times.push(startMs(g) + ROOM_GRACE);
+      if (needsRoom(g, now) && asked[g.id] !== startMs(g)) times.push(roomDueBy(g));
       const stAt = stackPingAt(g, now, stackPinged);
       if (stAt !== null) times.push(stAt);
     }
@@ -796,7 +799,7 @@ export class Store extends DurableObject {
     const now = Date.now();
     let all = await this.list();
     const was = (await this.ctx.storage.get("roomAsked")) || {};
-    const due = all.filter((g) => needsRoom(g, now) && startMs(g) + ROOM_GRACE <= now + 1000 && was[g.id] !== startMs(g));
+    const due = all.filter((g) => needsRoom(g, now) && roomDueBy(g) <= now + 1000 && was[g.id] !== startMs(g));
     const asked = Object.fromEntries(all.filter((g) => !g.archived && was[g.id]).map((g) => [g.id, was[g.id]]));
     for (const g of due) asked[g.id] = startMs(g);
     await this.ctx.storage.put("roomAsked", asked); // first, so a retry doesn't ask twice
@@ -1178,6 +1181,12 @@ export class Store extends DurableObject {
     if (r?.kind === "adjust") return this.pnAdjust(r);
     // a read-only look at one game as it's stored, for finding out why a sync went wrong
     if (r?.kind === "look") { const g = ((await this.ctx.storage.get(GAMES)) || []).find((x) => x.id === r.gameId); return g ? { ok: true, game: g } : { error: "That game is gone", status: 404 }; }
+    // another table like game gameId, by hand with the bot's key (an admin's Open Table 2 on the page does the same)
+    if (r?.kind === "addTable") {
+      if (r.table !== undefined && !TABLE_NAME.test(r.table)) return { error: "Bad request", status: 400 };
+      const out = await this.addTable({ id: r.gameId, table: r.table, host: true });
+      return out.error ? out : { ok: true, id: out.id, name: out.name, isNew: !!out.isNew };
+    }
     if (r?.kind === "room") {
       if (!r.ok) {
         const all = await this.list(), g = all.find((x) => x.id === r.gameId);
@@ -1348,7 +1357,36 @@ export class Store extends DurableObject {
       if (rebuy !== "keep" && rebuy !== "all") return { error: "People have bought in: reload the page and try again", status: 409 };
       if (rebuy === "keep") rescale(was, from / to);
     }
-    return { games: await this.#save([...all.filter((x) => x.id !== game.id), was ? keepTable(game, was, gone) : game]) };
+    return { games: await this.#save([...all.filter((x) => x.id !== game.id), was ? keepTable(game, was, gone) : { ...game, ...(game.online ? { added: Date.now() } : {}) }]) };
+  }
+  // Another online table that night, for people who want to play two at once or can't get a seat: the same time, seats,
+  // buy-in and pay at the end as game id, nobody on it yet. The bot makes its PokerNow room within a minute (at the start,
+  // for one that hasn't started) and runs it as it does every room. table: the name the page showed ("Table 2"); one by
+  // that name already open is the answer, so a double tap, a retry or two admins at once open one table, not two.
+  // as: the signed-in account; host: Admin is on. → { games, id, name } or { error, status }.
+  addTable(o) { // one at a time, so two asked for together see each other
+    const p = (this.adding || Promise.resolve()).then(() => this.#addTable(o));
+    this.adding = p.catch(() => {});
+    return p;
+  }
+  async #addTable({ id, table, as, host }) {
+    if (!host && !(as && (await this.isAdmin(as)))) return { error: "Only an admin can open another table", status: 403 };
+    const all = await this.list(), g = all.find((x) => x.id === id), now = Date.now();
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!g.online) return { error: "This game is in person", status: 409 };
+    if (now >= endMs(g)) return { error: "This table has reached its end time. Use + Game to schedule a new one.", status: 409 };
+    const tonight = all.filter((x) => x.date === g.date), called = (n) => tonight.find((x) => slug(x.table || `Table ${tableNo(x, all)}`) === slug(n));
+    let name = table;
+    if (name) {
+      const there = called(name);
+      if (there?.online && !there.archived) return { games: all, id: there.id, name };
+      if (there) name = null;
+    }
+    for (let n = 2; !name; n++) if (!called(`Table ${n}`)) name = `Table ${n}`;
+    const t = { id: rid(), date: g.date, table: name, start: g.start, end: g.end, ...(g.seats ? { seats: g.seats } : {}), ...(g.buyin ? { buyin: g.buyin } : {}),
+      ...(g.later ? { later: true } : {}), online: true, rsvps: [], banker: null, chips: null, added: now };
+    return { games: await this.#save([...all, t]), id: t.id, name, isNew: true };
   }
   // Deleting a game takes what it put on the board off that night too, so its wins and losses go with it: its record
   // and results by hand, and for a table with no record that the page shows the rest of the night under, that too
@@ -2133,7 +2171,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -2204,6 +2242,9 @@ const pnGated = (g) => !!(g.online && g.room && g.pnBot && g.seats && !g.archive
 // last sync since they checked in, whatever their buy-ins come to here (a play-chip night has everyone at $0).
 const pnChips = (g, x) => (g.pnSync?.stacks?.at || 0) >= x.here && Object.entries(g.pnSync.stacks.c || {}).some(([n, c]) => c > 0 && n.toLowerCase() === x.name.toLowerCase());
 const pnInLine = (g, x) => x.status === "in" && !!x.here && !x.left && !x.away && !(x.buys && x.out === undefined) && !pnChips(g, x);
+// When its room should be up by: a little after the start, or after the table was added, for one opened mid-game (the bot
+// may take a minute to hear about it).
+const roomDueBy = (g) => Math.max(startMs(g) + ROOM_GRACE, (g.added || 0) + 2 * ROOM_GRACE);
 const needsRoom = (g, now) => !!g.online && !g.room && !g.archived && now < endMs(g);
 // Live (in-person) games with players holding chips (at least one non-banker, so an already-wrapped table doesn't ping).
 function stackActive(g) {
@@ -2856,6 +2897,17 @@ async function games(req, env, path, v) {
       if (body.room !== null && !room) return json({ error: "That isn't a PokerNow room's link" }, 400);
       const out = await store(env).room({ id: body.id, room, as: v.name, host });
       return out.error ? json({ error: out.error }, out.status) : json(out.games);
+    }
+    if (body && body.addTable !== undefined) {
+      if (!isId(body.id) || typeof body.addTable !== "string" || !TABLE_NAME.test(body.addTable)) return json({ error: "Bad request" }, 400);
+      const s = store(env), before = host ? null : await s.list(), out = await s.addTable({ id: body.id, table: body.addTable, as: v.name, host });
+      if (out.error) return json({ error: out.error }, out.status);
+      // (with Admin on, withLog puts it in Activity)
+      if (!host && out.isNew) {
+        const g = gamesPatch(before, out.games);
+        await s.logAdmin({ who: v.name, what: gameChanges(before, out.games).join("\n").slice(0, LOG_WHAT), undo: undoOf({ g }) }).catch((e) => console.error("admin log", e));
+      }
+      return json({ games: out.games, id: out.id });
     }
     if (body && body.pnSync !== undefined) {
       if (!isId(body.id) || !["now", "preview"].includes(body.pnSync)) return json({ error: "Bad request" }, 400);

@@ -10,6 +10,7 @@
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
+//   Any number of tables can be on at once (Open Table 2 on the site): each has its own room, socket, settings, start and shuffle.
 //   Every room's seats are shuffled every SHUFFLE_MIN (30) minutes, on the clock (11:30, 12:00…).
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
@@ -161,7 +162,8 @@ async function makeRoom(owner) {
           const apt = jar.find((c) => c.name === "apt")?.value; // signed in to PokerNow: lets the account host its rooms
           if (npt) {
             for (const p of ctx.pages()) {
-              if (p !== page && /\/games\/[\w-]+/.test(p.url())) await p.close().catch(() => {});
+              const id = p !== page && p.url().match(/\/games\/([\w-]+)/)?.[1]; // (not another table that's on now)
+              if (id && ![...socks.values()].some((s) => s.roomId === id)) await p.close().catch(() => {});
             }
             return { ok: true, room: `${POKERNOW}/games/${m[1]}`, npt, ...(apt ? { apt } : {}), socketPass: made.socketPass, roomId: m[1] };
           }
@@ -569,6 +571,16 @@ async function runTopupJob(job) {
   log("topup", r.ok ? "added" : `failed: ${payload.error}`);
 }
 
+// Rooms are made one at a time and on the side: making one takes from ten seconds to a few minutes, and the tables already
+// on (seats, top-ups, shuffles) can't wait for it. The report goes out with the next tick.
+const making = new Map(); // gameId → promise
+let lastRoom = Promise.resolve();
+function startRoomJob(job) {
+  if (making.has(job.gameId)) return;
+  const p = lastRoom.then(() => runRoomJob(job)).catch((e) => log("room", job.gameId, "error:", e.message)).finally(() => making.delete(job.gameId));
+  making.set(job.gameId, p); lastRoom = p;
+}
+
 async function tick() {
   await flushReports();
   if (state.reports.length) return 2000;
@@ -580,11 +592,11 @@ async function tick() {
   } catch (e) { log("next error:", e.message); return 3000; }
   syncRooms(Array.isArray(out.rooms) ? out.rooms : []);
   for (const job of out.jobs || []) {
-    if (job.kind === "room") await runRoomJob(job);
+    if (job.kind === "room") startRoomJob(job);
     else if (job.kind === "topup") await runTopupJob(job);
     await flushReports();
   }
-  return Math.max(1000, Number(out.waitMs) || 15000);
+  return making.size ? 1000 : Math.max(1000, Number(out.waitMs) || 15000);
 }
 
 // The mini's repo-sync updates this folder but doesn't restart the bot, so a pushed fix would otherwise wait for the
@@ -612,9 +624,10 @@ log("pokernow-bot starting →", BASE, "· profile", PROFILE);
 while (!stop) {
   let wait = 3000;
   try { wait = await tick(); } catch (e) { log("tick error:", e.stack || e.message); wait = 4000; }
-  if (codeChanged()) { log("code updated - restarting"); break; }
+  if (!making.size && codeChanged()) { log("code updated - restarting"); break; }
   for (let t = 0; t < wait && !stop; t += 200) await sleep(Math.min(200, wait - t));
 }
+await Promise.race([lastRoom, sleep(15000)]); // a room being made is saved before going
 for (const s of socks.values()) closeSock(s);
 try { browser?.close?.(); } catch {}
 log("stopped");

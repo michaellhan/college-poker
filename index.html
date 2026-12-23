@@ -3918,7 +3918,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) : ""}
+    ${g.online && !over ? roomRow(g) + openTableBtn(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} late` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
@@ -5466,8 +5466,9 @@ function hostMenu(g) {
     if (minutesInto(g) >= mins(g.start)) items.push(["pnsync", "Sync from PokerNow"]);
     items.push(["room", "Change room link"]);
   }
-  if (!g.archived && g.online && !over && minutesInto(g) < endsAt(g)) items.push(["addonline", "Add online table"]);
-  if (!g.archived && (g.rsvps.length || open.length)) items.push(["split", splitLabel(g)]); // who goes is picked in the sheet
+  if (canOpenTable(g)) items.push(["addonline", `Open ${freeTableName([g, ...sameNight(g)])}`]);
+  // (online, starting a new table is Open Table 2 above: nobody's PokerNow seat moves with them)
+  if (!g.archived && (g.online ? roomAt(g).length : g.rsvps.length || open.length)) items.push(["split", splitLabel(g)]); // who goes is picked in the sheet
   if (!g.archived && g.date <= latestNight()) items.push(["end", "End table now"]);
   openSheet(`<h2>${esc(gameName(g))}</h2><p class="sub">${gameTime(g)}</p>
     <div class="stack">${items.map(([k, l]) => `<button type="button" class="secondary" data-k="${k}">${esc(l)}</button>`).join("")}</div>`, (root) => {
@@ -5508,17 +5509,23 @@ async function moveTo(from, to, names) {
   await postGames(API + "/games", "PUT", { move: { from: from.id, to: to.id, names } }, true);
   toast(`Moved ${names.length === 1 ? names[0] : `${names.length} people`} to ${tableName(to)}`);
 }
-// A separate PokerNow room for the same night, with its own players and ledger.
+// Another online table that night, set up like this one, with its own PokerNow room, players and ledger. Any admin, Admin on
+// or not. The server opens it (Store.addTable), so two taps or two admins at once still open one.
+const canOpenTable = (g) => !!(pin || account?.isAdmin) && g.online && !g.archived && minutesInto(g) < endsAt(g);
+// On the card it's only on the night's last online table, so there's one button however many are open (and not on a second
+// or later one nobody's at yet: that one is what they're looking for; ⋯ still has it).
+const lastOnline = (g) => ![...sameNight(g)].some((x) => x.online && !x.archived && tableOrder(g, x) < 0);
+function openTableBtn(g) {
+  if (!canOpenTable(g) || g.date > latestNight() || !lastOnline(g) || (tableNo(g) > 1 && !g.rsvps.some((r) => r.status === "in"))) return "";
+  return `<button type="button" class="tsbtn" data-g="${g.id}" data-addonline><b>Open ${esc(freeTableName([g, ...sameNight(g)]))}</b><span>Same setup ›</span></button>`;
+}
 function addOnlineTable(g) {
-  const table = freeTableName([g, ...sameNight(g)]);
-  const game = { id: uid(), date: g.date, table, start: g.start, end: g.end, seats: g.seats, buyin: g.buyin,
-    later: g.later, online: true, rsvps: [], banker: null, chips: null };
-  const roomWhen = minutesInto(g) < mins(g.start) ? `at ${fmtTime(g.start)}` : "shortly after you add it";
-  openSheet(`<h2>Add ${esc(table)}</h2>
-    <p class="sub">${esc(dayName(g.date))} · ${gameTime(g)} · ${usd(buyin(g))} buy-in</p>
-    <p class="sub">Its own PokerNow room opens ${roomWhen}. Share the new table’s page so players can join.</p>
+  const table = freeTableName([g, ...sameNight(g)]), started = minutesInto(g) >= mins(g.start);
+  openSheet(`<h2>Open ${esc(table)}?</h2>
+    <p class="sub">${esc(dayName(g.date))} · ${gameTime(g)} · ${usd(buyin(g))} buy-in${g.seats ? ` · ${g.seats} seats` : ""}</p>
+    <p class="sub">Same setup as ${esc(tableName(g))}, in its own PokerNow room. ${started ? "The room is up in about a minute." : `The room opens at ${fmtTime(g.start)}.`} People can play both at once.</p>
     <form class="stack" novalidate>
-      <button class="primary" type="submit">Add ${esc(table)}</button>
+      <button class="primary" type="submit">Open ${esc(table)}</button>
       <button class="secondary" type="button" data-cancel>Cancel</button>
       <p class="err" role="alert"></p>
     </form>`, (root) => {
@@ -5528,13 +5535,26 @@ function addOnlineTable(g) {
       e.preventDefault();
       if (f.querySelector(".primary").disabled) return;
       submitting(f, async () => {
-        if (minutesInto(g) >= endsAt(g)) throw new Error("This table has reached its end time. Use + Game to schedule a new one.");
-        await postGames(API + "/games", "PUT", { game }, true);
-        openGame(game);
-        toast(`Added ${table}`);
+        const r = await fetch(API + "/games/rsvp", { method: "POST", headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) }, body: JSON.stringify({ id: g.id, addTable: table }) });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(out.error || `Couldn't open ${table}. Try again`);
+        games = out.games; render();
+        const t = games.find((x) => x.id === out.id);
+        if (t) openGame(t);
+        toast(`${table} is open`);
+        if (started) roomSoon(out.id);
       });
     };
   });
+}
+// Waiting for a table's room just after it was opened: look every few seconds, so Join shows as soon as it's up.
+function roomSoon(id, tries = 20) {
+  const g = games.find((x) => x.id === id);
+  if (!g || g.room || tries <= 0) return;
+  setTimeout(async () => {
+    if (!gated && document.visibilityState === "visible" && $("modal").hidden) await Promise.resolve(load(true)).catch(() => {});
+    roomSoon(id, tries - 1);
+  }, 4000);
 }
 // Another table that night: "Start Table 2", or with one going already "Move to Table 2" (or "Move to another table").
 // With every other table full (or none), it's starting the next one: "Start Table 3".

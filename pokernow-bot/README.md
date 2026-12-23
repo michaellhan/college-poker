@@ -20,6 +20,8 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
 - **Seat shuffles** — every room's seats are shuffled every 30 minutes on the clock (7:30, 8:00…; `SHUFFLE_MIN`), once the hand being played then is over. A mark missed by more than 5 minutes is skipped. PokerNow has no timed shuffle,
   only the host's **Shuffle Seats** button, which works while the game is stopped: the bot stops the game after the hand, taps Shuffle Seats 7 times, checks in the log that players moved, and starts it again.
   `"shuffle": { "<game id>": 60 }` in `config.json` sets another number for one game, 0 for never.
+- **Several tables at once** — each online game (Open Table 2 on the site adds one) has its own room, socket, settings, start
+  and shuffle. Rooms are made one at a time and on the side, so tables already on don't wait for a new one.
 - **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before.
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
