@@ -6,7 +6,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
 - **The room** — two minutes before an online game's start (7pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
   headed Chrome (PokerNow's Turnstile won't pass headless), enters the owner's name, makes the room, and reports its link
   and host session. The Worker puts the link on the game, so the Join button appears for everyone. The bot's tab stays on
-  the game, watching (not playing), and the bot accepts seat requests in that room (the host's Accept button), taps **Start Game**
+  the game, watching (not playing), and the bot accepts seat requests in that room (the host's Accept button, until the game's archived, 3 hours after its end time), taps **Start Game**
   a few seconds after the fourth player sits (PokerNow deals nothing until the host does; seated bots count, people watching or away don't), and keeps the host session, so nobody
   has to be at the computer. If the room isn't up a minute after the start, the Worker alerts
   admins and the banker, who can still paste a room link by hand.

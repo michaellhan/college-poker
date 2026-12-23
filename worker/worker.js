@@ -941,9 +941,9 @@ export class Store extends DurableObject {
     for (const g of all) {
       if (!g.online || g.archived) continue;
       const start = startMs(g), end = endMs(g), rid = pokerNowId(g.room);
-      if (now > end + 3600e3) continue;
+      if (now > end + ARCHIVE_AFTER) continue;
       const h = rid && hosts[g.id]?.gameId === rid ? hosts[g.id] : null;
-      if (h && now >= start - 1800e3 && now <= end + 1800e3) {
+      if (h && now >= start - 1800e3) { // till it's archived: people play on past the end, and still need letting in
         rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
         wait = Math.min(wait, 3000); // a live room: top-ups and seat requests
       }
