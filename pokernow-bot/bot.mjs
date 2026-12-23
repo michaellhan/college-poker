@@ -6,15 +6,16 @@
 //   - room:  when an online game starts, make its PokerNow room in the site's Chrome profile (headed Chrome:
 //            PokerNow's Turnstile won't pass headless) and report the link and host session. The tab stays on the
 //            game, watching (not seated), and the bot accepts seat requests there and deals the first hand (Start Game)
-//            once START_MIN (6) players are seated: PokerNow waits for the host to do that, and nobody else can.
+//            once START_MIN (4) players are seated: PokerNow waits for the host to do that, and nobody else can.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
+//   Every room's seats are shuffled every SHUFFLE_MIN (30) minutes of play.
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
-// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game?, shuffle?: { gameId: minutes } })
-// State:  ~/Library/Application Support/pokernow-bot/state.json (top-ups done, rooms set up, reports not yet delivered)
+// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game?, shuffle?: { gameId: minutes, 0 for never } })
+// State:  ~/Library/Application Support/pokernow-bot/state.json (rooms made, top-ups done, rooms set up, reports not yet delivered)
 // Logs:   stdout (launchd writes ~/Library/Logs/pokernow-bot.log).
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +36,8 @@ const CONFIG_PATH = process.env.PNBOT_CONFIG || path.join(DIR, "config.json");
 const STATE_PATH = process.env.PNBOT_STATE || path.join(DIR, "state.json");
 const CHROME = process.env.PNBOT_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
-const POKERNOW = "https://www.pokernow.com";
+const POKERNOW = process.env.PNBOT_POKERNOW || "https://www.pokernow.com"; // (another address only in the tests)
+const CHROME_ARGS = (process.env.PNBOT_CHROME_ARGS || "").split(" ").filter(Boolean);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,16 +52,16 @@ const PROFILE = config.profile || path.join(DIR, "chrome-profile");
 function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
-    return { done: s.done && typeof s.done === "object" ? s.done : {}, reports: Array.isArray(s.reports) ? s.reports : [],
+    return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
       setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {} };
-  } catch { return { done: {}, reports: [], setUp: {}, shuffle: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, shuffle: {} }; }
 }
 const state = loadState();
 function saveState() {
   fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
   const tmp = STATE_PATH + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(state));
+  fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 }); // (rooms made: their host sessions)
   fs.renameSync(tmp, STATE_PATH);
 }
 
@@ -88,6 +90,7 @@ async function flushReports() {
       }
       if (res.status >= 400 && res.status < 500) { // the game is gone, say: nothing to retry
         log("report rejected", res.status, data?.error || "", item.payload.kind, item.payload.gameId);
+        if (item.payload.kind === "room") delete state.made[item.payload.gameId]; // the site won't take this one, so asking again means a new one
         state.reports.shift(); saveState(); continue;
       }
       log("report got", res.status, "- will retry");
@@ -112,7 +115,7 @@ async function ensureBrowser() {
     fs.mkdirSync(PROFILE, { recursive: true });
     log("starting Chrome", PROFILE);
     const child = spawn(CHROME, [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${PORT}`, "--no-first-run", "--no-default-browser-check",
-      "--mute-audio", "--window-size=1280,900", "about:blank"], { detached: true, stdio: "ignore" });
+      "--mute-audio", "--window-size=1280,900", ...CHROME_ARGS, "about:blank"], { detached: true, stdio: "ignore" });
     child.unref();
     for (let i = 0; i < 40 && !(await cdpUp()); i++) await sleep(500);
     if (!(await cdpUp())) throw new Error("Chrome didn't start");
@@ -151,7 +154,7 @@ async function makeRoom(owner) {
       await page.locator("button[type=submit]").first().click({ timeout: 10000 });
       const t0 = Date.now();
       while (Date.now() - t0 < 25000) {
-        const m = page.url().match(/pokernow\.com\/games\/([\w-]+)/);
+        const m = page.url().startsWith(`${POKERNOW}/games/`) && page.url().match(/\/games\/([\w-]+)/);
         if (m && made?.gameID === m[1] && made?.socketPass) {
           const jar = await ctx.cookies(`${POKERNOW}/`), npt = jar.find((c) => c.name === "npt")?.value;
           const apt = jar.find((c) => c.name === "apt")?.value; // signed in to PokerNow: lets the account host its rooms
@@ -192,7 +195,7 @@ async function pnFetch(pathname, session, body) {
 }
 const pnPost = (pathname, body, session) => pnFetch(pathname, session, body);
 const socketUrl = ({ roomId, socketPass }) =>
-  `wss://www.pokernow.com/socket.io/?gameID=${roomId}&firstConnection=true&layout=d&sp=${encodeURIComponent(socketPass)}&EIO=3&transport=websocket`;
+  `${POKERNOW.replace(/^http/, "ws")}/socket.io/?gameID=${roomId}&firstConnection=true&layout=d&sp=${encodeURIComponent(socketPass)}&EIO=3&transport=websocket`;
 // (apt: the signed-in account that owns the room. Without it the socket is a stranger, and PokerNow ignores its actions.)
 const wsOpts = (npt, apt) => ({ headers: { Origin: POKERNOW, Cookie: `npt=${npt}${apt ? `; apt=${apt}` : ""}`, "User-Agent": UA } });
 
@@ -226,20 +229,23 @@ function socketState(session, timeout = 8000) {
 // One socket per live room; when someone asks for a seat (requestedGameIngress), approve them with the stack they asked
 // for, like the host tapping Accept. (The owner isn't playing or watching, so nobody else would let them in.)
 const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries, startAt, seatedAt }
+const SILENT_MS = Number(process.env.PNBOT_SILENT_MS) || 60000;
 function closeSock(s) { try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, tries: 0, startAt: 0, seatedAt: 0, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, heardAt: 0, tries: 0, startAt: 0, seatedAt: 0, refill: false, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
     socks.set(r.gameId, s);
   }
+  // A dropped connection isn't always closed (the Wi-Fi going, say): PokerNow answers every RUP, so silence means it's gone.
+  if (s.ws && now - s.heardAt > SILENT_MS) { log("socket", s.gameId, "silent - connecting again"); closeSock(s); s.retryAt = 0; }
   if (s.ws || now < s.retryAt) return;
   let ws;
   try { ws = new WebSocket(socketUrl(r), wsOpts(r.npt, r.apt)); } catch { s.retryAt = now + 5000; return; }
-  s.ws = ws;
+  s.ws = ws; s.heardAt = now;
   ws.addEventListener("open", () => { s.tries = 0; try { ws.send("40"); } catch {} });
-  ws.addEventListener("message", (ev) => onSock(s, String(ev.data)));
+  ws.addEventListener("message", (ev) => { if (s.ws === ws) { s.heardAt = Date.now(); onSock(s, String(ev.data)); } });
   ws.addEventListener("error", () => {});
   ws.addEventListener("close", () => {
     if (s.ws !== ws) return;
@@ -354,24 +360,27 @@ function approve(s, p) {
   });
 }
 
-// The first hand: PokerNow shows only the host a Start Game button (status "waiting", no hand dealt yet: no gN) and
-// deals nothing until it's tapped, and the players see "waiting for the owner" meanwhile. Once START_MIN players are
-// seated, start after a few seconds (so people sitting down together all make the first hand); PokerNow deals on by itself
-// after that, and later players join between hands. A momentary dip below START_MIN seated (a socket update mid-approval)
-// doesn't restart the wait: only the game starting does.
-const START_MIN = 6, START_GRACE_MS = 5000;
+// Starting the game: PokerNow shows only the host a Start Game button (status "waiting") and deals nothing until it's
+// tapped, and the players see "waiting for the owner" meanwhile. Once START_MIN players are seated (status "inGame", bots
+// included; not people watching, away or still asking for a seat), start after a few seconds, so people sitting down together
+// all make the first hand; PokerNow deals on by itself after that, and later players join between hands. A momentary dip below
+// START_MIN seated (a socket update mid-approval) doesn't restart the wait: only the game starting does.
+// A game that has been played (gN) and stopped starts again the same way once a table that had thinned out below START_MIN
+// is back up to it. One stopped with enough players still seated was stopped by the host, and stays stopped.
+const START_MIN = 4, START_GRACE_MS = 5000;
 function maybeStart(s) {
   const st = s.state, now = Date.now();
   if (!st || state.shuffle[s.roomId]?.stopping) return; // (a shuffle restarts the game itself)
-  if (st.gN || (st.status && st.status !== "waiting")) { s.seatedAt = 0; return; } // started
+  if (st.status ? st.status !== "waiting" : st.gN) { s.seatedAt = 0; s.refill = false; return; } // being played
   if (st.mode && st.mode !== "4fun" || st.nit?.active) return;
   const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
-  if (seated < Math.max(2, Math.min(START_MIN, s.seats || START_MIN))) return; // (a table of fewer seats: once it's full)
+  if (seated < Math.max(2, Math.min(START_MIN, s.seats || START_MIN))) { if (st.gN) s.refill = true; return; } // (a table of fewer seats: once it's full)
+  if (st.gN && !s.refill) return;
   if (!s.seatedAt) { s.seatedAt = now; log("start", s.gameId, seated, "seated - starting in", START_GRACE_MS / 1000, "s"); }
   if (now - s.seatedAt < START_GRACE_MS || now - s.startAt < 10000) return;
   s.startAt = now;
   pnPost(`/games/${s.roomId}/start-game`, {}, s).then((r) => {
-    log("start", s.gameId, r.ok ? `dealt the first hand (${seated} seated)` : `not started (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    log("start", s.gameId, r.ok ? `${st.gN ? "dealing again" : "dealt the first hand"} (${seated} seated)` : `not started (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     if (r.ok) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
   });
 }
@@ -408,11 +417,16 @@ async function setUpRoom(s) {
 }
 
 // ---------- seat shuffles ----------
-// For the games listed in config.json's `shuffle` ({ gameId: minutes }, read live). PokerNow only shuffles a stopped game,
-// so: Stop after the hand (TSG), Shuffle Seats (RS), Start Game. (A restart draws a new dealer and forgives missed
-// blinds.) `stopping` is saved, so a bot restarted halfway still deals again. A stop the host made is left alone.
+// Every room, every SHUFFLE_MIN minutes from its first hand; config.json's `shuffle` ({ gameId: minutes }, read live) sets
+// another number for one game, or 0 for never. PokerNow has no timed shuffle of its own, only the host's Shuffle Seats button,
+// and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats (RS), Start Game. (A restart draws a new dealer
+// and forgives missed blinds.) `stopping` is saved, so a bot restarted halfway still deals again. A stop the host made is left alone.
+const SHUFFLE_MIN = 30;
 function shuffleEvery(gameId) {
-  try { return Number(JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")).shuffle?.[gameId]) || 0; } catch { return 0; }
+  try {
+    const min = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")).shuffle?.[gameId];
+    return Number.isFinite(min) && min >= 0 ? min : SHUFFLE_MIN;
+  } catch { return SHUFFLE_MIN; }
 }
 const act = (s, action) => { try { s.ws.send(`42["action",${JSON.stringify(action)}]`); } catch {} };
 // Taps Shuffle Seats SHUFFLE_TAPS times, reading the seats back after each tap, and logs how many players ended up
@@ -445,7 +459,13 @@ function shuffleTick(s) {
   let h = state.shuffle[s.roomId];
   const min = shuffleEvery(s.gameId);
   if (!min && !h?.stopping) return;
-  if (!h) { h = state.shuffle[s.roomId] = { last: now }; saveState(); log("shuffle", s.gameId, "every", min, "min"); }
+  if (!h) {
+    if (st.status !== "inProgress") return; // the clock starts with the first hand
+    h = state.shuffle[s.roomId] = { last: now };
+    for (const k of Object.keys(state.shuffle).slice(0, -100)) delete state.shuffle[k];
+    saveState();
+    log("shuffle", s.gameId, "every", min, "min");
+  }
   if (!h.stopping) {
     const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
     if (st.status !== "inProgress" || st.sG || now - h.last < min * 60000 || seated < 3) return;
@@ -506,7 +526,12 @@ async function doTopup(job) {
   return { ok: true, pnId: p.id };
 }
 
+// One room per game: a job that comes again (its report was still on its way, say) gets the room already made, not another.
 async function runRoomJob(job) {
+  if (state.made[job.gameId]) {
+    if (!state.reports.some((x) => x.payload.kind === "room" && x.payload.gameId === job.gameId)) { state.reports.push({ payload: state.made[job.gameId], at: Date.now() }); saveState(); }
+    return log("room", job.gameId, "already made:", state.made[job.gameId].room);
+  }
   const owner = job.owner || config.owner || "";
   log("making the room for", job.gameId, "as", owner || "(no name)");
   let r;
@@ -515,6 +540,10 @@ async function runRoomJob(job) {
   const payload = r.ok
     ? { kind: "room", gameId: job.gameId, ok: true, room: r.room, npt: r.npt, ...(r.apt ? { apt: r.apt } : {}), socketPass: r.socketPass }
     : { kind: "room", gameId: job.gameId, ok: false, error: String(r.error || "PokerNow didn't make the room").slice(0, 160) };
+  if (r.ok) {
+    state.made[job.gameId] = payload;
+    for (const k of Object.keys(state.made).slice(0, -10)) delete state.made[k];
+  }
   state.reports.push({ payload, at: Date.now() });
   saveState();
   log("room", r.ok ? r.room : `failed: ${payload.error}`);

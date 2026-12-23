@@ -5627,7 +5627,7 @@ function gameSheet(g) {
   // a new game goes on today, or the next day without a game
   let day = gameToday();
   while (games.some((x) => x.date === day)) day = shiftDate(day, 1);
-  const cur = g || { id: uid(), date: day, start: "21:00", end: "06:00", seats: 10, rsvps: [], banker: null, chips: null, later: true, online: onlineOn(day) }; // pay at the end unless set otherwise
+  const cur = g || { id: uid(), date: day, start: onlineOn(day) ? "19:00" : "21:00", end: "06:00", seats: 10, rsvps: [], banker: null, chips: null, later: true, online: onlineOn(day) }; // pay at the end unless set otherwise
   const rsvps = [...cur.rsvps], gone = new Set(); // gone: names crossed off here
   // Every buy-in on the table is counted at the game's buy-in: once people have bought in, changing it asks whether what
   // they're in for stays (the stakes changed) or is counted again at the new one (it was set wrong).
@@ -6640,9 +6640,9 @@ async function siteSheet() {
       <p class="dnote" style="margin:4px 2px 0">The school goes on the check mark for verified students. Tournament sign-ups need an email ending in the school's (none: any email).</p>
       <div class="times"><label>Time zone<select class="field" name="tz"${off("tz")}>${tzOptions(s.tz)}</select></label></div>
       <div class="times"><label>Tonight's game</label></div>
-      <div class="seg" id="sdaily">${[["1", "Up every night, 9pm"], ["", "Only ones we add"]].map(([k, l]) => `<button type="button" data-d="${k}" class="${(s.daily !== false) === !!k ? "on" : ""}"${off("daily")}>${l}</button>`).join("")}</div>
+      <div class="seg" id="sdaily">${[["1", "Up every night"], ["", "Only ones we add"]].map(([k, l]) => `<button type="button" data-d="${k}" class="${(s.daily !== false) === !!k ? "on" : ""}"${off("daily")}>${l}</button>`).join("")}</div>
       <div class="seg" id="sonline">${[["", "In person"], ["1", "Online"]].map(([k, l]) => `<button type="button" data-o="${k}" class="${!!s.online === !!k ? "on" : ""}"${off("online")}>${l}</button>`).join("")}</div>
-      <p class="dnote" style="margin:4px 2px 0">${s.online > latestNight() ? `Online from ${esc(dateLabel(s.online))}.` : "Starts with the next nightly game."} Online games are played on PokerNow. To change one that's already up, use Edit game.</p>
+      <p class="dnote" style="margin:4px 2px 0">${s.online > latestNight() ? `Online from ${esc(dateLabel(s.online))}.` : "Starts with the next nightly game."} Nightly games start at 9pm in person and 7pm online. Online games are played on PokerNow. To change one that's already up, use Edit game.</p>
       <div class="times"><label>House rules <small>(empty: the built-in ones)</small><textarea class="field" name="rules" maxlength="20000" placeholder="## Stakes&#10;$0.10 / $0.20 blinds, $20 buy-in.&#10;&#10;## Etiquette&#10;- Act in turn.&#10;- **One player to a hand.**"${off("rules")}>${esc(s.rules || "")}</textarea></label></div>
       <p class="dnote" style="margin:4px 2px 0">A blank line starts a new paragraph, ## a heading, - a list, **two stars** bold.</p>
       ${owner ? '<button class="primary" type="submit">Save</button>' : ""}<p class="err"></p></form>`, (root) => {
