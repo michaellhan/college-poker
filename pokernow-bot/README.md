@@ -17,7 +17,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   (preset to 5 BB).
   What the host changes after that stays. To change the defaults, put them all under `"game"` in `config.json`, by
   PokerNow's field names (see `GAME_DEFAULTS` in `bot.mjs`).
-- **Seat shuffles** — every room's seats are shuffled every 30 minutes of play (`SHUFFLE_MIN`). PokerNow has no timed shuffle,
+- **Seat shuffles** — every room's seats are shuffled every 30 minutes on the clock (7:30, 8:00…; `SHUFFLE_MIN`), once the hand being played then is over. A mark missed by more than 5 minutes is skipped. PokerNow has no timed shuffle,
   only the host's **Shuffle Seats** button, which works while the game is stopped: the bot stops the game after the hand, taps Shuffle Seats 7 times, checks in the log that players moved, and starts it again.
   `"shuffle": { "<game id>": 60 }` in `config.json` sets another number for one game, 0 for never.
 - **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before.
@@ -35,7 +35,7 @@ PokerNow in that Chrome window once makes the rooms yours on PokerNow too; the b
 ## Files (on the mini)
 
 - This folder (`pokernow-bot/`), kept up to date by the mini's repo-sync. The bot restarts itself within about 30s
-  of its code changing (`bot.mjs`, `run.sh` or `package-lock.json`; launchd starts it again and `run.sh` reinstalls
+  of its code changing (`bot.mjs`, `clock.mjs`, `run.sh` or `package-lock.json`; launchd starts it again and `run.sh` reinstalls
   dependencies if the lockfile changed), so pushing a fix is enough.
 - `~/Library/Application Support/pokernow-bot/config.json` (chmod 600):
   `{ "url": "https://your-site.example", "key": "<PN_BOT_KEY>", "owner": "Your Name" }`

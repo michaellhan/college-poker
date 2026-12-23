@@ -10,7 +10,7 @@
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
-//   Every room's seats are shuffled every SHUFFLE_MIN (30) minutes of play.
+//   Every room's seats are shuffled every SHUFFLE_MIN (30) minutes, on the clock (11:30, 12:00…).
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
@@ -24,6 +24,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { shuffleDue } from "./clock.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -417,10 +418,11 @@ async function setUpRoom(s) {
 }
 
 // ---------- seat shuffles ----------
-// Every room, every SHUFFLE_MIN minutes from its first hand; config.json's `shuffle` ({ gameId: minutes }, read live) sets
-// another number for one game, or 0 for never. PokerNow has no timed shuffle of its own, only the host's Shuffle Seats button,
-// and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats (RS), Start Game. (A restart draws a new dealer
-// and forgives missed blinds.) `stopping` is saved, so a bot restarted halfway still deals again. A stop the host made is left alone.
+// Every room, every SHUFFLE_MIN minutes on the clock (see clock.mjs), after the hand being played then; config.json's
+// `shuffle` ({ gameId: minutes }, read live) sets another number for one game, or 0 for never. PokerNow has no timed shuffle of
+// its own, only the host's Shuffle Seats button, and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats
+// (RS), Start Game. (A restart draws a new dealer and forgives missed blinds.) `stopping` is saved, so a bot restarted
+// halfway still deals again. A stop the host made is left alone.
 const SHUFFLE_MIN = 30;
 function shuffleEvery(gameId) {
   try {
@@ -460,7 +462,7 @@ function shuffleTick(s) {
   const min = shuffleEvery(s.gameId);
   if (!min && !h?.stopping) return;
   if (!h) {
-    if (st.status !== "inProgress") return; // the clock starts with the first hand
+    if (st.status !== "inProgress") return; // nothing before the first hand
     h = state.shuffle[s.roomId] = { last: now };
     for (const k of Object.keys(state.shuffle).slice(0, -100)) delete state.shuffle[k];
     saveState();
@@ -468,7 +470,7 @@ function shuffleTick(s) {
   }
   if (!h.stopping) {
     const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
-    if (st.status !== "inProgress" || st.sG || now - h.last < min * 60000 || seated < 3) return;
+    if (st.status !== "inProgress" || st.sG || !shuffleDue(h.last, now, min) || seated < 3) return;
     h.stopping = now; s.shuffledAt = 0; saveState();
     act(s, { type: "TSG", decision: true });
     return log("shuffle", s.gameId, "stopping after this hand");
@@ -592,7 +594,7 @@ async function tick() {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const codeHash = () => {
   const h = createHash("sha1");
-  for (const f of ["bot.mjs", "package-lock.json", "run.sh"]) { try { h.update(fs.readFileSync(path.join(HERE, f))); } catch { h.update("-"); } }
+  for (const f of ["bot.mjs", "clock.mjs", "package-lock.json", "run.sh"]) { try { h.update(fs.readFileSync(path.join(HERE, f))); } catch { h.update("-"); } }
   return h.digest("hex");
 };
 const CODE = codeHash();
