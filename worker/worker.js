@@ -1250,7 +1250,7 @@ export class Store extends DurableObject {
       else if (p && g.settled) await this.post({ id: g.id, live: true, host: true }).catch(() => null);
       return { ok: true };
     }
-    return { error: "Unknown job", status: 400 };
+    return { error: "No such job", status: 400 };
   }
   // Fetch PokerNow's ledger and sync buy-ins and cash-outs onto this game (or preview without saving).
   // When an admin asks for it, or auto: every 30 seconds while the game's on (#syncLive, with the ledger it already read).
