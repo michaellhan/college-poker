@@ -3866,6 +3866,7 @@ function drawGameCard(g, solo = false) {
   const overLine = over ? [solo && `This game is ${g.archived ? "archived" : "over"}.`,
     nightOn(g.date) && `<a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>See results</a>`,
     canSettle(g) && `<button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>`,
+    bankOpen(g) && holds(g, "banker") && `<button type="button" class="link" data-g="${g.id}" data-role="banker">Stop banking</button>`,
     !solo && fix && `<button type="button" class="link" data-g="${g.id}" data-fix>Fix amounts</button>`,
     pin && (played.length || g.rsvps.some((r) => r.status === "in")) && `<a href="${gameUrl(g)}?screen" class="link" data-g="${g.id}" data-screen>Table screen</a>`].filter(Boolean).join(" · ") : "";
   const myRow = over && checkinOpen(g) && wrapped(g) && !ended(g) && mine?.status === "in" && !holds(g, "banker");
@@ -3911,7 +3912,9 @@ function drawGameCard(g, solo = false) {
       </div></details>`;
   const joinRow = canJoinWait(g) ? `<div class="rs"><button type="button" class="go" data-g="${g.id}" data-join>Join waitlist</button></div>` : "";
   // The one role: "Needed: [I'll bank]" (banking isn't a seat: the banker doesn't have to be in).
-  const roles = (!g.banker ? "<span>Needed:</span>" : "") + role("banker", "Banker");
+  const roles = (!g.banker ? "<span>Banker needed:</span>" : "") + role("banker", "Banker") + (!g.banker ? "<span>No need to play</span>" : "");
+  // Over with nobody banking: anyone can still take it, for a day, and square everyone up.
+  const lateBank = over && canBankLate(g) ? `<div class="rolesline"><span>Nobody banked this game:</span>${role("banker", "Banker")}<span>Pay and collect. No need to have played.</span></div>` : "";
   const tableBtn = g.date <= latestNight() ? (open && !g.online
     ? `<a href="${gameUrl(g)}?screen" class="tsbtn hot" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>`
     : `<p class="also tslink"><a href="${gameUrl(g)}?screen" class="link" data-g="${g.id}" data-screen>Table screen ›</a></p>`) : "";
@@ -3927,6 +3930,7 @@ function drawGameCard(g, solo = false) {
     ${secondaryBlock}
     ${myRow ? tableRow(g, !inList && !topLine) : ""}
     ${over && (inList || !(topLine || (myRow && outOf(g, mine) !== undefined))) ? squareBlock(g) : ""}
+    ${lateBank}
     ${over ? `${overLine && `<p class="also">${overLine}</p>`}
     ${solo && fix ? `<button type="button" class="tsbtn" data-g="${g.id}" data-fix>${PENCIL}<b>Fix amounts</b><span>Buy-ins and cash-outs ›</span></button>`
       : solo && wrapped(g) && !ended(g) ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}` : `
@@ -3971,10 +3975,14 @@ function doneLine(g) {
   const settle = canSettle(g);
   return `<p class="tdone"><a href="${gameUrl(g)}" data-g="${g.id}" data-open>${esc(tableName(g))}</a> ended${played ? ` · ${played} played` : ""}${
     settle ? ` · <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}${
+    canBankLate(g) ? ` · <button type="button" class="link" data-g="${g.id}" data-role="banker">I'll bank</button>` : ""}${
     pin && played ? ` · <button type="button" class="link" data-g="${g.id}" data-fix>Fix amounts</button>` : ""}${
     nightOn(g.date) ? ` · <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>Results</a>` : ""}</p>`;
 }
 let pastShown = 5;
+// A game that's over with money on it and no banker: open to anyone to bank (the server takes it, or takes it back, till a day after it ended).
+const bankOpen = (g) => minutesInto(g) < endsAt(g) + 1440;
+const canBankLate = (g) => !g.banker && bankOpen(g) && g.rsvps.some((r) => r.status === "in" && (r.buys || r.out !== undefined));
 // At the top of Games: money still to square up from a game that's over, so the banker who went home early sees who to
 // pay and who owes them the next day, and each player what they're owed or owe. Only the night of the game and the day
 // after (it used to hang around for two weeks till the banker marked everyone, long after people had Venmoed), and × hides
@@ -4134,7 +4142,7 @@ function rsvp(g, name, status, banker, chips, at) {
 function setBank(g, name, on) {
   if (on && g.banker && !holds(g, "banker", name)) return toast(`${g.banker} is banking`);
   const late = on && atOf(g, rsvpOf(g, name));
-  toast(on ? `${name} is banking${late ? ` · ${neededAtStart(true)}, ${arrivalText(late)}` : ""}` : `${name} isn't banking`);
+  toast(on ? `${name} is banking${rsvpOf(g, name)?.status === "in" ? "" : ", not playing"}${late ? ` · ${neededAtStart(true)}, ${arrivalText(late)}` : ""}` : `${name} isn't banking`);
   post(g, { id: g.id, name, bank: on });
 }
 // At the table, gone, or (the host undoing a tap) neither.
@@ -4294,7 +4302,7 @@ function answerAt(g, { name, status, banker, bank, at, checkin, buy, cashout, co
   if (fixes) { const out = fixesOn(g, fixes, Date.now()); if (out.rsvps) g.rsvps = out.rsvps; return g; }
   if (bank !== undefined) { // same as the server's bank
     if (bank && (!g.banker || samePerson(g.banker, name))) g.banker = rsvpOf(g, name)?.name || name;
-    else if (!bank && samePerson(g.banker, name)) g.banker = null;
+    else if (!bank && samePerson(g.banker, name)) { g.banker = null; if (g.settled?.final) { g.settled = { ...g.settled }; delete g.settled.final; } }
     return g;
   }
   const ci = g.rsvps.findIndex((r) => lc(r.name) === lc(name)), had = g.rsvps[ci];
@@ -5393,7 +5401,7 @@ function rsvpSheet(g, status, role) {
     const f = root.querySelector("form"), seg = f.querySelector(".seg"), chks = [...f.querySelectorAll(".chk")], un = f.querySelector("#unrsvp");
     const arrive = f.querySelector(".arrive"), warn = f.querySelector(".warn");
     suggestNames(f.name);
-    const st = { status: status || "in", banker: false, at: null };
+    const st = { status: status || (role ? null : "in"), banker: false, at: null }; // from I'll bank: no answer needed to bank
     const label = { banker: "Banker" };
     const canon = () => canonName(f.name.value);
     const draw = () => {
@@ -5407,16 +5415,16 @@ function rsvpSheet(g, status, role) {
       const stuck = stays(rsvpOf(g, canon()));
       seg.hidden = stuck; // bought in: they're in
       un.hidden = !rsvpOf(g, canon()) || stuck;
-      arrive.hidden = st.status === "out";
+      arrive.hidden = !st.status || st.status === "out";
       arrive.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.at === (atOf(g, st) || "start")));
       const b = chks[0].classList.contains("on");
-      warn.textContent = atOf(g, st) && st.status !== "out" && b ? `${neededAtStart(b)}, you're ${arrivalText(atOf(g, st))}` : "";
+      warn.textContent = atOf(g, st) && st.status && st.status !== "out" && b ? `${neededAtStart(b)}, you're ${arrivalText(atOf(g, st))}` : "";
       warn.hidden = !warn.textContent;
     };
     // fill in this person's current answer (a tapped I'm in / Maybe / I'm out wins)
     const fill = () => {
       const r = rsvpOf(g, canon());
-      st.status = stays(r) ? "in" : status || r?.status || "in";
+      st.status = stays(r) ? "in" : status || r?.status || (role ? null : "in");
       st.banker = holds(g, "banker", canon()) || (role === "banker" && !g.banker);
       st.at = r?.at || null;
       draw(); showArrival(f);
@@ -5432,6 +5440,10 @@ function rsvpSheet(g, status, role) {
       e.preventDefault();
       const name = canon();
       if (!name) return (f.querySelector(".err").textContent = "Enter your name");
+      if (!st.status) { // banking only
+        if (!st.banker) return (f.querySelector(".err").textContent = "Pick an answer, or Banker");
+        remember(name); closeSheet(); return setBank(g, name, true);
+      }
       remember(name); closeSheet(); toast(said(name, st.status, g));
       rsvp(g, name, st.status, st.banker, false, st.at);
       if (!st.banker && holds(g, "banker", name)) setBank(g, name, false);

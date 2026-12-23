@@ -52,6 +52,7 @@
 // POST /api/games/rsvp → no PIN, body { id, name, status, banker, chips, at }: sets
 //   that name's RSVP and when they'll get there (banker: true also signs them up to bank; an answer never drops it).
 //   Or body { id, name, bank: true|false }: banking that table or not, whatever their answer (the banker doesn't have to be in).
+//   Works till a day after the game ends, archived or not, so someone can take the bank after everyone's cashed out too; the table settles then.
 //   Anything for a name (answering, roles, checking in, switching) is that person's own account, the
 //   game's banker or the host; anyone else gets 403.
 //   status "remove" takes the name off the game entirely.
@@ -652,7 +653,7 @@ export class Store extends DurableObject {
     if (!g?.banker || g.archived || g.settled?.final || g.pnSync?.unmatched?.length) return null;
     const banker = (r) => r.name.toLowerCase() === g.banker.toLowerCase();
     const played = g.rsvps.filter((r) => r.status === "in" && !banker(r) && (r.buys || r.out !== undefined));
-    if (!played.length || (!g.later && !g.rsvps.every((r) => (r.ok || 0) >= (r.buys || 0)))) return null;
+    if (!played.length || (!g.later && !g.rsvps.every((r) => banker(r) || (r.ok || 0) >= (r.buys || 0)))) return null;
     if (!played.every((r) => r.out !== undefined)) return null;
     return this.post({ id, host: true });
   }
@@ -1514,7 +1515,9 @@ export class Store extends DurableObject {
     // an ended table: only an admin fixing what someone bought in for or cashed out with (and the bank's side of it)
     // and the banker squaring up with people afterwards (paid out, buy-ins received), which money() below checks is theirs
     const squaring = (body.confirm || body.paid) && !body.buy && !body.record && body.cashout === undefined && !body.fixes;
-    if (g.archived && !((body.host && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid || body.fixes) || squaring) && !body.checkin && !body.switch)) return ARCHIVED;
+    // and, for a day after it ended, who banked it: someone can still take the bank, or give it back
+    const banking = typeof body.bank === "boolean" && Date.now() < endMs(g) + UNSETTLED_AFTER;
+    if (g.archived && !((body.host && (body.buy || body.record || body.cashout !== undefined || body.confirm || body.paid || body.fixes) || squaring || banking) && !body.checkin && !body.switch)) return ARCHIVED;
     const name = capName(body.name.trim().replace(/\s+/g, " ")), people = (await this.board()).people, accounts = await this.accounts();
     const mine = (x) => samePerson(people, x, name, accounts); // under any of their names
     // Someone deactivated can't be put on a game. An admin can still fix the money of one they were on, or take them off it.
@@ -1545,7 +1548,10 @@ export class Store extends DurableObject {
       if (body.bank) {
         if (g.banker && !mine(g.banker)) return { error: `${g.banker} is banking`, status: 409 };
         g.banker = g.rsvps.find((r) => mine(r.name))?.name || name; // the name they're on the game under
-      } else if (mine(g.banker)) g.banker = null;
+      } else if (mine(g.banker)) {
+        g.banker = null;
+        if (g.settled?.final) { g.settled = { ...g.settled }; delete g.settled.final; } // it settles again under whoever banks it next
+      }
       return { games: await this.#save(all) };
     }
     const table = body.checkin || body.buy || body.cashout !== undefined;
@@ -2134,8 +2140,8 @@ function tableResults(g, final = true) {
   if (!final && !bankerDone(g)) return ins.filter((r) => r.out !== undefined && r.name.toLowerCase() !== banker).map((r) => [r.name, Math.round(cashOf(r) - k(r) * b)]);
   const others = ins.filter((r) => r.name.toLowerCase() !== banker && (k(r) || r.out !== undefined || r.cashed));
   const bank = ins.reduce((t, r) => t + k(r) * b, 0) - others.reduce((t, r) => t + cashOf(r), 0);
-  const mine = ins.find((r) => r.name.toLowerCase() === banker), own = k(mine) * b;
-  // a banker who isn't playing here only has a result when the bank didn't come out even
+  // a banker who isn't playing here (said I'm in but never bought in, too) only has a result when the bank didn't come out even
+  const mine = ins.find((r) => r.name.toLowerCase() === banker && (r.buys || r.out !== undefined || r.cashed)), own = k(mine) * b;
   return [...others.map((r) => [r.name, Math.round(cashOf(r) - k(r) * b)]), ...(mine || Math.round(bank) ? [[mine?.name || g.banker, Math.round(bank - own)]] : [])];
 }
 
@@ -2967,7 +2973,14 @@ async function games(req, env, path, v) {
     if (body && typeof body.bank === "boolean" && body.status === undefined) {
       if (!isName(body.name)) return json({ error: "Bad request" }, 400);
       const out = await store(env).rsvp({ id: body.id, name: body.name, bank: body.bank, as: v.name, host });
-      return out.error ? json({ error: out.error }, out.status) : json(out.games);
+      if (out.error) return json({ error: out.error }, out.status);
+      // taken once everyone's cashed out: the table settles right away. Given up after it settled: only the players' own results stay.
+      try {
+        const g = out.games.find((x) => x.id === body.id), money = g?.rsvps.some((r) => r.status === "in" && (r.buys || r.out !== undefined));
+        const p = !money ? null : body.bank ? await (g.archived ? store(env).post({ id: g.id, host: true }) : store(env).settleIfDone(g.id)) : g.settled && (await store(env).post({ id: g.id, live: true, host: true }));
+        if (p && !p.error) return json(p.games);
+      } catch {}
+      return json(out.games);
     }
     if (!body || !isName(body.name) || ![...STATUS, "remove"].includes(body.status) || !validAt(body.at)) return json({ error: "Bad RSVP" }, 400);
     const out = await store(env).rsvp({ id: body.id, name: body.name, status: body.status, banker: !!body.banker, chips: !!body.chips, at: body.at || null, as: v.name, host });
