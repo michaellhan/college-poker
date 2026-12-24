@@ -808,8 +808,19 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .pnrow .tsbtn.hot { flex: 1; min-width: 0; }
 .pnrow .tsbtn.tu { flex: none; justify-content: center; height: 54px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
 .pnrow .tsbtn.tu:disabled { opacity: .55; }
-/* Admin on: the Bomb pots and Shuffle switches */
-.pnrow .tsbtn.sw { flex: 1; min-width: 0; }
+/* ⋯ (Admin on): the online game's switches, then everything else two to a row */
+.hsw { margin-top: 14px; }
+.hsw .tsbtn { margin-top: 8px; }
+.hgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.hgrid .secondary { height: auto; min-height: 48px; padding: 6px 10px; font-size: 15px; line-height: 1.25; }
+.hgrid .secondary:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.klist { list-style: none; margin: 14px 0 0; padding: 0; }
+.klist li { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.klist li + li { border-top: 1px solid var(--line); }
+.klist span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.klist small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
+.klist .secondary { flex: none; width: auto; height: 38px; padding: 0 14px; border-radius: 10px; font-size: 15px; }
+.klist .secondary:disabled { opacity: .55; }
 .tsbtn.sw i { flex: none; margin-left: auto; width: 34px; height: 20px; padding: 2px; border-radius: 10px; background: var(--muted); transition: background .15s; }
 .tsbtn.sw i::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
 .tsbtn.sw[aria-checked="true"] i { background: var(--fg); }
@@ -1479,6 +1490,7 @@ const closePerson = () => (history.state?.d ? history.back() : go(viewUrl(view))
 $("pback").onclick = closePerson;
 
 function render() {
+  hostDraw?.();
   if (showRules(onRules())) return;
   $("gate").hidden = !gated;
   const rp = loaded && routePerson(), rg = loaded && !rp && routeGame(), onPage = !!(rp || rg);
@@ -2072,7 +2084,7 @@ async function load(quiet) {
     loadMyNotes();
     board = await r.json();
     if (g?.ok) { const fresh = await g.json(); if (!rsvpPending && rev === gamesRev) games = fresh; }
-    settleTopup(); settleBomb();
+    settleTopup(); settlePn();
     seatWatch();
     // The address says which night (see readRoute); after a reload, the table you were looking at that night
     if (kept && !loaded && kept.night === (wantNight || sortedNights()[0]?.date) && kept.part?.date === kept.night) part = kept.part;
@@ -2081,7 +2093,7 @@ async function load(quiet) {
   } catch {
     loadFailed = true;
   }
-  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState), games.map(bombState)]); // (these run out of time by themselves)
+  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState), games.map((g) => [bombState(g), pauseState(g), kicksOf(g).length])]); // (these run out of time by themselves)
   if (quiet && (sig === lastSig || touching)) return syncCashouts();
   lastSig = sig;
   render();
@@ -2221,7 +2233,9 @@ const lockPage = (on) => {
   if (on && lockY === null) { lockY = scrollY; lockAt = location.href; Object.assign(b, { position: "fixed", top: -lockY + "px", left: "0", right: "0" }); }
   else if (!on && lockY !== null) { const y = lockY; lockY = null; Object.assign(b, { position: "", top: "", left: "", right: "" }); scrollTo(0, location.href === lockAt ? y : 0); } // moved to another page meanwhile: its top
 };
+let hostDraw = null; // redraws the open ⋯ or Kick someone sheet with each answer from the server (render); null with any other
 function openSheet(html, onReady) {
+  hostDraw = null;
   clearTimeout(sheetHide); // one sheet straight after another: the last one's closing mustn't hide this one
   $("toast").classList.remove("show");
   $("body").innerHTML = html;
@@ -2233,6 +2247,7 @@ function openSheet(html, onReady) {
   onReady($("body"));
 }
 function closeSheet() {
+  hostDraw = null;
   $("modal").classList.remove("open");
   const sh = $("modal").querySelector(".sheet");
   sh.style.transform = sh.style.transition = "";
@@ -3624,6 +3639,7 @@ function sitLink(room) {
 function roomRow(g) {
   const runs = runsRoom(g), soon = minutesInto(g) < mins(g.start);
   if (g.room) {
+    if (kickedMe(g)) return `<a class="tsbtn" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Watch on PokerNow</b><span>Kicked by an admin ↗</span></a>` + pnStatusLine(g);
     const up = pnTopupBtn(g), h = pnHeld(g, me), at = !!me && sittingAt(g, me) && !waitPlace(g, me), full = !at && !h && tableFull(g);
     const join = `<a class="tsbtn${full ? "" : " hot"}" href="${esc(sitLink(g.room))}" target="_blank" rel="noopener" data-joinroom><b>${at || full ? "Open PokerNow" : "Join on PokerNow"}</b><span>${at ? "Your table" : full ? "Table's full" : "Sit down"} ↗</span></a>`;
     const held = h ? `<div class="seathold" role="alert"><b>Your seat is held</b><span>Sit down on PokerNow in <b data-holdleft="${h.at}">${holdClock(h)}</b> or it goes to the next person in line.</span></div>` : "";
@@ -3715,34 +3731,83 @@ function settleTopup() {
   topupWatch = null;
   toast(t.done ? `Added ${usd(t.cents)} to your stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
-// With Admin on, two switches under the room's buttons. Bomb pots: the bot makes every hand a 5 BB PLO bomb pot from the next
-// one, or puts the game back; the server's word on it is g.pnBomb (see Store.pnBomb). Shuffle: the bot's seat shuffles every
-// 30 minutes, on unless g.noShuffle.
+// What an admin does at an online table (Admin on), all in the ⋯ sheet (hostMenu). The bot does it on PokerNow and the server
+// says how it went: g.pnPause and g.pnPaused (Store.pnPause), g.pnBomb (every hand a 5 BB PLO bomb pot, or the game that was
+// on, from the next hand), g.noShuffle (the seat shuffles every 30 minutes), g.pnKicks (Store.pnKick).
 const pnSwitches = (g) => !!pin && !!(g.online && g.room && g.pnBot && !g.archived);
-function bombState(g) {
-  const b = g.pnBomb && topupNow(g.pnBomb); // (the bot gets as long as it does for a top-up)
-  return { on: !!b && b.on === !b.err, pend: !!b && !b.done && !b.err, err: b?.err };
+const asked = (x) => { const t = x && topupNow(x); return { pend: !!t && !t.done && !t.err, err: t?.err }; }; // (the bot gets as long as it does for a top-up)
+const bombState = (g) => { const a = asked(g.pnBomb); return { ...a, on: !!g.pnBomb && g.pnBomb.on === !a.err }; };
+const pauseState = (g) => { const a = asked(g.pnPause); return { ...a, on: a.pend ? g.pnPause.on : !!g.pnPaused }; };
+const kicksOf = (g) => (g.pnKicks || []).map(topupNow).filter((k) => !k.err);
+const isThem = (a, b) => lc(a) === lc(b) || (!!byName(a) && byName(a) === byName(b));
+const kickOf = (g, name) => kicksOf(g).find((k) => k.name && isThem(k.name, name));
+const kickedMe = (g) => !!me && !!g.online && !!kickOf(g, me);
+// Who's in chips at the PokerNow table as of the last ledger sync (30 seconds ago at most), players without a name here too.
+function atPokerNow(g) {
+  const out = [];
+  for (const p of [...(g.pnSync?.links || []), ...(g.pnSync?.unmatched || [])]) {
+    const known = p.nick !== undefined, was = known && out.find((x) => x.known && x.name === p.name);
+    if (was) was.chips += p.inGame;
+    else out.push({ id: p.id, name: p.name, known, nick: known && lc(p.nick) !== lc(p.name) ? p.nick : "", chips: p.inGame });
+  }
+  return out.filter((p) => p.chips > 0 && !kicksOf(g).some((k) => k.ids.includes(p.id))).sort((a, b) => a.name.localeCompare(b.name));
 }
-function switchRow(g) {
+// Asks, and says how it went once the bot answers. state(g) → { pend, err }; doing, did and no: what to say meanwhile, after,
+// and when it didn't go through. With the ⋯ sheet open the switch itself says what it's doing.
+const pnWatch = [];
+async function pnAsk(g, body, { doing, ...w }) {
+  if (!hostDraw) toast(doing);
+  try { await pnPost({ id: g.id, ...body }); pnWatch.push({ id: g.id, ...w }); settlePn(); }
+  catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
+}
+function settlePn() {
+  for (const w of pnWatch.splice(0)) {
+    const g = games.find((x) => x.id === w.id), s = g && w.state(g);
+    if (s?.pend) pnWatch.push(w);
+    else if (s) toast(s.err ? `${w.no}: ${s.err}` : w.did);
+  }
+}
+const PNSW = {
+  pause: (g) => { const on = !pauseState(g).on; return pnAsk(g, { pnPause: on }, { state: pauseState, doing: on ? "Pausing…" : "Resuming…", did: on ? "Paused ✓" : "Playing again ✓", no: on ? "Not paused" : "Still paused" }); },
+  bomb: (g) => { const on = !bombState(g).on; return pnAsk(g, { pnBomb: on }, { state: bombState, doing: `Turning bomb pots ${on ? "on" : "off"}…`, did: on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓", no: "Bomb pots didn't change" }); },
+  shuffle: (g) => { const on = !!g.noShuffle; return pnAsk(g, { pnShuffle: on }, { state: () => ({}), doing: "Saving…", did: on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓" }); },
+};
+function pnSwitchRows(g) {
   if (!pnSwitches(g)) return "";
-  const s = bombState(g), sw = (k, label, title, on, pend) => `<button type="button" class="tsbtn sw" role="switch" aria-checked="${on}" title="${title}" data-g="${g.id}" data-${k}${pend ? " disabled" : ""}><b>${label}</b><i></i></button>`;
-  return `<div class="pnrow">${sw("bomb", "Bomb pots", "Every hand a 5 BB PLO bomb pot", s.on, s.pend)}${sw("shuffle", "Shuffle", "Seats shuffle every 30 minutes", !g.noShuffle)}</div>`;
+  const p = pauseState(g), b = bombState(g);
+  const row = (k, label, note, on, pend) => `<button type="button" class="tsbtn tline sw" role="switch" aria-checked="${on}" data-k="${k}"${pend ? " disabled" : ""}><span class="tl"><b>${label}</b><small>${note}</small></span><i></i></button>`;
+  return row("pause", "Pause", p.pend ? (p.on ? "Pausing…" : "Resuming…") : p.on ? "Paused" : "Stops the clock now", p.on, p.pend)
+    + row("bomb", "Bomb pots", b.pend ? (b.on ? "Turning on…" : "Turning off…") : "PLO, 5 BB, every hand", b.on, b.pend)
+    + row("shuffle", "Shuffle", "New seats every 30 min", !g.noShuffle);
 }
-async function toggleShuffle(g) {
-  const on = !!g.noShuffle;
-  try { await pnPost({ id: g.id, pnShuffle: on }); toast(on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓"); } catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
+// p: { id, name, chips } from atPokerNow. PokerNow lets anyone with the link watch, so it's the seat they lose.
+async function kick(g, p) {
+  if (!(await ask({ title: `Kick ${p.name}?`, ok: "Kick", danger: true, lines: [
+    `They're out of ${tableName(g)} on PokerNow after this hand, and can't sit back down until you let them back in. They can still watch.`,
+    p.chips > 0 && `They're cashed out with what they have then (${usd(p.chips)} now).`] }))) return false;
+  pnAsk(g, { pnKick: p.id }, { state: (x) => asked((x.pnKicks || []).find((k) => k.ids.includes(p.id))), doing: `Kicking ${p.name}…`, did: `${p.name} is out after this hand ✓`, no: `Couldn't kick ${p.name}` });
+  return true;
 }
-let bombWatch = null; // the game whose switch was just tapped here, until the bot answers
-async function toggleBomb(g) {
-  const on = !bombState(g).on;
-  toast(`Turning bomb pots ${on ? "on" : "off"}…`);
-  try { await pnPost({ id: g.id, pnBomb: on }); bombWatch = g.id; } catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
-}
-function settleBomb() {
-  const g = bombWatch && games.find((x) => x.id === bombWatch), s = g && bombState(g);
-  if (!bombWatch || s?.pend) return;
-  bombWatch = null;
-  if (s) toast(s.err ? `Bomb pots didn't change: ${s.err}` : s.on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓");
+const kickName = (k) => k.name || k.nicks[0] || "A player";
+const unkick = (g, k) => pnAsk(g, { pnUnkick: k.id }, { state: () => ({}), doing: "Letting them back in…", did: `${kickName(k)} can sit down again ✓` });
+function kickSheet(g0) {
+  openSheet(`<h2>Kick someone</h2><p class="sub">${esc(gameName(g0))} · out until you let them back in</p><div class="kbody"></div>`, (root) => {
+    const box = root.querySelector(".kbody"), now = () => games.find((x) => x.id === g0.id) || g0;
+    let was = "";
+    const draw = () => {
+      const g = now(), here = pnSwitches(g) ? atPokerNow(g) : [], out = kicksOf(g);
+      const html = (here.length ? `<ul class="klist">${here.map((p) => `<li><span>${esc(p.name)}<small>${p.nick ? `${esc(p.nick)} · ` : p.known ? "" : "No name here yet · "}${usd(p.chips)}</small></span><button type="button" class="secondary danger" data-kick="${esc(p.id)}">Kick</button></li>`).join("")}</ul>`
+        : '<p class="sub">Nobody else is at the PokerNow table.</p>')
+        + (out.length ? `<p class="count">Kicked</p><ul class="klist">${out.map((k) => `<li><span>${esc(kickName(k))}<small>${asked(k).pend ? "Kicking…" : "Can't sit down"}</small></span><button type="button" class="secondary" data-back="${esc(k.id)}">Let back in</button></li>`).join("")}</ul>` : "");
+      if (html !== was) box.innerHTML = was = html;
+    };
+    box.onclick = (e) => {
+      const d = e.target.closest("button")?.dataset, g = now(); if (!d) return;
+      const p = d.kick && atPokerNow(g).find((x) => x.id === d.kick), k = d.back && kicksOf(g).find((x) => x.id === d.back);
+      if (p) kick(g, p); else if (k) unkick(g, k);
+    };
+    draw(); hostDraw = draw;
+  });
 }
 // gamesRev: goes up with each answer, so a refresh asked for before it can't put the older games back.
 let gamesRev = 0;
@@ -3935,9 +4000,9 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) + switchRow(g) + openTableBtn(g) : ""}
+    ${g.online && !over ? roomRow(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
-    <p class="count">${count}${late && !over ? ` · ${late} late` : ""}</p>
+    <p class="count">${count}${late && !over ? ` · ${late} late` : ""}${g.online && !over ? `${g.pnPaused ? " · Paused" : ""}${g.pnBomb?.done && bombState(g).on ? " · Bomb pots" : ""}` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${stackLine ? `<p class="also">${stackLine}</p>` : ""}
     ${waitBlock}${over ? "" : joinRow}
@@ -4092,15 +4157,12 @@ function gameClick(e) {
   else if (d.ci) checkIn(g, d.name || me, d.ci);
   else if (d.room !== undefined) roomSheet(g);
   else if (d.topup !== undefined) topupSheet(g);
-  else if (d.bomb !== undefined) toggleBomb(g);
-  else if (d.shuffle !== undefined) toggleShuffle(g);
   else if (d.pnsync !== undefined) pnSyncSheet(g);
   else if (d.pnnow !== undefined) pnSyncNow(g);
   else if (d.stacks !== undefined) stacksSheet(g);
   else if (d.mystack !== undefined) myStackSheet(g);
   else if (d.join !== undefined) joinWait(g);
   else if (d.addwait !== undefined) waitSheet(g);
-  else if (d.addonline !== undefined) addOnlineTable(g);
   else if (d.split !== undefined) splitSheet(g);
   else if (d.person) openPerson(d.person);
   else if (d.who) whoSheet(g, d.who);
@@ -4388,7 +4450,7 @@ const sittingAt = (x, name) => { const r = rsvpOf(x, name); return !x.archived &
 // there or a place in line: someone new, and someone who left or cashed out and wants back in. Not while you're sitting at
 // another table tonight (that's switching, from your row there), nor in person to the banker (banking isn't a seat).
 function canJoinWait(g) {
-  if (!me || g.archived || !checkinOpen(g) || !(live(g) || pnGated(g)) || !(tableFull(g) || seating(g).waiting.length)) return false;
+  if (!me || g.archived || kickedMe(g) || !checkinOpen(g) || !(live(g) || pnGated(g)) || !(tableFull(g) || seating(g).waiting.length)) return false;
   if (sittingAt(g, me) || (holds(g, "banker") && !pnGated(g))) return false;
   return !sameNight(g).some((x) => sittingAt(x, me));
 }
@@ -5315,6 +5377,8 @@ function whoSheet(g0, name) {
         ${st === "in" && checkinOpen(g) ? `<div class="seg">${[["none", "Not here"], ["here", "At the table"], ["away", "Away"], ["left", "Left"]]
           .map(([k, l]) => `<button type="button" data-ci="${k}" class="${where === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
         ${canSwitch(g, r) ? `<button type="button" class="secondary" data-switch>${openTables(g).length === 1 ? `Switch to ${esc(tableName(openTables(g)[0]))}` : "Switch tables"}</button>` : ""}
+        ${!pnSwitches(g) ? "" : kickOf(g, name) ? '<button type="button" class="secondary" data-unkick>Let back in on PokerNow</button>'
+          : atPokerNow(g).some((x) => x.known && isThem(x.name, name)) ? '<button type="button" class="secondary danger" data-kick>Kick off PokerNow</button>' : ""}
         ${r && !stuck ? `<button type="button" class="secondary danger" data-remove>Take ${esc(name)} off this game</button>` : ""}`;
       showArrival(box);
       const wstf = box.querySelector("#wstf");
@@ -5327,12 +5391,14 @@ function whoSheet(g0, name) {
         catch (x) { errEl.textContent = x.message || "Couldn't save the stack"; }
       };
     };
-    box.querySelector(".stack").onclick = (e) => {
+    box.querySelector(".stack").onclick = async (e) => {
       if (e.target.closest("#wstf")) return;
       if (e.target.closest("a[data-person]")) { if (inPage(e)) { closeSheet(); openPerson(p.id); } return; }
       const b = e.target.closest("button"); if (!b || b.disabled) return;
       const g = games.find((x) => x.id === g0.id) || g0, r = rsvpOf(g, name), d = b.dataset;
       const banker = holds(g, "banker", name);
+      if (d.kick !== undefined) { const x = atPokerNow(g).find((y) => y.known && isThem(y.name, name)); if (x && await kick(g, x)) closeSheet(); return; }
+      if (d.unkick !== undefined) { closeSheet(); return unkick(g, kickOf(g, name)); }
       if (d.remove !== undefined) { closeSheet(); toast(said(name, "remove", g)); return rsvp(g, name, "remove"); }
       if (d.switch !== undefined) { closeSheet(); return setTimeout(() => switchSheet(g, name), 280); }
       if (d.st) { if (r?.status === d.st) return; toast(said(name, d.st, g)); rsvp(g, name, d.st, false, false, r?.at); }
@@ -5471,16 +5537,18 @@ function rsvpSheet(g, status, role) {
   });
 }
 
-// ⋯ on a game, for the host: edit it, results, sending people to another table that night, and
+// ⋯ on a game, for the host: everything an admin does at it, in one sheet, so the card stays the players'. The online game's
+// switches first, then kicking someone, another table, editing it, results, sending people to another table that night, and
 // ending it now (archived, as if its time had come).
-function hostMenu(g) {
+function hostItems(g) {
   // archived: nothing to change, only results, moving someone whose results went under the wrong table, and deleting it
   // Only what isn't on the card already (Table screen, See results). Results come from Settle up when the table had a bank
   // (it posts them), else Enter results; buy-ins are on the Table screen, and switching one person is on their name.
   const banked = g.banker && g.rsvps.some((r) => r.buys), today = g.date <= latestNight(), over = !!g.archived || g.date < gameToday() || ended(g) || wrapped(g);
   const settle = banked && (g.archived || today) ? [["settle", g.settled?.final ? "Settle up again" : "Settle up"]] : [];
   const results = (g.archived || today) && !banked && !nightOn(g.date) ? [["results", "Enter results"]] : [];
-  const items = g.archived ? [...settle, ...results, ["delete", "Delete game"]] : [["edit", "Edit game"], ...settle, ...results];
+  const items = g.archived ? [...settle, ...results, ["delete", "Delete game"]] : [...(pnSwitches(g) && (atPokerNow(g).length || kicksOf(g).length) ? [["kick", "Kick someone"]] : []),
+    ...(canOpenTable(g) ? [["addonline", `Open ${freeTableName([g, ...sameNight(g)])}`]] : []), ["edit", "Edit game"], ...settle, ...results];
   if (g.archived && g.rsvps.length && sameNight(g).length) items.splice(items.length - 1, 0, ["someone", "Move someone to another table"]);
   const open = sameNight(g).filter((x) => !x.archived); // archived tables take nobody
   if (!g.archived && !over) items.push(["add", "Add someone"]);
@@ -5490,18 +5558,31 @@ function hostMenu(g) {
     items.push(["paywhen", g.later ? "Switch to pay upfront" : "Switch to pay at end"]);
   }
   if (!g.archived && g.online && g.room) {
-    if (minutesInto(g) >= mins(g.start)) items.push(["pnsync", "Sync from PokerNow"]);
+    if (minutesInto(g) >= mins(g.start)) items.push(["pnsync", "Sync PokerNow"]);
     items.push(["room", "Change room link"]);
   }
-  if (canOpenTable(g)) items.push(["addonline", `Open ${freeTableName([g, ...sameNight(g)])}`]);
   // (online, starting a new table is Open Table 2 above: nobody's PokerNow seat moves with them)
   if (!g.archived && (g.online ? roomAt(g).length : g.rsvps.length || open.length)) items.push(["split", splitLabel(g)]); // who goes is picked in the sheet
   if (!g.archived && g.date <= latestNight()) items.push(["end", "End table now"]);
-  openSheet(`<h2>${esc(gameName(g))}</h2><p class="sub">${gameTime(g)}</p>
-    <div class="stack">${items.map(([k, l]) => `<button type="button" class="secondary" data-k="${k}">${esc(l)}</button>`).join("")}</div>`, (root) => {
-    root.querySelector(".stack").onclick = async (e) => {
-      const k = e.target.closest("[data-k]")?.dataset.k; if (!k) return;
+  return items;
+}
+function hostMenu(g0) {
+  openSheet(`<h2>${esc(gameName(g0))}</h2><p class="sub">${gameTime(g0)}</p><div class="hbody"></div>`, (root) => {
+    const box = root.querySelector(".hbody"), now = () => games.find((x) => x.id === g0.id) || g0;
+    let was = "";
+    const draw = () => {
+      const g = now(), sw = pnSwitchRows(g), at = box.contains(document.activeElement) && document.activeElement.dataset.k;
+      const html = `${sw && `<div class="hsw">${sw}</div>`}<div class="hgrid">${hostItems(g).map(([k, l]) => `<button type="button" class="secondary${k === "kick" || k === "end" || k === "delete" ? " danger" : ""}" data-k="${k}">${esc(l)}</button>`).join("")}</div>`;
+      if (html === was) return;
+      box.innerHTML = was = html;
+      if (at) box.querySelector(`[data-k="${at}"]`)?.focus({ preventScroll: true });
+    };
+    draw(); hostDraw = draw;
+    box.onclick = async (e) => {
+      const k = e.target.closest("[data-k]")?.dataset.k, g = now(); if (!k) return;
+      if (PNSW[k]) return PNSW[k](g);
       closeSheet();
+      if (k === "kick") return setTimeout(() => kickSheet(g), 280);
       if (k === "edit") return setTimeout(() => gameSheet(g), 280);
       if (k === "add") return setTimeout(() => addSheet(g), 280);
       if (k === "stacks") return setTimeout(() => stacksSheet(g), 280);
@@ -5539,13 +5620,6 @@ async function moveTo(from, to, names) {
 // Another online table that night, set up like this one, with its own PokerNow room, players and ledger. Only with Admin
 // on. The server opens it (Store.addTable), so two taps or two admins at once still open one.
 const canOpenTable = (g) => !!pin && g.online && !g.archived && minutesInto(g) < endsAt(g);
-// On the card it's only on the night's last online table, so there's one button however many are open (and not on a second
-// or later one nobody's at yet: that one is what they're looking for; ⋯ still has it).
-const lastOnline = (g) => ![...sameNight(g)].some((x) => x.online && !x.archived && tableOrder(g, x) < 0);
-function openTableBtn(g) {
-  if (!canOpenTable(g) || g.date > latestNight() || !lastOnline(g) || (tableNo(g) > 1 && !g.rsvps.some((r) => r.status === "in"))) return "";
-  return `<button type="button" class="tsbtn" data-g="${g.id}" data-addonline><b>Open ${esc(freeTableName([g, ...sameNight(g)]))}</b><span>Same setup ›</span></button>`;
-}
 function addOnlineTable(g) {
   const table = freeTableName([g, ...sameNight(g)]), started = minutesInto(g) >= mins(g.start);
   openSheet(`<h2>Open ${esc(table)}?</h2>
@@ -6861,10 +6935,10 @@ function seatWatch() {
     }
   }
 }
-// A top-up (or, with Admin on, bomb pots) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
+// A top-up (or, with Admin on, bomb pots, a pause or a kick) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
 setInterval(() => {
-  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (pnSwitches(g) && bombState(g).pend));
-  if (pending && !gated && document.visibilityState === "visible" && $("modal").hidden) load(true);
+  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (pnSwitches(g) && [bombState(g), pauseState(g), ...kicksOf(g).map(asked)].some((x) => x.pend)));
+  if (pending && !gated && document.visibilityState === "visible" && ($("modal").hidden || hostDraw)) load(true);
 }, 2000);
 
 // "Add to Home Screen": on a site with HOME_TIP ("2026-12-01..2026-12-07"), only between those days (the group's days),
