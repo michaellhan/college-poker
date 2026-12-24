@@ -259,7 +259,7 @@ function ensureSock(r, now) {
 }
 function syncRooms(rooms) {
   const now = Date.now(), want = new Map(rooms.map((r) => [r.gameId, r]));
-  for (const r of rooms) ensureSock(r, now);
+  for (const r of rooms) { ensureSock(r, now); socks.get(r.gameId).noShuffle = r.shuffle === false; } // (the page's Shuffle switch)
   for (const [id, s] of [...socks]) if (!want.has(id)) { closeSock(s); socks.delete(id); }
   for (const s of socks.values()) {
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
@@ -478,7 +478,7 @@ async function runBombJob(job) {
 // `shuffle` ({ gameId: minutes }, read live) sets another number for one game, or 0 for never. PokerNow has no timed shuffle of
 // its own, only the host's Shuffle Seats button, and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats
 // (RS), Start Game. (A restart draws a new dealer and forgives missed blinds.) `stopping` is saved, so a bot restarted
-// halfway still deals again. A stop the host made is left alone.
+// halfway still deals again. A stop the host made is left alone. The page's Shuffle switch (noShuffle) turns it off for a table.
 const SHUFFLE_MIN = 30;
 function shuffleEvery(gameId) {
   try {
@@ -515,8 +515,8 @@ function shuffleTick(s) {
   const st = s.state, now = Date.now();
   if (!st || s.ws?.readyState !== 1) return;
   let h = state.shuffle[s.roomId];
-  const min = shuffleEvery(s.gameId);
-  if (!min && !h?.stopping) return;
+  const min = s.noShuffle ? 0 : shuffleEvery(s.gameId);
+  if (!min && !h?.stopping) { if (h) h.last = now; return; } // (switched on again: from the next mark, not one that's just gone by)
   if (!h) {
     if (st.status !== "inProgress") return; // nothing before the first hand
     h = state.shuffle[s.roomId] = { last: now };
@@ -535,6 +535,7 @@ function shuffleTick(s) {
   if (st.status === "waiting") {
     if (s.shuffling) return;
     if (!s.shuffledAt) {
+      if (s.noShuffle) { s.shuffledAt = now; return; } // switched off since the stop: just deal again
       s.shuffling = true;
       shuffleSeats(s).catch((e) => log("shuffle", s.gameId, "error:", e.message)).finally(() => { s.shuffling = false; s.shuffledAt = Date.now(); });
       return;

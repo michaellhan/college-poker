@@ -29,8 +29,9 @@
 //   from an admin: sync now, preview diff, or link PokerNow players to names.
 // POST /api/games/rsvp { id, pnTopup: { name, cents } }: top a player up on PokerNow (the bot adds the chips with the host
 //   session; it counts as a buy-in here once they're in). See Store.pnTopup.
-// POST /api/games/rsvp { id, pnBomb: true | false } from an admin (Admin on or not): every hand a 5 BB PLO bomb pot, or back to
-//   the game that was on. The bot changes the PokerNow room's settings. See Store.pnBomb.
+// POST /api/games/rsvp { id, pnBomb: true | false } with Admin on: every hand a 5 BB PLO bomb pot, or back to the game that
+//   was on. The bot changes the PokerNow room's settings. See Store.pnBomb.
+// POST /api/games/rsvp { id, pnShuffle: true | false } with Admin on: whether the bot shuffles that table's seats every 30 minutes.
 // POST /api/games/rsvp { id, stacks: { name: cents | null } }: the banker or an admin counts the stacks at the table (see
 //   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the bot on the mini asks what to
@@ -945,7 +946,8 @@ export class Store extends DurableObject {
   //   jobs:  { kind: "room", gameId, owner } when an online game's start has arrived and it has no room (3 tries), or
   //          { kind: "topup", gameId, topupId, name, cents, pnId?, nick?, roomId, npt, socketPass } for each top-up waiting, or
   //          { kind: "bomb", gameId, bombId, on, roomId, npt, socketPass } for bomb pots just turned on or off.
-  //   rooms: { gameId, roomId, npt, socketPass } for the bot's rooms that are on (to accept seat requests there).
+  //   rooms: { gameId, roomId, npt, socketPass, shuffle?: false } for the bot's rooms that are on (to accept seat requests there,
+  //          and shuffle the seats unless that's switched off).
   async pnNext() {
     const all = await this.list(), now = Date.now(), hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
     let changed = false, hostsChanged = false;
@@ -969,7 +971,7 @@ export class Store extends DurableObject {
       if (now > end + ARCHIVE_AFTER) continue;
       const h = rid && hosts[g.id]?.gameId === rid ? hosts[g.id] : null;
       if (h && now >= start - 1800e3) { // till it's archived: people play on past the end, and still need letting in
-        rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}) });
+        rooms.push({ gameId: g.id, roomId: rid, npt: h.npt, socketPass: h.socketPass, ...(h.apt ? { apt: h.apt } : {}), ...(g.noShuffle ? { shuffle: false } : {}) });
         wait = Math.min(wait, 3000); // a live room: top-ups and seat requests
       }
       if (!g.room && now < end) {
@@ -1063,9 +1065,9 @@ export class Store extends DurableObject {
   }
   // Bomb pots on or off at an online table: the bot changes the room's settings, from the next hand, and says how it went
   // (pnReport). g.pnBomb: { id, on, at, done? | err? }. Asked for as it already is changes nothing, so two admins at once are
-  // fine. → { games, changed? } or { error, status }.
-  async pnBomb({ id, on, as, host }) {
-    if (!host && !(as && (await this.isAdmin(as)))) return { error: "Only an admin can turn bomb pots on or off", status: 403 };
+  // fine. → { games } or { error, status }.
+  async pnBomb({ id, on, host }) {
+    if (!host) return { error: "Turn on Admin to change bomb pots", status: 403 };
     const all = await this.list(), g = all.find((x) => x.id === id), now = Date.now();
     if (!g) return { error: "That game is gone", status: 404 };
     if (g.archived) return ARCHIVED;
@@ -1077,7 +1079,19 @@ export class Store extends DurableObject {
     }
     if (bombOn(g) === on) return { games: all };
     g.pnBomb = { id: rid(), on, at: now };
-    return { games: await this.#save(all), changed: true };
+    return { games: await this.#save(all) };
+  }
+  // The bot's seat shuffles on or off at one table (g.noShuffle: off). It hears with its next ask, a few seconds from now at
+  // most (see pnNext). → { games } or { error, status }.
+  async pnShuffle({ id, on, host }) {
+    if (!host) return { error: "Turn on Admin to change seat shuffles", status: 403 };
+    const all = await this.list(), g = all.find((x) => x.id === id);
+    if (!g) return { error: "That game is gone", status: 404 };
+    if (g.archived) return ARCHIVED;
+    if (!g.online || !g.room || !g.pnBot) return { error: "The PokerNow room isn't up yet", status: 409 };
+    if (!g.noShuffle === on) return { games: all };
+    if (on) delete g.noShuffle; else g.noShuffle = true;
+    return { games: await this.#save(all) };
   }
   // Stacks: admins or the banker can set any player's chip stack (one or all at once), and any signed-in player in chips
   // at the table can set their own stack mid-game whenever. Per-player timestamps (t) keep buy-in adjustments accurate when
@@ -2235,7 +2249,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.noShuffle && game.online ? { noShuffle: true } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -3016,13 +3030,10 @@ async function games(req, env, path, v) {
       const out = await store(env).pnTopup({ id: body.id, name: t.name, cents: t.cents, as: v.name, host });
       return out.error ? json({ error: out.error }, out.status || 400) : json(out); // { games }, like the other PokerNow calls
     }
-    if (body && body.pnBomb !== undefined) {
-      if (!isId(body.id) || typeof body.pnBomb !== "boolean") return json({ error: "Bad request" }, 400);
-      const s = store(env), before = host ? null : await s.list(), out = await s.pnBomb({ id: body.id, on: body.pnBomb, as: v.name, host });
-      if (out.error) return json({ error: out.error }, out.status || 400);
-      // (with Admin on, withLog puts it in Activity)
-      if (!host && out.changed) await s.logAdmin({ who: v.name, what: gameChanges(before, out.games).join("\n").slice(0, LOG_WHAT) }).catch((e) => console.error("admin log", e));
-      return json({ games: out.games });
+    for (const k of ["pnBomb", "pnShuffle"]) if (body && body[k] !== undefined) {
+      if (!isId(body.id) || typeof body[k] !== "boolean") return json({ error: "Bad request" }, 400);
+      const out = await store(env)[k]({ id: body.id, on: body[k], host });
+      return out.error ? json({ error: out.error }, out.status || 400) : json(out);
     }
     // { id, stacks: { name: cents | null } }: the banker (or an admin) counts everyone's chips at the table
     if (body && body.stacks !== undefined) {
@@ -3372,6 +3383,7 @@ function gameChanges(a, b) {
     if (!!o.archived !== !!g.archived) rows.push(g.archived ? "ended" : "reopened");
     if (!o.settled && g.settled) rows.push("settled");
     if (bombOn(o) !== bombOn(g)) rows.push(`bomb pots ${bombOn(g) ? "on" : "off"}`);
+    if (!o.noShuffle !== !g.noShuffle) rows.push(`seat shuffles ${g.noShuffle ? "off" : "on"}`);
     if (!sameAs(o.hand, g.hand)) rows.push("results by hand changed");
     const key = (r) => r.name.toLowerCase(), was = new Map(o.rsvps.map((r) => [key(r), r])), now = new Map(g.rsvps.map((r) => [key(r), r]));
     for (const k of new Set([...was.keys(), ...now.keys()])) rows.push(...personChanges(was.get(k), now.get(k), o.buyin ?? 2000, g.buyin ?? 2000));

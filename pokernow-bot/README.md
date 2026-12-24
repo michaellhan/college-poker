@@ -19,6 +19,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   PokerNow's field names (see `GAME_DEFAULTS` in `bot.mjs`).
 - **Seat shuffles** — every room's seats are shuffled every 30 minutes on the clock (7:30, 8:00…; `SHUFFLE_MIN`), once the hand being played then is over. A mark missed by more than 5 minutes is skipped. PokerNow has no timed shuffle,
   only the host's **Shuffle Seats** button, which works while the game is stopped: the bot stops the game after the hand, taps Shuffle Seats 7 times, checks in the log that players moved, and starts it again.
+  The **Shuffle** switch on the game page (Admin on) turns it off or back on for one table; switched on again, the next shuffle is at the next mark.
   `"shuffle": { "<game id>": 60 }` in `config.json` sets another number for one game, 0 for never.
 - **Several tables at once** — each online game (Open Table 2 on the site adds one) has its own room, socket, settings, start
   and shuffle. Rooms are made one at a time and on the side, so tables already on don't wait for a new one.
@@ -26,7 +27,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
   once the bot says they're in.
-- **Bomb pots** — an admin's **Bomb pots** switch on the game page sets the room to Pot Limit Omaha Hi with bomb pots on 100% of
+- **Bomb pots** — the **Bomb pots** switch on the game page (Admin on) sets the room to Pot Limit Omaha Hi with bomb pots on 100% of
   hands at 5 BB (`gM`, `bombPot`, `bombPotProbability`, `bombPotBBQty` in `update_game`), from the next hand; with double board on
   bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.
   A change made on PokerNow itself doesn't move the switch.

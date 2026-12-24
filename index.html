@@ -818,14 +818,13 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .pnrow .tsbtn.hot { flex: 1; min-width: 0; }
 .pnrow .tsbtn.tu { flex: none; justify-content: center; height: 54px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
 .pnrow .tsbtn.tu:disabled { opacity: .55; }
-/* admins: the Bomb pots switch, sharing a row with Open Table 2 when that's there */
-.pnrow.two .tsbtn { flex: 1; min-width: 0; }
-.pnrow.two .tsbtn span { display: none; }
-.tsbtn.bomb i { flex: none; margin-left: auto; width: 34px; height: 20px; padding: 2px; border-radius: 10px; background: var(--muted); transition: background .15s; }
-.tsbtn.bomb i::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
-.tsbtn.bomb[aria-checked="true"] i { background: var(--fg); }
-.tsbtn.bomb[aria-checked="true"] i::after { transform: translateX(14px); }
-.tsbtn.bomb:disabled { opacity: .55; }
+/* Admin on: the Bomb pots and Shuffle switches */
+.pnrow .tsbtn.sw { flex: 1; min-width: 0; }
+.tsbtn.sw i { flex: none; margin-left: auto; width: 34px; height: 20px; padding: 2px; border-radius: 10px; background: var(--muted); transition: background .15s; }
+.tsbtn.sw i::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
+.tsbtn.sw[aria-checked="true"] i { background: var(--fg); }
+.tsbtn.sw[aria-checked="true"] i::after { transform: translateX(14px); }
+.tsbtn.sw:disabled { opacity: .55; }
 /* the Christmas tournament: its line atop Games, and the champion's ornament */
 #games > .tsbtn:first-child, #games > .sqline:first-child { margin: 0 0 14px; }
 /* a square-up line atop Games, with × to hide it */
@@ -3726,18 +3725,22 @@ function settleTopup() {
   topupWatch = null;
   toast(t.done ? `Added ${usd(t.cents)} to your stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
-// Bomb pots (admins, Admin on or not): a switch by the room's buttons that has the bot make every hand a 5 BB PLO bomb pot
-// from the next one, or put the game back. The server's word on it is g.pnBomb (see Store.pnBomb).
-const canBomb = (g) => !!(pin || account?.isAdmin) && !!(g.online && g.room && g.pnBot && !g.archived);
+// With Admin on, two switches under the room's buttons. Bomb pots: the bot makes every hand a 5 BB PLO bomb pot from the next
+// one, or puts the game back; the server's word on it is g.pnBomb (see Store.pnBomb). Shuffle: the bot's seat shuffles every
+// 30 minutes, on unless g.noShuffle.
+const pnSwitches = (g) => !!pin && !!(g.online && g.room && g.pnBot && !g.archived);
 function bombState(g) {
   const b = g.pnBomb && topupNow(g.pnBomb); // (the bot gets as long as it does for a top-up)
   return { on: !!b && b.on === !b.err, pend: !!b && !b.done && !b.err, err: b?.err };
 }
-function hostRow(g) {
-  const s = bombState(g), open = openTableBtn(g);
-  if (!canBomb(g)) return open;
-  const bomb = `<button type="button" class="tsbtn bomb" role="switch" aria-checked="${s.on}" title="Every hand a 5 BB PLO bomb pot" data-g="${g.id}" data-bomb${s.pend ? " disabled" : ""}><b>Bomb pots</b><i></i></button>`;
-  return open ? `<div class="pnrow two">${bomb}${open}</div>` : bomb;
+function switchRow(g) {
+  if (!pnSwitches(g)) return "";
+  const s = bombState(g), sw = (k, label, title, on, pend) => `<button type="button" class="tsbtn sw" role="switch" aria-checked="${on}" title="${title}" data-g="${g.id}" data-${k}${pend ? " disabled" : ""}><b>${label}</b><i></i></button>`;
+  return `<div class="pnrow">${sw("bomb", "Bomb pots", "Every hand a 5 BB PLO bomb pot", s.on, s.pend)}${sw("shuffle", "Shuffle", "Seats shuffle every 30 minutes", !g.noShuffle)}</div>`;
+}
+async function toggleShuffle(g) {
+  const on = !!g.noShuffle;
+  try { await pnPost({ id: g.id, pnShuffle: on }); toast(on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓"); } catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
 }
 let bombWatch = null; // the game whose switch was just tapped here, until the bot answers
 async function toggleBomb(g) {
@@ -3954,7 +3957,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) + hostRow(g) : ""}
+    ${g.online && !over ? roomRow(g) + switchRow(g) + openTableBtn(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} late` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
@@ -4113,6 +4116,7 @@ function gameClick(e) {
   else if (d.room !== undefined) roomSheet(g);
   else if (d.topup !== undefined) topupSheet(g);
   else if (d.bomb !== undefined) toggleBomb(g);
+  else if (d.shuffle !== undefined) toggleShuffle(g);
   else if (d.pnsync !== undefined) pnSyncSheet(g);
   else if (d.pnnow !== undefined) pnSyncNow(g);
   else if (d.stacks !== undefined) stacksSheet(g);
@@ -6880,9 +6884,9 @@ function seatWatch() {
     }
   }
 }
-// A top-up (or, for admins, bomb pots) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
+// A top-up (or, with Admin on, bomb pots) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
 setInterval(() => {
-  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (canBomb(g) && bombState(g).pend));
+  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (pnSwitches(g) && bombState(g).pend));
   if (pending && !gated && document.visibilityState === "visible" && $("modal").hidden) load(true);
 }, 2000);
 
