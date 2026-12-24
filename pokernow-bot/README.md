@@ -22,10 +22,14 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   `"shuffle": { "<game id>": 60 }` in `config.json` sets another number for one game, 0 for never.
 - **Several tables at once** — each online game (Open Table 2 on the site adds one) has its own room, socket, settings, start
   and shuffle. Rooms are made one at a time and on the side, so tables already on don't wait for a new one.
-- **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before.
+- **Seats in line** — the bot reports who's seated and who's asking (`kind: "table"` to `/api/pn/report`, on each change and every 15 s); at a table with a seat count the Worker answers which requests to accept: the person whose seat is held for them (5 minutes, see `Store.pnTable`), or anyone once nobody's in line. No answer from the Worker means everyone gets in, as before. A table with no seat count doesn't wait for the Worker at all. Somebody who leaves and asks again is a new request, let in at once; a request PokerNow refuses is tried again after 1.5 s, 3 s, 6 s, then every 10 s.
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
   once the bot says they're in.
+- **Bomb pots** — an admin's **Bomb pots** switch on the game page sets the room to Pot Limit Omaha Hi with bomb pots on 100% of
+  hands at 5 BB (`gM`, `bombPot`, `bombPotProbability`, `bombPotBBQty` in `update_game`), from the next hand; with double board on
+  bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.
+  A change made on PokerNow itself doesn't move the switch.
 - **Rebuys** — with PokerNow's Allow Rebuy on (it is by default), a busted player's Rebuy request waits for the owner's
   Approve and pauses the table. The bot approves it as asked, up to $500 (more is left for the owner), via
   `resolve-requested-add-on`, and the site's PokerNow sync counts it as a buy-in.

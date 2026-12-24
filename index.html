@@ -818,6 +818,14 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .pnrow .tsbtn.hot { flex: 1; min-width: 0; }
 .pnrow .tsbtn.tu { flex: none; justify-content: center; height: 54px; padding: 0 20px; border-radius: 14px; font-size: 15px; }
 .pnrow .tsbtn.tu:disabled { opacity: .55; }
+/* admins: the Bomb pots switch, sharing a row with Open Table 2 when that's there */
+.pnrow.two .tsbtn { flex: 1; min-width: 0; }
+.pnrow.two .tsbtn span { display: none; }
+.tsbtn.bomb i { flex: none; margin-left: auto; width: 34px; height: 20px; padding: 2px; border-radius: 10px; background: var(--muted); transition: background .15s; }
+.tsbtn.bomb i::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
+.tsbtn.bomb[aria-checked="true"] i { background: var(--fg); }
+.tsbtn.bomb[aria-checked="true"] i::after { transform: translateX(14px); }
+.tsbtn.bomb:disabled { opacity: .55; }
 /* the Christmas tournament: its line atop Games, and the champion's ornament */
 #games > .tsbtn:first-child, #games > .sqline:first-child { margin: 0 0 14px; }
 /* a square-up line atop Games, with × to hide it */
@@ -930,7 +938,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .askbox .row2 .askok:disabled { opacity: .35; }
 .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
   background: var(--fg); color: var(--bg); border-radius: 14px; padding: 12px 16px; font-size: 15px;
-  display: flex; gap: 16px; align-items: center; opacity: 0; pointer-events: none; transition: .2s; z-index: 20; white-space: nowrap; }
+  display: flex; gap: 16px; align-items: center; opacity: 0; pointer-events: none; transition: .2s; z-index: 20; width: max-content; max-width: calc(100vw - 32px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast button { color: var(--bg); font-weight: 700; opacity: .8; }
 /* House rules (/rules): one page anyone can open, signed in or not. Each section has its own shape
@@ -2075,7 +2083,7 @@ async function load(quiet) {
     loadMyNotes();
     board = await r.json();
     if (g?.ok) { const fresh = await g.json(); if (!rsvpPending && rev === gamesRev) games = fresh; }
-    settleTopup();
+    settleTopup(); settleBomb();
     seatWatch();
     // The address says which night (see readRoute); after a reload, the table you were looking at that night
     if (kept && !loaded && kept.night === (wantNight || sortedNights()[0]?.date) && kept.part?.date === kept.night) part = kept.part;
@@ -2084,7 +2092,7 @@ async function load(quiet) {
   } catch {
     loadFailed = true;
   }
-  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState)]); // (a top-up runs out of time by itself)
+  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState), games.map(bombState)]); // (these run out of time by themselves)
   if (quiet && (sig === lastSig || touching)) return syncCashouts();
   lastSig = sig;
   render();
@@ -3718,6 +3726,31 @@ function settleTopup() {
   topupWatch = null;
   toast(t.done ? `Added ${usd(t.cents)} to your stack ✓` : `Top-up didn't go through: ${t.err}`);
 }
+// Bomb pots (admins, Admin on or not): a switch by the room's buttons that has the bot make every hand a 5 BB PLO bomb pot
+// from the next one, or put the game back. The server's word on it is g.pnBomb (see Store.pnBomb).
+const canBomb = (g) => !!(pin || account?.isAdmin) && !!(g.online && g.room && g.pnBot && !g.archived);
+function bombState(g) {
+  const b = g.pnBomb && topupNow(g.pnBomb); // (the bot gets as long as it does for a top-up)
+  return { on: !!b && b.on === !b.err, pend: !!b && !b.done && !b.err, err: b?.err };
+}
+function hostRow(g) {
+  const s = bombState(g), open = openTableBtn(g);
+  if (!canBomb(g)) return open;
+  const bomb = `<button type="button" class="tsbtn bomb" role="switch" aria-checked="${s.on}" title="Every hand a 5 BB PLO bomb pot" data-g="${g.id}" data-bomb${s.pend ? " disabled" : ""}><b>Bomb pots</b><i></i></button>`;
+  return open ? `<div class="pnrow two">${bomb}${open}</div>` : bomb;
+}
+let bombWatch = null; // the game whose switch was just tapped here, until the bot answers
+async function toggleBomb(g) {
+  const on = !bombState(g).on;
+  toast(`Turning bomb pots ${on ? "on" : "off"}…`);
+  try { await pnPost({ id: g.id, pnBomb: on }); bombWatch = g.id; } catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
+}
+function settleBomb() {
+  const g = bombWatch && games.find((x) => x.id === bombWatch), s = g && bombState(g);
+  if (!bombWatch || s?.pend) return;
+  bombWatch = null;
+  if (s) toast(s.err ? `Bomb pots didn't change: ${s.err}` : s.on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓");
+}
 // gamesRev: goes up with each answer, so a refresh asked for before it can't put the older games back.
 let gamesRev = 0;
 async function pnPost(body) {
@@ -3921,7 +3954,7 @@ function drawGameCard(g, solo = false) {
   return `<div class="game${solo ? " solo" : ""}">
     <div class="ghead">${solo ? `<b>${esc(gameName(g))}</b>` : `<a href="${gameUrl(g)}" data-g="${g.id}" data-open><b>${esc(gameName(g))}</b></a>`}<span>${gameTime(g)}${
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
-    ${g.online && !over ? roomRow(g) + openTableBtn(g) : ""}
+    ${g.online && !over ? roomRow(g) + hostRow(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
     <p class="count">${count}${late && !over ? ` · ${late} late` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
@@ -4079,6 +4112,7 @@ function gameClick(e) {
   else if (d.ci) checkIn(g, d.name || me, d.ci);
   else if (d.room !== undefined) roomSheet(g);
   else if (d.topup !== undefined) topupSheet(g);
+  else if (d.bomb !== undefined) toggleBomb(g);
   else if (d.pnsync !== undefined) pnSyncSheet(g);
   else if (d.pnnow !== undefined) pnSyncNow(g);
   else if (d.stacks !== undefined) stacksSheet(g);
@@ -6846,9 +6880,9 @@ function seatWatch() {
     }
   }
 }
-// A top-up on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
+// A top-up (or, for admins, bomb pots) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
 setInterval(() => {
-  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3));
+  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (canBomb(g) && bombState(g).pend));
   if (pending && !gated && document.visibilityState === "visible" && $("modal").hidden) load(true);
 }, 2000);
 

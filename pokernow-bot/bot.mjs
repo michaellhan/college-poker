@@ -9,6 +9,7 @@
 //            once START_MIN (4) players are seated: PokerNow waits for the host to do that, and nobody else can.
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
+//   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
 //   Any number of tables can be on at once (Open Table 2 on the site): each has its own room, socket, settings, start and shuffle.
 //   Every room's seats are shuffled every SHUFFLE_MIN (30) minutes, on the clock (11:30, 12:00…).
@@ -55,9 +56,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {},
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, shuffle: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, shuffle: {} }; }
 }
 const state = loadState();
 function saveState() {
@@ -233,12 +234,12 @@ function socketState(session, timeout = 8000) {
 // for, like the host tapping Accept. (The owner isn't playing or watching, so nobody else would let them in.)
 const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries, startAt, seatedAt }
 const SILENT_MS = Number(process.env.PNBOT_SILENT_MS) || 60000;
-function closeSock(s) { try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
+function closeSock(s) { clearTimeout(s.tableTimer); try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), addOns: new Map(), waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, heardAt: 0, tries: 0, startAt: 0, seatedAt: 0, refill: false, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
+    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), failed: new Map(), asked: new Set(), addOns: new Map(), tableTimer: null, waitLogged: new Set(), gate: null, tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, heardAt: 0, tries: 0, startAt: 0, seatedAt: 0, refill: false, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
     socks.set(r.gameId, s);
   }
   // A dropped connection isn't always closed (the Wi-Fi going, say): PokerNow answers every RUP, so silence means it's gone.
@@ -290,7 +291,13 @@ function onSock(s, d) {
 }
 function acceptPending(s) {
   const now = Date.now();
+  // Someone who took their request back and asks again is a new request: the wait between tries (approve) starts over.
+  for (const id of s.seen.keys()) if (!asking(s, id)) { s.seen.delete(id); s.failed.delete(id); }
+  for (const id of s.asked) if (!asking(s, id)) s.asked.delete(id);
+  // A table the site doesn't hold seats at: in at once, without asking the site first.
+  if (gateAllows(s, "") === true) for (const p of tablePlayers(s)) if (asking(s, p.id)) approve(s, s.state.players[p.id]);
   reportTable(s);
+  for (const key of s.addOns.keys()) { const [id, value] = key.split(":"); if (s.state?.requestedAddOns?.[id] !== Number(value)) s.addOns.delete(key); } // answered: the next one is new
   // Rebuys: with Allow Rebuy on, a busted player's Rebuy waits in requestedAddOns ({ playerID: chips }) for the owner's
   // Approve, and the table pauses for it. Approve it as asked, up to REBUY_MAX (more is left for the owner to decide).
   for (const [id, value] of Object.entries(s.state?.requestedAddOns || {})) {
@@ -304,7 +311,6 @@ function acceptPending(s) {
       log("rebuy", s.gameId, name, value, "chips", r.ok ? "approved" : `not approved (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     });
   }
-  if (s.addOns.size > 200) for (const [k, t] of s.addOns) if (now - t > 600e3) s.addOns.delete(k);
 }
 const REBUY_MAX = 50000; // $500, the most a top-up on the site can be
 
@@ -312,7 +318,7 @@ const REBUY_MAX = 50000; // $500, the most a top-up on the site can be
 // TABLE_EVERY so a held seat's five minutes can run out), and lets in whoever the answer allows (Store.pnTable). A table
 // with no seat count lets everyone in, as before. A report that fails keeps the Worker's last answer (a seat held for
 // someone stays theirs) for GATE_KEEP; with no answer for longer than that, everyone gets in rather than nobody.
-const TABLE_EVERY = 15000, TABLE_GAP = 1500, GATE_KEEP = 5 * 60e3;
+const TABLE_EVERY = 15000, TABLE_GAP = 1500, ASKING_GAP = 300, GATE_KEEP = 5 * 60e3;
 // Whether this PokerNow player may be let in now, as far as the Worker last said: null when it never said (or not lately).
 function gateAllows(s, id) {
   const g = s?.gate;
@@ -324,25 +330,31 @@ function tablePlayers(s) {
   return Object.values(s.state?.players || {}).filter((p) => p?.id && SEAT_STATUSES.has(p.status))
     .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name : "", status: p.status }));
 }
+const asking = (s, id) => s.state?.players?.[id]?.status === "requestedGameIngress";
 function reportTable(s, force = false) {
   if (!s.state) return;
   const players = tablePlayers(s), now = Date.now();
   const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",");
-  if (s.tableBusy) { if (sig !== s.tableSig) s.tableAgain = true; return; }
-  if (!force && sig === s.tableSig && now - s.tableAt < TABLE_EVERY) return;
-  if (now - s.tableAt < TABLE_GAP) { s.tableAgain = true; return; } // syncRooms picks it up on the next round
+  if (s.tableBusy) { if (sig !== s.tableSig || players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id))) s.tableAgain = true; return; }
+  // (somebody who left and asked again makes the same table as last time, but it's a new request)
+  const fresh = players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id));
+  if (!force && !fresh && sig === s.tableSig && now - s.tableAt < TABLE_EVERY) return;
+  // Too soon after the last one: again when the gap is over, which is short for somebody waiting to be let in.
+  const wait = s.tableAt + (fresh ? ASKING_GAP : TABLE_GAP) - now;
+  if (wait > 0) { clearTimeout(s.tableTimer); s.tableTimer = setTimeout(() => reportTable(s), wait); return; }
   s.tableBusy = true; s.tableAt = now; s.tableSig = sig; s.tableAgain = false;
+  s.asked = new Set(players.filter((p) => p.status === "requestedGameIngress").map((p) => p.id));
   api("/api/pn/report", { method: "POST", body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players }) })
     .then(({ res, data }) => (res.ok && data?.ok ? data : null), () => null)
     .then((out) => {
-      const asking = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
+      const waiting = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
       if (out) {
         s.gate = { gate: !!out.gate, allow: new Set(Array.isArray(out.allow) ? out.allow : []), at: Date.now() };
         s.seats = Number.isInteger(out.seats) && out.seats > 0 ? out.seats : 0; // a smaller table deals once it's full
         maybeStart(s);
       }
-      else if (asking.length && gateAllows(s, "") === null) log("seat", s.gameId, "no answer from the site - letting everyone in");
-      for (const p of asking) {
+      else if (waiting.length && gateAllows(s, "") === null) log("seat", s.gameId, "no answer from the site - letting everyone in");
+      for (const p of waiting) {
         if (gateAllows(s, p.id) === false) {
           if (!s.waitLogged.has(p.id)) { s.waitLogged.add(p.id); log("seat", s.gameId, p.name || p.id, "waiting: the seat is held for the site's line"); }
           continue;
@@ -352,6 +364,7 @@ function reportTable(s, force = false) {
     })
     .finally(() => { s.tableBusy = false; if (s.tableAgain) reportTable(s); });
 }
+// One that PokerNow refuses is tried again after 1.5 s, 3 s, 6 s, then every 10 s, for as long as they're still asking.
 function approve(s, p) {
   const now = Date.now();
   if (now - (s.seen.get(p.id) || 0) < 10000) return;
@@ -359,6 +372,16 @@ function approve(s, p) {
   s.waitLogged.delete(p.id);
   const stack = Number.isInteger(p.stack) && p.stack > 0 ? p.stack : 1000;
   pnPost(`/games/${s.roomId}/approve_player`, { playerID: p.id, stackChange: stack }, s).then((r) => {
+    if (r.ok) s.failed.delete(p.id);
+    else if (s.seen.get(p.id) !== now) return log("seat", s.gameId, p.name || p.id, "took the request back before it was accepted"); // (a new one has its own try)
+    else {
+      const n = (s.failed.get(p.id) || 0) + 1; s.failed.set(p.id, n);
+      s.rupAt = Date.now(); act(s, { type: "RUP" }); // are they still asking?
+      setTimeout(() => {
+        if (socks.get(s.gameId) !== s || s.seen.get(p.id) !== now || !asking(s, p.id) || gateAllows(s, p.id) === false) return;
+        s.seen.delete(p.id); approve(s, s.state.players[p.id]);
+      }, Math.min(10000, 1500 * 2 ** (n - 1)));
+    }
     log("seat", s.gameId, p.name || p.id, r.ok ? "accepted" : `not accepted (${r.status}) ${/just a moment|challenge-platform/i.test(r.text) ? "Cloudflare check" : String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
   });
 }
@@ -400,23 +423,54 @@ async function roomConfigs(s) {
   const r = await pnFetch(`/games/${s.roomId}/current_or_next_configs`, s);
   try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; }
 }
-const hasDefaults = (c) => !!c && Object.entries(GAME_DEFAULTS).every(([k, v]) => c[k] === v);
+const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v);
+// The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
+const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
+const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
 async function setUpRoom(s) {
   if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
+  const want = state.bomb[s.roomId] ? { ...GAME_DEFAULTS, ...BOMB_ON } : GAME_DEFAULTS; // (bomb pots switched on already stay on)
   try {
     let now = await roomConfigs(s), r = null;
-    if (now && !hasDefaults(now)) {
-      r = await pnPost(`/games/${s.roomId}/update_game`, { ...now, ...GAME_DEFAULTS }, s);
+    if (now && !has(now, want)) {
+      r = await pnPost(`/games/${s.roomId}/update_game`, { ...now, ...want }, s);
       now = r.ok ? await roomConfigs(s) : null;
     }
-    if (hasDefaults(now)) {
+    if (has(now, want)) {
       state.setUp[s.roomId] = SETUP_SIG;
       for (const k of Object.keys(state.setUp).slice(0, -100)) delete state.setUp[k];
       saveState();
-      log("settings", s.gameId, "set", JSON.stringify(GAME_DEFAULTS));
+      log("settings", s.gameId, "set", JSON.stringify(want));
     } else log("settings", s.gameId, "not set", r ? `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}` : "- couldn't read them");
   } finally { s.settingUp = false; }
+}
+
+// Bomb pots on or off, from the next hand (PokerNow holds a change made mid-hand until then). state.bomb keeps the game that
+// was on (room → gM), for turning them off. Doing the same job twice changes nothing the second time.
+async function setBomb(job) {
+  const s = socks.get(job.gameId), url = `/games/${job.roomId}/update_game`;
+  for (let i = 0; i < 100 && s?.settingUp; i++) await sleep(200); // (update_game takes the whole form, so one at a time)
+  const read = async () => (await roomConfigs(job)) || (await sleep(3000), roomConfigs(job)); // (it turns away a few requests in quick succession)
+  const cur = await read();
+  if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
+  const was = state.bomb[job.roomId] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM, want = job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
+  if (!has(cur, want)) {
+    const r = await pnPost(url, { ...cur, ...want }, job);
+    if (!r.ok) { log("bomb", job.gameId, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160)); return { ok: false, error: `PokerNow didn't change the game${r.status ? ` (${r.status})` : ""} — try again` }; }
+    const now = await read(); // (can't be read back: PokerNow did say yes)
+    if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
+  }
+  if (job.on) state.bomb[job.roomId] = was; else delete state.bomb[job.roomId];
+  for (const k of Object.keys(state.bomb).slice(0, -100)) delete state.bomb[k];
+  return { ok: true };
+}
+async function runBombJob(job) {
+  let r;
+  try { r = await setBomb(job); } catch (e) { r = { ok: false, error: e.message || "Couldn't change the game" }; }
+  state.reports.push({ payload: { kind: "bomb", gameId: job.gameId, bombId: job.bombId, ok: r.ok, ...(r.ok ? {} : { error: r.error.slice(0, 160) }) }, at: Date.now() });
+  saveState();
+  log("bomb", job.gameId, r.ok ? `bomb pots ${job.on ? "on" : "off"}` : `failed: ${r.error}`);
 }
 
 // ---------- seat shuffles ----------
@@ -594,6 +648,7 @@ async function tick() {
   for (const job of out.jobs || []) {
     if (job.kind === "room") startRoomJob(job);
     else if (job.kind === "topup") await runTopupJob(job);
+    else if (job.kind === "bomb") await runBombJob(job);
     await flushReports();
   }
   return making.size ? 1000 : Math.max(1000, Number(out.waitMs) || 15000);
