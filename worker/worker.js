@@ -36,7 +36,7 @@
 //   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the bot on the mini asks what to
 //   do and reports back (see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
-// POST /api/games/rsvp { id, addTable: "Table 2" } from an admin (their account is enough, Admin on or not): another online
+// POST /api/games/rsvp { id, addTable: "Table 2" } with Admin on: another online
 //   table that night, set up like game id, with its own PokerNow room (see Store.addTable). → { games, id }
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
 //   { move: { from, to, names } } to move people (with everything about them) from one game to another
@@ -1436,14 +1436,14 @@ export class Store extends DurableObject {
   // buy-in and pay at the end as game id, nobody on it yet. The bot makes its PokerNow room within a minute (at the start,
   // for one that hasn't started) and runs it as it does every room. table: the name the page showed ("Table 2"); one by
   // that name already open is the answer, so a double tap, a retry or two admins at once open one table, not two.
-  // as: the signed-in account; host: Admin is on. → { games, id, name } or { error, status }.
+  // host: Admin is on. → { games, id, name } or { error, status }.
   addTable(o) { // one at a time, so two asked for together see each other
     const p = (this.adding || Promise.resolve()).then(() => this.#addTable(o));
     this.adding = p.catch(() => {});
     return p;
   }
-  async #addTable({ id, table, as, host }) {
-    if (!host && !(as && (await this.isAdmin(as)))) return { error: "Only an admin can open another table", status: 403 };
+  async #addTable({ id, table, host }) {
+    if (!host) return { error: "Turn on Admin to open another table", status: 403 };
     const all = await this.list(), g = all.find((x) => x.id === id), now = Date.now();
     if (!g) return { error: "That game is gone", status: 404 };
     if (g.archived) return ARCHIVED;
@@ -3005,14 +3005,8 @@ async function games(req, env, path, v) {
     }
     if (body && body.addTable !== undefined) {
       if (!isId(body.id) || typeof body.addTable !== "string" || !TABLE_NAME.test(body.addTable)) return json({ error: "Bad request" }, 400);
-      const s = store(env), before = host ? null : await s.list(), out = await s.addTable({ id: body.id, table: body.addTable, as: v.name, host });
-      if (out.error) return json({ error: out.error }, out.status);
-      // (with Admin on, withLog puts it in Activity)
-      if (!host && out.isNew) {
-        const g = gamesPatch(before, out.games);
-        await s.logAdmin({ who: v.name, what: gameChanges(before, out.games).join("\n").slice(0, LOG_WHAT), undo: undoOf({ g }) }).catch((e) => console.error("admin log", e));
-      }
-      return json({ games: out.games, id: out.id });
+      const out = await store(env).addTable({ id: body.id, table: body.addTable, host });
+      return out.error ? json({ error: out.error }, out.status) : json({ games: out.games, id: out.id });
     }
     if (body && body.pnSync !== undefined) {
       if (!isId(body.id) || !["now", "preview"].includes(body.pnSync)) return json({ error: "Bad request" }, 400);
