@@ -3929,7 +3929,7 @@ function drawGameCard(g, solo = false) {
   const waitHead = `Waitlist${waiting.length ? "" : " · empty"}${pin && open && waiting.length >= 4 && !openTables(g).length ? " · can start Table 2" : ""}`;
   const waitBlock = over || !on || !(waiting.length || full) ? "" : `<div class="count-row"><p class="count">${waitHead}</p>${waitLinks ? `<span class="clinks">${waitLinks}</span>` : ""}</div>${
     waiting.length ? `<div class="pills">${waiting.map((r, i) => pill(r, i + 1)).join("")}</div>` : ""}`;
-  // Secondary lists (Coming, Left, Maybe, Out) collapse cleanly behind a single summary line so the card stays focused.
+  // Secondary lists (Coming, Left, Maybe, Out) under one summary line: open to begin with, and tapping it folds them away.
   const foldParts = [
     coming.length && `${coming.length} coming`,
     left.length && `${left.length} left`,
@@ -3939,7 +3939,7 @@ function drawGameCard(g, solo = false) {
   const simpleMaybe = !on && !over && !coming.length && !left.length && !outs.length && maybes.length > 0 && maybes.length <= 3;
   const secondaryBlock = !foldParts.length ? "" : simpleMaybe
     ? `<div class="also others"><p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p></div>`
-    : `<details class="gfold" data-fold="${g.id}"${foldOpen.get(g.id) ? " open" : ""}><summary>${foldParts.join(" · ")}</summary><div class="gfold-body">
+    : `<details class="gfold" data-fold="${g.id}"${foldOpen.get(g.id) ?? true ? " open" : ""}><summary>${foldParts.join(" · ")}</summary><div class="gfold-body">
         ${coming.length ? `<p class="count">Coming</p><div class="pills">${coming.map((r) => pill(r, 0, true)).join("")}</div>` : ""}
         ${left.length ? `<p class="count">Left</p><div class="pills">${left.map((r) => pill(r, 0, true)).join("")}</div>` : ""}
         ${maybes.length || outs.length ? `<div class="also others">${
