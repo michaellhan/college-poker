@@ -5606,7 +5606,8 @@ function rsvpSheet(g, status, role) {
 
 // ⋯ on a game, for the host: everything an admin does at it, in one sheet, so the card stays the players'. The online game's
 // switches first, then kicking someone, another table, editing it, results, sending people to another table that night, and
-// ending it now (archived, as if its time had come).
+// ending it now (archived, as if its time had come) or deleting it (a test, say).
+const delLabel = (g) => (g.table || sameNight(g).length ? `Delete ${tableName(g)}` : "Delete game");
 function hostItems(g) {
   // archived: nothing to change, only results, moving someone whose results went under the wrong table, and deleting it
   // Only what isn't on the card already (Table screen, See results). Results come from Settle up when the table had a bank
@@ -5614,7 +5615,7 @@ function hostItems(g) {
   const banked = g.banker && g.rsvps.some((r) => r.buys), today = g.date <= latestNight(), over = !!g.archived || g.date < gameToday() || ended(g) || wrapped(g);
   const settle = banked && (g.archived || today) ? [["settle", g.settled?.final ? "Settle up again" : "Settle up"]] : [];
   const results = (g.archived || today) && !banked && !nightOn(g.date) ? [["results", "Enter results"]] : [];
-  const items = g.archived ? [...settle, ...results, ["delete", "Delete game"]] : [...(pnSwitches(g) && (atPokerNow(g).length || kicksOf(g).length) ? [["kick", "Kick someone"]] : []),
+  const items = g.archived ? [...settle, ...results, ["delete", delLabel(g)]] : [...(pnSwitches(g) && (atPokerNow(g).length || kicksOf(g).length) ? [["kick", "Kick someone"]] : []),
     ...(canOpenTable(g) ? [["addonline", `Open ${freeTableName([g, ...sameNight(g)])}`]] : []), ["edit", "Edit game"], ...settle, ...results];
   if (g.archived && g.rsvps.length && sameNight(g).length) items.splice(items.length - 1, 0, ["someone", "Move someone to another table"]);
   const open = sameNight(g).filter((x) => !x.archived); // archived tables take nobody
@@ -5631,6 +5632,7 @@ function hostItems(g) {
   // (online, starting a new table is Open Table 2 above: nobody's PokerNow seat moves with them)
   if (!g.archived && (g.online ? roomAt(g).length : g.rsvps.length || open.length)) items.push(["split", splitLabel(g)]); // who goes is picked in the sheet
   if (!g.archived && g.date <= latestNight()) items.push(["end", "End table now"]);
+  if (!g.archived) items.push(["delete", delLabel(g)]);
   return items;
 }
 function hostMenu(g0) {
@@ -5659,8 +5661,11 @@ function hostMenu(g0) {
       if (k === "addonline") return setTimeout(() => addOnlineTable(g), 280);
       if (k === "results") return setTimeout(() => enterResults(g), 280);
       if (k === "delete") {
-        if (!(await ask({ title: `Delete ${gameName(g)}?`, ok: "Delete", danger: true }))) return;
-        return postGames(API + "/games", "PUT", { remove: g.id }, true).then(() => toast("Game deleted"), (err) => toast(err.message));
+        const others = sameNight(g).length > 0;
+        if (!(await ask({ title: `Delete ${gameName(g)}?`, ok: "Delete", danger: true, lines: [
+          `Who played, their buy-ins and what they won or lost go with it, off the leaderboard too.${g.archived ? "" : " To keep the results, end it instead."}`,
+          others && "The other tables that night stay as they are.", "Deleted by mistake? Undo it under Activity in Admin."] }))) return;
+        return postGames(API + "/games", "PUT", { remove: g.id }, true).then(() => toast(`Deleted ${gameName(g)}`), (err) => toast(err.message));
       }
       if (k === "end") {
         const unsettled = g.rsvps.some((r) => r.buys) && !g.settled?.final;

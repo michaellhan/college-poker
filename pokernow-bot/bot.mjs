@@ -834,7 +834,7 @@ function codeChanged() {
 
 process.on("SIGTERM", () => { stop = true; });
 process.on("SIGINT", () => { stop = true; });
-log("pokernow-bot starting →", BASE, DOES === "tables" ? "· runs the tables" : `· ${DOES ? "makes the rooms " : ""}· profile ${PROFILE}`);
+log("pokernow-bot starting →", BASE, DOES === "tables" ? "· runs the tables" : `${DOES && "· makes the rooms "}· profile ${PROFILE}`);
 while (!stop) {
   let wait = 3000;
   try { wait = await tick(); } catch (e) { log("tick error:", e.stack || e.message); wait = 4000; }
