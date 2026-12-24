@@ -459,16 +459,6 @@ button.pill { text-align: left; }
 .count-row .count { margin: 0; }
 .count-row .clinks { display: flex; gap: 10px; align-items: baseline; }
 .count-row .link { font-size: 13px; padding: 0; color: var(--muted); }
-.gfold { margin: 10px 0 0; }
-.gfold > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500; color: var(--muted); padding: 4px 0; user-select: none; }
-.gfold > summary::-webkit-details-marker { display: none; }
-.gfold > summary::after { content: "▾"; font-size: 11px; opacity: .7; transition: transform .15s; }
-.gfold[open] > summary::after { transform: rotate(180deg); }
-.gfold[open] > summary { color: var(--fg); }
-.gfold-body { padding-top: 6px; }
-.gfold-body .count:first-child { margin-top: 2px; }
-.gfold-body .others { margin-top: 8px; }
-.gfold-body .others:first-child { margin-top: 2px; }
 .whostack { display: flex; gap: 8px; align-items: center; }
 .whostack .money { flex: 1; min-width: 0; }
 .whostack .money .field { height: 46px; font-size: 17px; }
@@ -3929,23 +3919,11 @@ function drawGameCard(g, solo = false) {
   const waitHead = `Waitlist${waiting.length ? "" : " · empty"}${pin && open && waiting.length >= 4 && !openTables(g).length ? " · can start Table 2" : ""}`;
   const waitBlock = over || !on || !(waiting.length || full) ? "" : `<div class="count-row"><p class="count">${waitHead}</p>${waitLinks ? `<span class="clinks">${waitLinks}</span>` : ""}</div>${
     waiting.length ? `<div class="pills">${waiting.map((r, i) => pill(r, i + 1)).join("")}</div>` : ""}`;
-  // Secondary lists (Coming, Left, Maybe, Out) under one summary line: open to begin with, and tapping it folds them away.
-  const foldParts = [
-    coming.length && `${coming.length} coming`,
-    left.length && `${left.length} left`,
-    maybes.length && `${maybes.length} maybe`,
-    outs.length && `${outs.length} out`,
-  ].filter(Boolean);
-  const simpleMaybe = !on && !over && !coming.length && !left.length && !outs.length && maybes.length > 0 && maybes.length <= 3;
-  const secondaryBlock = !foldParts.length ? "" : simpleMaybe
-    ? `<div class="also others"><p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p></div>`
-    : `<details class="gfold" data-fold="${g.id}"${foldOpen.get(g.id) ?? true ? " open" : ""}><summary>${foldParts.join(" · ")}</summary><div class="gfold-body">
-        ${coming.length ? `<p class="count">Coming</p><div class="pills">${coming.map((r) => pill(r, 0, true)).join("")}</div>` : ""}
-        ${left.length ? `<p class="count">Left</p><div class="pills">${left.map((r) => pill(r, 0, true)).join("")}</div>` : ""}
-        ${maybes.length || outs.length ? `<div class="also others">${
-          maybes.length ? `<p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p>` : ""}${
-          outs.length ? `<p>Out: ${list(outs.map((r) => nameTap(r.name, "mb")))}</p>` : ""}</div>` : ""}
-      </div></details>`;
+  // Under the table: who's still coming, who left, and the maybes and outs.
+  const others = [maybes.length && `<p>Maybe: ${list(maybes.map((r) => nameTap(r.name, "mb", escName(r.name) + arrival(r))))}</p>`,
+    outs.length && `<p>Out: ${list(outs.map((r) => nameTap(r.name, "mb")))}</p>`].filter(Boolean).join("");
+  const secondaryBlock = [[coming, "coming"], [left, "left"]].map(([rs, label]) => rs.length
+    ? `<p class="count">${rs.length} ${label}</p><div class="pills">${rs.map((r) => pill(r, 0, true)).join("")}</div>` : "").join("") + (others && `<div class="also others">${others}</div>`);
   const joinRow = canJoinWait(g) ? `<div class="rs"><button type="button" class="go" data-g="${g.id}" data-join>Join waitlist</button></div>` : "";
   // The one role: "Needed: [I'll bank]" (banking isn't a seat: the banker doesn't have to be in).
   const roles = (!g.banker ? "<span>Banker needed:</span>" : "") + role("banker", "Banker") + (!g.banker ? "<span>No need to play</span>" : "");
@@ -3984,10 +3962,9 @@ function drawGameCard(g, solo = false) {
 
 // On a game's page: every buy-in, rebuy, take-back and cash-out with when, and what that person was in
 // for right after, so it can be read back at any point, after the game too. Open once the game's over.
-const logOpen = new Map(), foldOpen = new Map(); // game id → whether disclosures are open: redraws leave them as left
+const logOpen = new Map(); // game id → whether it's open: redraws leave it as left
 document.addEventListener("toggle", (e) => {
   if (e.target.dataset?.log) logOpen.set(e.target.dataset.log, e.target.open);
-  if (e.target.dataset?.fold) foldOpen.set(e.target.dataset.fold, e.target.open);
 }, true);
 function buyLog(g, over) {
   const ev = g.rsvps.flatMap((r) => (r.log || []).map((e) => ({ ...e, name: r.name }))).sort((a, b) => a.t - b.t);
