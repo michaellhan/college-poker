@@ -282,6 +282,7 @@ function roomsTick() {
     ensureSock(s, now);
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
     maybeStart(s); // the start's grace period ends between socket messages
+    keepOwnerOut(s, now);
     reportTable(s); // a held seat's time runs out between socket messages
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
@@ -291,8 +292,8 @@ setInterval(roomsTick, 1000).unref();
 // player left with no id or status would look like they'd got up, and their seat like it was free.
 function mergePlayers(players, changes) {
   for (const [id, p] of Object.entries(changes)) {
-    if (p === null) delete players[id];
-    else if (p && typeof p === "object") players[id] = { ...players[id], ...p };
+    if (p === null || p === "<D>") delete players[id];
+    else if (p && typeof p === "object") players[id] = Object.fromEntries(Object.entries({ ...players[id], ...p }).filter(([, v]) => v !== "<D>"));
   }
 }
 function onSock(s, d) {
@@ -303,7 +304,7 @@ function onSock(s, d) {
   // The hand as of now, for doStack: a change has only what changed, "<D>" for what's gone.
   const now = ev === "registered" ? payload?.gameState : ev === "rup" || ev === "gC" ? payload : null;
   if (now) { if (ev !== "gC" || !s.hand) s.hand = {}; for (const k of ["status", "gT"]) if (k in now) s.hand[k] = now[k]; }
-  if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; acceptPending(s); maybeStart(s); }
+  if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; s.me = payload.currentPlayer?.id || ""; acceptPending(s); maybeStart(s); }
   else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); maybeStart(s); }
   else if (ev === "gC" && payload) {
     if (payload.players) { s.state = s.state || { players: {} }; mergePlayers(s.state.players ||= {}, payload.players); acceptPending(s); maybeStart(s); }
@@ -523,6 +524,29 @@ async function setPause(job) {
   return { ok: false, error: `PokerNow didn't ${job.on ? "pause" : "go on"} — try again` };
 }
 
+// The room's owner is the PokerNow account the bot is signed in with (Michael's, who plays with it too). PokerNow lets nobody
+// remove an owner, but the bot can tap their own Leave Seat (QNH): check/fold till the hand's end, then out and cashed out,
+// and they're still the owner, so the bot hosts on. qNH on the player says it's taken.
+const seated = (p) => !!p && ["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status);
+const canLeave = (p) => !!p && ["inGame", "standingUp"].includes(p.status) && !p.qNH; // (just sitting down: once they're in)
+async function ownerLeaves(s, id) {
+  const p = () => s.state?.players?.[id];
+  for (let i = 0; i < 120; i++) {
+    if (s.state?.status && !canLeave(p())) return true;
+    if (i % 30 === 0) act(s, { type: "QNH" });
+    if (i % 4 === 1) { s.rupAt = Date.now(); act(s, { type: "RUP" }); }
+    await sleep(50);
+  }
+  return false;
+}
+// An owner doesn't ask for a seat, so there's no request to turn down: one who's been kicked and sits down again is out again.
+function keepOwnerOut(s, now) {
+  if (!s.me || !s.kicked.ids.has(s.me) || lastOf("kick", s.gameId) || s.ws?.readyState !== 1 || !canLeave(s.state?.players?.[s.me]) || now - (s.leftAt || 0) < 3000) return;
+  s.leftAt = now;
+  log("kick", s.gameId, s.state.players[s.me].name || s.me, "sat down again: off the table");
+  act(s, { type: "QNH" });
+}
+
 // Kicked on the page: out of their seat, after the hand if one's on (PokerNow cashes them out with what they have then). Not
 // there any more is fine too: they're kept from sitting down again either way (isKicked).
 async function doKick(job) {
@@ -530,8 +554,14 @@ async function doKick(job) {
   if (!st?.status || !st.ownerID) try { st = await socketState(job); } catch (e) { return { ok: false, error: `Couldn't reach the PokerNow room (${e.message})` }; }
   for (const p of (job.ids || []).map((id) => st?.players?.[id]).filter(Boolean)) {
     const asks = p.status === "requestedGameIngress";
-    if (!asks && !["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status)) continue; // watching, or leaving already
-    if (p.id === st.ownerID) return { ok: false, error: "They own the PokerNow room, so PokerNow won't let them be kicked" };
+    if (!asks && !seated(p)) continue; // watching, or leaving already
+    if (p.id === st.ownerID) {
+      const s = socks.get(job.gameId);
+      if (!s || s.me !== p.id || s.ws?.readyState !== 1) return { ok: false, error: "They own the PokerNow room, so PokerNow won't let them be kicked" };
+      if (!(await ownerLeaves(s, p.id))) return { ok: false, error: "PokerNow didn't take them off — try again" };
+      log("kick", job.gameId, p.name || p.id, "(owner)", st.status === "inProgress" ? "leaves after this hand" : "off the table");
+      continue;
+    }
     const r = await pnPost(`/games/${job.roomId}/${asks ? "reject_player" : "remove_player"}`, { playerID: p.id }, job);
     if (!r.ok) {
       log("kick", job.gameId, p.name || p.id, p.status, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160));
