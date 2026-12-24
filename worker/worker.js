@@ -196,7 +196,7 @@ const json = (body, status = 200) =>
 // whatever wrangler.toml's [vars] sets (SITE_VARS: setting → var) wins over both. The page gets them as window.SITE.
 //   name: the site's name ("Yale Poker"). school: whose students the check mark verifies ("Yale"; none, no school in
 //   it). emailDomain: the school's email ("yale.edu"), which the tournament registers with (empty: any email).
-//   tz: the group's time zone. owner: the owner's account name. daily: put up a game every night (9pm to 6am; an online one from 7pm).
+//   tz: the group's time zone. owner: the owner's account name. daily: put up a game every night (9pm to 6am).
 //   online: the date (YYYY-MM-DD) from which the nightly games are online ones, on PokerNow; empty: they're in person.
 //   wrangler.toml's ONLINE_FROM is what it starts as, until the owner saves the settings.
 //   rules: the House rules page, written by the owner (empty: the page's own).
@@ -1485,14 +1485,14 @@ export class Store extends DurableObject {
     if (seats !== undefined) g.seats = seats;
     return { games: await this.#save(all) };
   }
-  // Tonight's game, 9pm (online: 7pm, when its PokerNow room goes up) to 6am with 10 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
+  // Tonight's game, 9pm (when an online one's PokerNow room goes up) to 6am with 10 seats, pay at the end, unless that night already has one. Runs once a day (see scheduled),
   // so a game the host deletes stays deleted. Online from the date the settings say, if they do.
   async nightly(date) {
     const all = await this.list();
     const s = siteFrom(await this.siteStored(), this.env);
     if (all.some((g) => g.date === date) || !s.daily) return all;
     const online = !!s.online && date >= s.online;
-    return this.#save([...all, { id: rid(), date, start: online ? "19:00" : "21:00", end: "06:00", seats: 10, rsvps: [], banker: null, chips: null, later: true, ...(online ? { online: true } : {}) }]);
+    return this.#save([...all, { id: rid(), date, start: "21:00", end: "06:00", seats: 10, rsvps: [], banker: null, chips: null, later: true, ...(online ? { online: true } : {}) }]);
   }
   // The admin ending a table now: archived as if its time had come. → { games } or { error, status }
   async end(id) {

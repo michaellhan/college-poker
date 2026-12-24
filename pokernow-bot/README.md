@@ -3,7 +3,7 @@
 The site's PokerNow host, running on the mini (launchd: `local.pokernow-bot`). It talks to the Worker with a shared
 secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/next` what to do every few seconds:
 
-- **The room** — two minutes before an online game's start (7pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
+- **The room** — two minutes before an online game's start (9pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
   headed Chrome (PokerNow's Turnstile won't pass headless), enters the owner's name, makes the room, and reports its link
   and host session. The Worker puts the link on the game, so the Join button appears for everyone. The bot's tab stays on
   the game, watching (not playing), and the bot accepts seat requests in that room (the host's Accept button, until the game's archived, 3 hours after its end time), taps **Start Game**
