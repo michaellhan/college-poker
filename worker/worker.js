@@ -354,6 +354,9 @@ function tidy(nights) {
 // the same moment all land instead of overwriting each other, as they could in KV.
 const GAMES = "games";
 const PN_ALIASES = "pnAliases"; // remembered PokerNow nickname (lowercase) → player name
+// remembered PokerNow player id → { name, nick, auto? }: PokerNow gives a person's browser the same id every night,
+// whatever nickname they type. auto: matched by the site rather than linked by an admin. Newest last.
+const PN_PLAYERS = "pnPlayers", PN_PLAYERS_MAX = 1000;
 const PN_EMPTY = "pnEmpty"; // the live sync: game id → { room, at (last look), sig (ledger when first seen empty), done (ledger it synced) }
 const PN_EMPTY_MS = 30e3; // how often an online game's ledger is synced while it's on
 const PN_TOPUP_QUIET = 30e3; // no automatic sync this soon after a top-up's chips went in (a ledger read just before would undo it)
@@ -859,7 +862,23 @@ export class Store extends DurableObject {
   async #canRunRoom(g, as, host) {
     return !!host || !!(as && (await this.isAdmin(as))) || !!(as && (await this.is(as, g.banker)));
   }
-  async pnAliases() { return (await this.ctx.storage.get(PN_ALIASES)) || {}; }
+  // Who's who on PokerNow, from earlier nights: { aliases, players }. The first time, it's filled in from the games so far.
+  async pnMemory() {
+    const aliases = (await this.ctx.storage.get(PN_ALIASES)) || {}, saved = await this.ctx.storage.get(PN_PLAYERS);
+    if (saved) return { aliases, players: saved };
+    const mem = { aliases, players: {} }, by = {};
+    for (const g of (await this.ctx.storage.get(GAMES)) || []) for (const l of g.pnSync?.links || []) {
+      rememberPn(mem.players, l.id, l.name, l.nick, l.via !== "map");
+      if (l.via === "map" && l.nick && l.nick !== l.id && !genericNick(l.nick)) (by[l.nick.toLowerCase()] ||= new Set()).add(l.name);
+    }
+    for (const [nick, names] of Object.entries(by)) if (!aliases[nick] && names.size === 1) aliases[nick] = [...names][0];
+    await this.#savePnMemory(mem);
+    return mem;
+  }
+  async #savePnMemory({ aliases, players }) {
+    await this.ctx.storage.put(PN_ALIASES, aliases);
+    await this.ctx.storage.put(PN_PLAYERS, Object.fromEntries(Object.entries(players).slice(-PN_PLAYERS_MAX)));
+  }
   async #dropHost(id) {
     const hosts = { ...((await this.ctx.storage.get(PN_HOSTS)) || {}) };
     if (hosts[id]) { delete hosts[id]; await this.ctx.storage.put(PN_HOSTS, hosts); }
@@ -880,7 +899,7 @@ export class Store extends DurableObject {
     if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
     return { games };
   }
-  // Link one or more PokerNow player IDs to names on this game (and remember nicknames for future nights), then sync (Admin only).
+  // Link one or more PokerNow player IDs to names on this game (and remember them for future nights, by id and by nickname), then sync (Admin only).
   // links: [{ pnId, name: string|null, nick?, remember? }]. → { games, board?, sync } or { error, status }.
   async linkPokerNow({ id, links, as, host }) {
     const all = await this.list(), g = all.find((x) => x.id === id);
@@ -889,13 +908,15 @@ export class Store extends DurableObject {
     if (!host) return { error: "Only an admin can link PokerNow players", status: 403 };
     if (!g.online || !g.room) return { error: "This game doesn't have a PokerNow room", status: 409 };
     const people = (await this.board()).people, accounts = await this.accounts(), d = deadOf(people, accounts);
-    const map = { ...(g.pnMap || {}) }, aliases = await this.pnAliases();
-    let aliasChanged = false;
+    const map = { ...(g.pnMap || {}) }, mem = await this.pnMemory();
     for (const item of links) {
       const pnId = typeof item?.pnId === "string" ? item.pnId.trim() : "";
       if (!pnId || pnId.length > 40) return { error: "Bad player id", status: 400 };
       if (item.name === null || item.name === "") {
-        delete map[pnId];
+        // forgotten for future nights too, or it'd be matched straight back
+        const was = map[pnId] || mem.players[pnId]?.name, nick = typeof item.nick === "string" ? item.nick.trim().toLowerCase() : "";
+        delete map[pnId]; delete mem.players[pnId];
+        if (was && mem.aliases[nick] && samePerson(people, mem.aliases[nick], was, accounts)) delete mem.aliases[nick];
         continue;
       }
       if (!isName(item.name) || !wordy(item.name)) return { error: `"${String(item.name || "").trim()}" isn't a name`, status: 400 };
@@ -904,13 +925,13 @@ export class Store extends DurableObject {
       const f = findPerson(people, raw, {}, accounts);
       const canon = f.p ? f.p.name : (g.rsvps.find((r) => samePerson(people, r.name, raw, accounts))?.name || raw);
       map[pnId] = canon;
-      if (item.remember !== false && typeof item.nick === "string" && item.nick.trim() && item.nick.trim().length <= 60 && !genericNick(item.nick)) {
-        aliases[item.nick.trim().toLowerCase()] = canon;
-        aliasChanged = true;
-      }
+      if (item.remember === false) continue;
+      const nick = typeof item.nick === "string" && item.nick.trim().length <= 60 ? item.nick.trim().replace(/\s+/g, " ") : "";
+      rememberPn(mem.players, pnId, canon, nick, false);
+      if (nick && nick !== pnId && !genericNick(nick)) mem.aliases[nick.toLowerCase()] = canon;
     }
     if (Object.keys(map).length) g.pnMap = map; else delete g.pnMap;
-    if (aliasChanged) await this.ctx.storage.put(PN_ALIASES, aliases);
+    await this.#savePnMemory(mem);
     await this.#save(all);
     return this.syncPokerNow({ id, host });
   }
@@ -958,7 +979,7 @@ export class Store extends DurableObject {
       if (!waiting.length) continue;
       // which PokerNow player they are, from the ledger as it is now (only read: nothing on the game changes)
       const led = await fetchPokerNow(g.room).catch(() => null);
-      const dryRun = led?.data ? applyPokerNow(g, led.data, people, accounts, await this.pnAliases(), now, { dry: true }) : null;
+      const dryRun = led?.data ? applyPokerNow(g, led.data, people, accounts, await this.pnMemory(), now, { dry: true }) : null;
       const links = [...(dryRun ? dryRun.sync.links : []).sort((a, b) => b.inGame - a.inGame), ...(g.pnSync?.links || [])];
       for (const t of waiting) {
         // their PokerNow buy-ins before the bot adds the chips: the ledger has the top-up once it shows this plus its chips
@@ -1076,10 +1097,10 @@ export class Store extends DurableObject {
     const players = (Array.isArray(r.players) ? r.players.slice(0, 60) : [])
       .filter((p) => p && typeof p.id === "string" && p.id && p.id.length < 40)
       .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name.slice(0, 60) : "", status: typeof p.status === "string" ? p.status : "" }));
-    const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases(), d = deadOf(people, accounts);
+    const people = (await this.board()).people, accounts = await this.accounts(), mem = await this.pnMemory(), d = deadOf(people, accounts);
     const same = (a, b) => samePerson(people, a, b, accounts);
     const canon = (raw) => { const f = findPerson(people, raw, {}, accounts); return f.p ? f.p.name : (g.rsvps.find((x) => same(x.name, raw))?.name || capName(raw.trim())); };
-    const who = (p) => matchPokerNow({ id: p.id, names: p.name ? [p.name] : [] }, g, people, accounts, aliases, same, canon).name || null;
+    const who = (p) => matchPokerNow({ id: p.id, names: p.name ? [p.name] : [] }, g, people, accounts, mem, same, canon).name || null;
     const sat = players.filter((p) => p.status === "inGame" || p.status === "waitingNextGameToEnter");
     const asking = players.filter((p) => p.status === "requestedGameIngress");
     const satNames = sat.map(who).filter(Boolean), seated = (name) => satNames.some((n) => same(n, name));
@@ -1276,9 +1297,13 @@ export class Store extends DurableObject {
       const games = await this.#save(all);
       return { games, sync: g.pnSync, error: fetched.error, status: 502 };
     }
-    const people = (await this.board()).people, accounts = await this.accounts(), aliases = await this.pnAliases();
-    const res = applyPokerNow(g, fetched.data, people, accounts, aliases, now, { dry: preview });
+    const people = (await this.board()).people, accounts = await this.accounts(), mem = await this.pnMemory();
+    const res = applyPokerNow(g, fetched.data, people, accounts, mem, now, { dry: preview });
     if (preview) return { preview: res };
+    // whoever the site named by itself is remembered by id: "Han" is known tonight because he RSVP'd, and next time he may not have
+    let learned = false;
+    for (const l of res.sync.links) if (l.via !== "map" && l.via !== "id" && rememberPn(mem.players, l.id, l.name, l.nick, true)) learned = true;
+    if (learned) await this.#savePnMemory(mem);
     g.pnSync = { ...(g.pnSync?.adj ? { adj: g.pnSync.adj } : {}), ...res.sync };
     let games = await this.#save(all), board;
     if (res.changed || res.boardDirty) {
@@ -2312,15 +2337,33 @@ function uniqueName(candidates, pred, same) {
   }
   return hits.length === 1 ? hits[0] : null;
 }
-// A nickname anyone could have ("guest", "Player 3"): linked for one night only, never remembered for future nights.
+// A nickname anyone could have ("guest", "Player 3"): the nickname itself is never remembered (the player id is).
 const genericNick = (nick) => /^\s*(guest|player|user|anon|anonymous|unknown|test|me|you|host|owner|name|nickname|poker|pokernow)\s*[#-]?\s*\d*\s*$/i.test(String(nick || ""));
+// "FISH!!!" and "fish" are one nickname.
+const looseNick = (nick) => String(nick).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+// Notes who a PokerNow player id is. A match the site made (auto) never replaces an admin's link. → whether it changed.
+function rememberPn(players, id, name, nick, auto) {
+  const was = players[id];
+  if (was && (auto ? !was.auto || was.name === name : !was.auto && was.name === name && was.nick === nick)) return false;
+  delete players[id]; // (newest last)
+  players[id] = { name, nick, ...(auto ? { auto: true } : {}) };
+  return true;
+}
 // Match one PokerNow player to a person on this game/board with high confidence (no risky fuzzy auto-matches).
-function matchPokerNow(pn, g, people, accounts, aliases, same, canon) {
+function matchPokerNow(pn, g, people, accounts, { aliases, players }, same, canon) {
   const nicks = [...new Set((pn.names || []).map((x) => (typeof x === "string" ? x.trim().replace(/\s+/g, " ") : "")).filter(Boolean))];
   if (g.pnMap?.[pn.id]) return { name: canon(g.pnMap[pn.id]), via: "map", nicks };
   // A nickname anyone could have ("guest") never matches by itself, not by a remembered nickname nor by a name on the
   // board (someone with "Guest" among their names): only an admin's link for the night (pnMap, above) does.
   const named = nicks.filter((n) => !genericNick(n));
+  // An admin linked this player on an earlier night: them again, whatever they call themselves tonight, unless it's someone
+  // else's full name (a friend on their laptop).
+  const known = players[pn.id];
+  if (known && !known.auto) {
+    const full = named[0]?.includes(" ") && named[0].toLowerCase() !== (known.nick || "").toLowerCase() ? named[0].toLowerCase() : null;
+    const other = full && [...people.flatMap((p) => [p.name, ...(p.aka || [])]), ...accounts.map((a) => a.name)].find((x) => x.toLowerCase() === full);
+    if (!other || same(other, known.name)) return { name: canon(known.name), via: "id", nicks };
+  }
   for (const nick of named) {
     const a = aliases[nick.toLowerCase()];
     if (a) return { name: canon(a), via: "alias", nicks };
@@ -2359,6 +2402,13 @@ function matchPokerNow(pn, g, people, accounts, aliases, same, canon) {
     const p = personOf(people, nick, accounts);
     if (p) return { name: p.name, via: "board", nicks };
   }
+  // Nothing in tonight's nickname says who: a remembered one written a little differently, else who this player was before.
+  for (const nick of named) {
+    const n = looseNick(nick);
+    const a = n.length >= 2 && uniqueName(Object.keys(aliases).filter((k) => looseNick(k) === n).map((k) => aliases[k]), () => true, same);
+    if (a) return { name: canon(a), via: "alias", nicks };
+  }
+  if (known) return { name: canon(known.name), via: "id", nicks };
   return { name: null, via: null, nicks };
 }
 // Smart suggestion for an unmatched PokerNow nickname (shown to admins/banker for one-tap confirmation, never auto-applied).
@@ -2406,7 +2456,7 @@ function guessPokerNow(nicks, g, people, taken, same, canon) {
 }
 // Applies PokerNow players_sessions data onto game g (mutating g unless dry: true).
 // PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents).
-function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } = {}) {
+function applyPokerNow(g, data, people, accounts, mem, now, { dry = false } = {}) {
   const b = g.buyin || 2000, d = deadOf(people, accounts);
   const same = (a, b) => samePerson(people, a, b, accounts);
   const canon = (raw) => {
@@ -2418,7 +2468,7 @@ function applyPokerNow(g, data, people, accounts, aliases, now, { dry = false } 
   // Pass 1: high-confidence matches
   const matched = [], rawUnmatched = [];
   for (const pn of activeEntries) {
-    const m = matchPokerNow(pn, g, people, accounts, aliases, same, canon);
+    const m = matchPokerNow(pn, g, people, accounts, mem, same, canon);
     if (m.name && !(d.is(m.name) && !g.rsvps.some((r) => same(r.name, m.name)))) matched.push({ pn, ...m });
     else rawUnmatched.push({ pn, nicks: m.nicks });
   }

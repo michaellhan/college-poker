@@ -3757,14 +3757,12 @@ function pnSyncSheet(g) {
     <form class="stack" autocomplete="off" novalidate>
       ${un.length ? `<p class="pnsec">Needs linking (${un.length})</p><ul class="pnlist">${un.map((u) => rowHtml(u, u.guess || "", u.name, false)).join("")}</ul>` : `<p class="also" style="margin-top:0">All ${links.length} PokerNow ${links.length === 1 ? "player is" : "players are"} linked.</p>`}
       ${links.length ? `<details class="pndet"${un.length ? "" : " open"}><summary>Linked players (${links.length})</summary><ul class="pnlist">${links.map((l) => rowHtml(l, l.name, l.nick, true)).join("")}</ul></details>` : ""}
-      <div class="chks"><button type="button" class="chk on" data-rem>Remember nicknames for future nights</button></div>
+      <p class="also">Everyone you link is remembered for future nights, even under a new nickname.</p>
       <button class="primary" type="submit">${un.length ? "Link & sync" : "Save & sync"}</button>
       <button class="secondary" type="button" id="pnsyncnow">Sync now</button>
       <p class="err" role="alert"></p></form>`, (root) => {
-    const f = root.querySelector("form"), rem = root.querySelector("[data-rem]");
-    const inputs = [...f.querySelectorAll("input[data-pnid]")];
+    const f = root.querySelector("form"), inputs = [...f.querySelectorAll("input[data-pnid]")];
     inputs.forEach((inp) => suggestNames(inp, rsvpNames));
-    rem.onclick = () => rem.classList.toggle("on");
     root.querySelector("#pnsyncnow").onclick = () => submitting(f, async () => {
       const out = await pnPost({ id: g.id, pnSync: "now" });
       const n = out.diff?.length || 0;
@@ -3772,11 +3770,11 @@ function pnSyncSheet(g) {
     });
     f.onsubmit = (e) => {
       e.preventDefault();
-      const remember = rem.classList.contains("on"), send = [];
+      const send = [];
       for (const inp of inputs) {
         const val = canonName(inp.value), was = inp.dataset.was || "";
-        if (!was && val) send.push({ pnId: inp.dataset.pnid, name: val, nick: inp.dataset.nick, remember });
-        else if (was && lc(val) !== lc(was)) send.push({ pnId: inp.dataset.pnid, name: val || null, nick: inp.dataset.nick, remember });
+        if (!was && val) send.push({ pnId: inp.dataset.pnid, name: val, nick: inp.dataset.nick });
+        else if (was && lc(val) !== lc(was)) send.push({ pnId: inp.dataset.pnid, name: val || null, nick: inp.dataset.nick });
       }
       if (!send.length) {
         return submitting(f, async () => {
