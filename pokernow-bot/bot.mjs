@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// pokernow-bot: the site's PokerNow host, running on the mini (launchd: local.pokernow-bot).
+// pokernow-bot: the site's PokerNow host. One bot can do everything, or two split it ("does" in the config): "tables" on an
+// always-on server runs every room, "rooms" on a Mac with a screen only makes them, hours ahead. Only ever one doing "tables".
 //
 // It asks the Worker what to do (GET /api/pn/next), does it, and reports back (POST /api/pn/report). While a room is on, the
 // Worker holds the answer until there's something to do (5 s at most), so what's tapped on the page is done at once:
@@ -21,9 +22,9 @@
 //   In each live room it also approves rebuys: a busted player's Rebuy request (requestedAddOns, which PokerNow
 //   holds for the owner to approve) up to REBUY_MAX chips, like the owner tapping Approve.
 //
-// Config: ~/Library/Application Support/pokernow-bot/config.json ({ url, key, owner?, port?, profile?, game?, shuffle?: { gameId: minutes, 0 for never } })
-// State:  ~/Library/Application Support/pokernow-bot/state.json (rooms made, top-ups done, rooms set up, reports not yet delivered)
-// Logs:   stdout (launchd writes ~/Library/Logs/pokernow-bot.log).
+// Config: ~/Library/Application Support/pokernow-bot/config.json, on Linux ~/.config/pokernow-bot/config.json ({ url, key, does?, owner?, port?, profile?, game?, shuffle?: { gameId: minutes, 0 for never } })
+// State:  state.json next to it (rooms made, top-ups done, rooms set up, reports not yet delivered)
+// Logs:   stdout (launchd writes ~/Library/Logs/pokernow-bot.log; on Linux, journalctl --user -u pokernow-bot).
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -39,7 +40,7 @@ try { ({ chromium } = require("playwright-core")); }
 catch { console.error("playwright-core is missing: run npm ci in pokernow-bot/"); process.exit(1); }
 
 const HOME = os.homedir();
-const DIR = process.env.PNBOT_DIR || path.join(HOME, "Library", "Application Support", "pokernow-bot");
+const DIR = process.env.PNBOT_DIR || (process.platform === "darwin" ? path.join(HOME, "Library", "Application Support", "pokernow-bot") : path.join(HOME, ".config", "pokernow-bot"));
 const CONFIG_PATH = process.env.PNBOT_CONFIG || path.join(DIR, "config.json");
 const STATE_PATH = process.env.PNBOT_STATE || path.join(DIR, "state.json");
 const CHROME = process.env.PNBOT_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -53,6 +54,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
 if (!config.url || !config.key) { console.error("config.json needs url and key"); process.exit(1); }
 const BASE = String(config.url).replace(/\/+$/, "");
+const DOES = ["rooms", "tables"].includes(config.does) ? config.does : ""; // half the work each, on two machines
 const PORT = config.port || 9342;
 const PROFILE = config.profile || path.join(DIR, "chrome-profile");
 
@@ -111,7 +113,7 @@ async function sendReports() {
 }
 
 // ---------- Chrome (headed, the site's own PokerNow profile) ----------
-let browser = null;
+let browser = null, onNow = []; // (onNow: the rooms being played in, when another bot runs them)
 async function cdpUp() {
   try { return (await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(1500) })).ok; }
   catch { return false; }
@@ -172,7 +174,7 @@ async function makeRoom(owner) {
           if (npt) {
             for (const p of ctx.pages()) {
               const id = p !== page && p.url().match(/\/games\/([\w-]+)/)?.[1]; // (not another table that's on now)
-              if (id && ![...socks.values()].some((s) => s.roomId === id)) await p.close().catch(() => {});
+              if (id && !onNow.includes(id) && ![...socks.values()].some((s) => s.roomId === id)) await p.close().catch(() => {});
             }
             return { ok: true, room: `${POKERNOW}/games/${m[1]}`, npt, ...(apt ? { apt } : {}), socketPass: made.socketPass, roomId: m[1] };
           }
@@ -741,7 +743,7 @@ async function doTopup(job) {
 
 // One room per game: a job that comes again (its report was still on its way, say) gets the room already made, not another.
 async function runRoomJob(job) {
-  if (state.made[job.gameId]) {
+  if (state.made[job.gameId] && state.made[job.gameId].room !== job.gone) { // (gone: PokerNow has dropped that one since)
     if (!state.reports.some((x) => x.payload.kind === "room" && x.payload.gameId === job.gameId)) { state.reports.push({ payload: state.made[job.gameId], at: Date.now() }); saveState(); }
     return log("room", job.gameId, "already made:", state.made[job.gameId].room);
   }
@@ -797,10 +799,11 @@ async function tick() {
   let out;
   const asked = Date.now();
   try {
-    const { res, data } = await api("/api/pn/next?hold=1"); // (with a room on, the site answers as soon as there's something to do)
+    const { res, data } = await api(`/api/pn/next?hold=1${DOES && `&for=${DOES}`}`); // (with a room on, the site answers as soon as there's something to do)
     if (!res.ok) { log("next got", res.status, data?.error || ""); return 5000; }
     out = data;
   } catch (e) { log("next error:", e.message); return 3000; }
+  onNow = Array.isArray(out.on) ? out.on : [];
   syncRooms(Array.isArray(out.rooms) ? out.rooms : []); roomsTick();
   for (const job of out.jobs || []) {
     if (job.kind === "room") startRoomJob(job);
@@ -811,8 +814,8 @@ async function tick() {
   return making.size ? 1000 : Math.max(1000, Number(out.waitMs) || 15000);
 }
 
-// The mini's repo-sync updates this folder but doesn't restart the bot, so a pushed fix would otherwise wait for the
-// next reboot. Between ticks (never mid-job), exit if the code changed; launchd (KeepAlive) starts the new code, and
+// A git pull on the machine updates this folder but doesn't restart the bot, so a pushed fix would otherwise wait for the
+// next reboot. Between ticks (never mid-job), exit if the code changed; launchd or systemd starts the new code, and
 // run.sh reinstalls dependencies if package-lock.json changed. Rooms and top-ups survive: sockets come back from
 // /api/pn/next and undelivered reports are in state.json.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -831,7 +834,7 @@ function codeChanged() {
 
 process.on("SIGTERM", () => { stop = true; });
 process.on("SIGINT", () => { stop = true; });
-log("pokernow-bot starting →", BASE, "· profile", PROFILE);
+log("pokernow-bot starting →", BASE, DOES === "tables" ? "· runs the tables" : `· ${DOES ? "makes the rooms " : ""}· profile ${PROFILE}`);
 while (!stop) {
   let wait = 3000;
   try { wait = await tick(); } catch (e) { log("tick error:", e.stack || e.message); wait = 4000; }

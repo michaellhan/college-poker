@@ -1,12 +1,23 @@
 # pokernow-bot
 
-The site's PokerNow host, running on the mini (launchd: `local.pokernow-bot`). It talks to the Worker with a shared
+The site's PokerNow host. It runs in two places, split by `"does"` in each one's config:
+
+- **`"tables"`, on the always-on server** (systemd user service `pokernow-bot`): everything while a game's on, that is seats, starts, shuffles,
+  top-ups, rebuys, stacks, kicks, pauses and bomb pots. No screen or Chrome needed.
+- **`"rooms"`, on the mini** (launchd `local.pokernow-bot`): only makes the rooms, since PokerNow's start page has a bot check and wants a real
+  Chrome with a screen. It makes each one up to 6 hours before the game (`PN_ROOM_EARLY`); the Worker keeps it, puts the link on the game
+  two minutes before the start, and has it made again if PokerNow has dropped it by then. So the mini can be off during games. A table
+  opened on the spot still needs it for about ten seconds.
+
+With no `"does"` one bot does it all, and makes rooms two minutes ahead. Never run two that do the tables: a top-up could go in twice.
+
+It talks to the Worker with a shared
 secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/next` what to do every few seconds. While a room is on, the site holds that request until there's something to do (5 s
 at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a second, and the page waits for the answer the same way (`GET /api/games?until=`):
 
-- **The room** — two minutes before an online game's start (9pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
+- **The room** — ahead of an online game's start (9pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
   headed Chrome (PokerNow's Turnstile won't pass headless), enters the owner's name, makes the room, and reports its link
-  and host session. The Worker puts the link on the game, so the Join button appears for everyone. The bot's tab stays on
+  and host session. The Worker puts the link on the game two minutes before the start, so the Join button appears for everyone. The bot's tab stays on
   the game, watching (not playing), and the bot accepts seat requests in that room (the host's Accept button, until the game's archived, 3 hours after its end time), taps **Start Game**
   a few seconds after the fourth player sits (PokerNow deals nothing until the host does; seated bots count, people watching or away don't), and keeps the host session, so nobody
   has to be at the computer. If the room isn't up a minute after the start, the Worker alerts
@@ -43,17 +54,20 @@ Room creation and host powers use the PokerNow session in the bot's own Chrome p
 (`~/Library/Application Support/pokernow-bot/chrome-profile`), so it's the same "account" every night. Signing into
 PokerNow in that Chrome window once makes the rooms yours on PokerNow too; the bot reuses the profile either way.
 
-## Files (on the mini)
+## Files
 
-- This folder (`pokernow-bot/`), kept up to date by the mini's repo-sync. The bot restarts itself within about 30s
-  of its code changing (`bot.mjs`, `clock.mjs`, `run.sh` or `package-lock.json`; launchd starts it again and `run.sh` reinstalls
+- This folder (`pokernow-bot/`), kept up to date by the mini's repo-sync and the server's `pokernow-bot-pull.timer` (every minute). The bot restarts itself within about 30s
+  of its code changing (`bot.mjs`, `clock.mjs`, `run.sh` or `package-lock.json`; launchd or systemd starts it again and `run.sh` reinstalls
   dependencies if the lockfile changed), so pushing a fix is enough.
 - `~/Library/Application Support/pokernow-bot/config.json` (chmod 600):
-  `{ "url": "https://your-site.example", "key": "<PN_BOT_KEY>", "owner": "Your Name" }`
+  `{ "url": "https://your-site.example", "key": "<PN_BOT_KEY>", "owner": "Your Name", "does": "rooms" }`. On Linux it's all in `~/.config/pokernow-bot/`.
 - `~/Library/Application Support/pokernow-bot/state.json` — rooms made, top-ups done and reports not yet delivered.
-- `~/Library/Logs/pokernow-bot.log` — its log.
+- `~/Library/Logs/pokernow-bot.log` — its log; on the server, `journalctl --user -u pokernow-bot`.
 
-## Install / restart on the mini
+## Install / restart
+
+On the server: clone the repo, write the config, run `pokernow-bot/install.sh`. If it's ever down for long, take `"does"` out of the mini's config and
+restart that one, and it does everything (put it back before starting the server's again). On the mini:
 
 ```bash
 git -C ~/projects/your-site pull --ff-only
@@ -61,5 +75,5 @@ bash ~/projects/your-site/pokernow-bot/install.sh
 tail -f ~/Library/Logs/pokernow-bot.log
 ```
 
-`PN_BOT_KEY` is a Worker secret (`npx wrangler@3 secret put PN_BOT_KEY` in `worker/`). The bot needs a logged-in GUI
-session on the mini (for headed Chrome) and Google Chrome installed.
+`PN_BOT_KEY` is a Worker secret (`npx wrangler@3 secret put PN_BOT_KEY` in `worker/`). The bot that makes rooms needs a logged-in GUI
+session (for headed Chrome) and Google Chrome installed.
