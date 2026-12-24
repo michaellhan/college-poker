@@ -287,7 +287,7 @@ function roomsTick() {
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
-setInterval(roomsTick, 1000).unref();
+const ticking = setInterval(roomsTick, 1000);
 // A mid-hand change has only the fields that changed ({ stack } after a bet): they go onto the player as known, since a
 // player left with no id or status would look like they'd got up, and their seat like it was free.
 function mergePlayers(players, changes) {
@@ -524,7 +524,7 @@ async function setPause(job) {
   return { ok: false, error: `PokerNow didn't ${job.on ? "pause" : "go on"} — try again` };
 }
 
-// The room's owner is the PokerNow account the bot is signed in with (Michael's, who plays with it too). PokerNow lets nobody
+// The room's owner is the PokerNow account the bot is signed in with, whose player may be at the table too. PokerNow lets nobody
 // remove an owner, but the bot can tap their own Leave Seat (QNH): check/fold till the hand's end, then out and cashed out,
 // and they're still the owner, so the bot hosts on. qNH on the player says it's taken.
 const seated = (p) => !!p && ["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status);
@@ -839,6 +839,8 @@ while (!stop) {
   for (let t = 0; t < wait && !stop; t += 200) await sleep(Math.min(200, wait - t));
 }
 await Promise.race([lastRoom, sleep(15000)]); // a room being made is saved before going
+stop = true; clearInterval(ticking); // (or it would connect to the rooms again, and never be gone)
 for (const s of socks.values()) closeSock(s);
 try { browser?.close?.(); } catch {}
 log("stopped");
+setTimeout(() => process.exit(0), 3000).unref(); // launchd only starts it again once it's gone
