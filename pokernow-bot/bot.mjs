@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // pokernow-bot: the site's PokerNow host, running on the mini (launchd: local.pokernow-bot).
 //
-// Every few seconds it asks the Worker (GET /api/pn/next) what to do, does it, and reports back
-// (POST /api/pn/report):
+// It asks the Worker what to do (GET /api/pn/next), does it, and reports back (POST /api/pn/report). While a room is on, the
+// Worker holds the answer until there's something to do (5 s at most), so what's tapped on the page is done at once:
 //   - room:  when an online game starts, make its PokerNow room in the site's Chrome profile (headed Chrome:
 //            PokerNow's Turnstile won't pass headless) and report the link and host session. The tab stays on the
 //            game, watching (not seated), and the bot accepts seat requests there and deals the first hand (Start Game)
@@ -11,6 +11,8 @@
 //            counts it as a buy-in.
 //   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
 //   - pause: the page's Pause switch: PokerNow's own pause, or on again.
+//   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
+//            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
 //   - kick:  take someone out of their seat (remove_player). Their seat requests are turned down from then on (reject_player),
 //            until an admin lets them back in on the site.
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
@@ -64,6 +66,7 @@ function loadState() {
   } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, shuffle: {} }; }
 }
 const state = loadState();
+let stop = false;
 function saveState() {
   fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
   const tmp = STATE_PATH + ".tmp";
@@ -84,7 +87,9 @@ async function api(pathname, opts = {}) {
 }
 
 // Reports not yet delivered to the Worker go first, so nothing is done twice after a restart.
-async function flushReports() {
+let flushing = Promise.resolve();
+const flushReports = () => (flushing = flushing.then(sendReports).catch((e) => log("report error:", e.message))); // (one at a time: jobs finish side by side)
+async function sendReports() {
   while (state.reports.length) {
     const item = state.reports[0];
     try {
@@ -237,7 +242,7 @@ function socketState(session, timeout = 8000) {
 // for, like the host tapping Accept. (The owner isn't playing or watching, so nobody else would let them in.)
 const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries, startAt, seatedAt }
 const SILENT_MS = Number(process.env.PNBOT_SILENT_MS) || 60000;
-function closeSock(s) { clearTimeout(s.tableTimer); try { s.ws?.close(); } catch {} s.ws = null; s.state = null; }
+function closeSock(s) { clearTimeout(s.tableTimer); try { s.ws?.close(); } catch {} s.ws = null; s.state = s.hand = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
@@ -256,7 +261,7 @@ function ensureSock(r, now) {
   ws.addEventListener("error", () => {});
   ws.addEventListener("close", () => {
     if (s.ws !== ws) return;
-    s.ws = null; s.state = null;
+    s.ws = null; s.state = s.hand = null;
     s.retryAt = Date.now() + Math.min(30000, 2000 * 2 ** Math.min(4, s.tries++));
   });
 }
@@ -269,13 +274,19 @@ function syncRooms(rooms) {
     s.kicked = { ids: new Set(r.kicked?.ids || []), nicks: new Set((r.kicked?.nicks || []).map(nickKey)) };
   }
   for (const [id, s] of [...socks]) if (!want.has(id)) { closeSock(s); socks.delete(id); }
-  for (const s of socks.values()) {
+}
+// What the rooms need between socket messages, every second (the bot's ask of the site can be waiting for an answer meanwhile).
+function roomsTick() {
+  const now = Date.now();
+  for (const s of [...socks.values()]) {
+    ensureSock(s, now);
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
     maybeStart(s); // the start's grace period ends between socket messages
     reportTable(s); // a held seat's time runs out between socket messages
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
+setInterval(roomsTick, 1000).unref();
 // A mid-hand change has only the fields that changed ({ stack } after a bet): they go onto the player as known, since a
 // player left with no id or status would look like they'd got up, and their seat like it was free.
 function mergePlayers(players, changes) {
@@ -289,11 +300,14 @@ function onSock(s, d) {
   if (!d.startsWith("42")) return;
   let ev, payload;
   try { [ev, payload] = JSON.parse(d.slice(2)); } catch { return; }
+  // The hand as of now, for doStack: a change has only what changed, "<D>" for what's gone.
+  const now = ev === "registered" ? payload?.gameState : ev === "rup" || ev === "gC" ? payload : null;
+  if (now) { if (ev !== "gC" || !s.hand) s.hand = {}; for (const k of ["status", "gT"]) if (k in now) s.hand[k] = now[k]; }
   if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; acceptPending(s); maybeStart(s); }
   else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); maybeStart(s); }
   else if (ev === "gC" && payload) {
     if (payload.players) { s.state = s.state || { players: {} }; mergePlayers(s.state.players ||= {}, payload.players); acceptPending(s); maybeStart(s); }
-    if ("uP" in payload && s.state) s.state.uP = payload.uP;
+    if ("uP" in payload && s.state) s.state.uP = payload.uP === "<D>" ? undefined : payload.uP;
     if ("requestedAddOns" in payload) { s.state = s.state || { players: {} }; s.state.requestedAddOns = payload.requestedAddOns; acceptPending(s); }
     if (Date.now() - s.rupAt > 2000) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
   } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120));
@@ -454,7 +468,7 @@ const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === 
 const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
 async function setUpRoom(s) {
-  if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
+  if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || lastOf("bomb", s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
   const want = state.bomb[s.roomId] ? { ...GAME_DEFAULTS, ...BOMB_ON } : GAME_DEFAULTS; // (bomb pots switched on already stay on)
   try {
@@ -477,7 +491,7 @@ async function setUpRoom(s) {
 async function setBomb(job) {
   const s = socks.get(job.gameId), url = `/games/${job.roomId}/update_game`;
   for (let i = 0; i < 100 && s?.settingUp; i++) await sleep(200); // (update_game takes the whole form, so one at a time)
-  const read = async () => (await roomConfigs(job)) || (await sleep(3000), roomConfigs(job)); // (it turns away a few requests in quick succession)
+  const read = async () => (await roomConfigs(job)) || (await sleep(800), roomConfigs(job)) || (await sleep(2500), roomConfigs(job)); // (it turns away a few requests in quick succession)
   const cur = await read();
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[job.roomId] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM, want = job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
@@ -500,11 +514,10 @@ async function setPause(job) {
   if (!s?.state?.status || s.ws?.readyState !== 1) return { ok: false, error: "The PokerNow room isn't connected — try again" };
   if (is()) return { ok: true };
   if (job.on && s.state.status !== "inProgress") return { ok: false, error: "No hands are being dealt right now, so there's nothing to pause" };
-  for (let i = 0; i < 8; i++) {
-    if (i % 4 === 0) act(s, { type: job.on ? "UP" : "UR" });
-    await sleep(400);
-    s.rupAt = Date.now(); act(s, { type: "RUP" });
-    await sleep(400);
+  for (let i = 0; i < 120; i++) { // six seconds: tapped again every 1.5, the room's state asked for every 0.2
+    if (i % 30 === 0) act(s, { type: job.on ? "UP" : "UR" });
+    if (i % 4 === 1) { s.rupAt = Date.now(); act(s, { type: "RUP" }); }
+    await sleep(50);
     if (is()) return { ok: true };
   }
   return { ok: false, error: `PokerNow didn't ${job.on ? "pause" : "go on"} — try again` };
@@ -513,8 +526,8 @@ async function setPause(job) {
 // Kicked on the page: out of their seat, after the hand if one's on (PokerNow cashes them out with what they have then). Not
 // there any more is fine too: they're kept from sitting down again either way (isKicked).
 async function doKick(job) {
-  let st;
-  try { st = await socketState(job); } catch (e) { return { ok: false, error: `Couldn't reach the PokerNow room (${e.message})` }; }
+  let st = socks.get(job.gameId)?.state;
+  if (!st?.status || !st.ownerID) try { st = await socketState(job); } catch (e) { return { ok: false, error: `Couldn't reach the PokerNow room (${e.message})` }; }
   for (const p of (job.ids || []).map((id) => st?.players?.[id]).filter(Boolean)) {
     const asks = p.status === "requestedGameIngress";
     if (!asks && !["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status)) continue; // watching, or leaving already
@@ -529,13 +542,56 @@ async function doKick(job) {
   return { ok: true };
 }
 
-// The page's switches and kicks: do it, and say how it went. Any of them done twice changes nothing the second time.
-const ASKED = { bomb: setBomb, pause: setPause, kick: doKick };
+// A player's stack, set on the page. PokerNow's own Set goes in its ledger as a "reset", but chips added are bought in and chips
+// removed are cashed out, which is what the site's sync reads: so it's the difference that's added or removed. PokerNow puts
+// a change made mid-hand in with the next hand, so it's worked out once this one is over and the pot is in someone's stack
+// (gT[1], the street, is 5 while the result shows, for 3 to 6 seconds), or at once with no hand on or for someone who isn't in it.
+const HAND_OVER = 5, STACK_MS = 9.5 * 60e3;
+const newestStack = new Map(); // room:player → the last change asked for: an older one still waiting gives way to it
+async function doStack(job) {
+  const key = `${job.roomId}:${job.pnId}`, end = Date.now() + STACK_MS, since = Date.now();
+  newestStack.set(key, job.stackId);
+  for (; Date.now() < end; await sleep(50)) {
+    if (stop) return null; // (asked for again once the bot's back)
+    if (newestStack.get(key) !== job.stackId) return { ok: false, error: "Changed again since" };
+    const s = socks.get(job.gameId), st = s?.state, hand = s?.hand;
+    if (!st?.players || !hand?.status || s.ws?.readyState !== 1) { if (!s && Date.now() - since > 15000) break; continue; }
+    const p = st.players[job.pnId];
+    if (!p || !["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status)) return { ok: false, error: "They aren't at the PokerNow table any more" };
+    if (hand.status === "inProgress" && hand.gT?.[1] !== HAND_OVER && p.status !== "waitingNextGameToEnter") continue;
+    const by = job.cents - (p.stack || 0);
+    if (!by) return { ok: true };
+    const r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: Math.abs(by), stackChangeMode: by > 0 ? "add" : "remove" }, job);
+    log("stack", job.gameId, p.name || p.id, p.stack || 0, "→", job.cents, r.ok ? "ok" : `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    return r.ok ? { ok: true } : { ok: false, error: `PokerNow didn't change the stack${r.status ? ` (${r.status})` : ""} — try again` };
+  }
+  return { ok: false, error: "The hand didn't end in time — try again" };
+}
+
+// The page's switches, kicks and stacks, each on its own (a stack waits for its hand to end): do it, and say how it went. A job
+// that comes again while it's on is left alone; one that comes again after changes nothing (a stack isn't changed twice).
+const ASKED = { bomb: setBomb, pause: setPause, kick: doKick, stack: doStack };
+const running = new Map(); // the job → its promise
+// A table's pause goes on once the one before it is done, so the last tap wins; the same for bomb pots.
+const lastOf = (kind, gameId) => [...running.values()].filter((x) => x.kind === kind && x.gameId === gameId).pop()?.done;
+function startJob(job, run) {
+  const id = `${job.kind}:${job[`${job.kind}Id`]}`;
+  if (running.has(id)) return;
+  const before = ["bomb", "pause"].includes(job.kind) ? lastOf(job.kind, job.gameId) : null;
+  const done = (before ? before.then(() => run(job)) : run(job)).catch((e) => log(job.kind, job.gameId, "error:", e.message)).finally(() => running.delete(id));
+  running.set(id, { kind: job.kind, gameId: job.gameId, done });
+  done.then(flushReports);
+}
 async function runAsked(job) {
+  const key = `${job.gameId}:${job.stackId}`;
+  if (job.kind === "stack" && state.done[key]) { if (!state.reports.some((x) => x.payload.stackId === job.stackId)) state.reports.push({ payload: state.done[key], at: Date.now() }); return; }
   let r;
   try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "Couldn't change the game" }; }
+  if (!r) return;
   const id = `${job.kind}Id`;
-  state.reports.push({ payload: { kind: job.kind, gameId: job.gameId, [id]: job[id], ok: r.ok, ...(r.ok ? {} : { error: r.error.slice(0, 160) }) }, at: Date.now() });
+  const payload = { kind: job.kind, gameId: job.gameId, [id]: job[id], ok: r.ok, ...(r.ok ? {} : { error: r.error.slice(0, 160) }) };
+  if (job.kind === "stack") state.done[key] = payload;
+  state.reports.push({ payload, at: Date.now() });
   saveState();
   log(job.kind, job.gameId, r.ok ? (job.on === undefined ? "done" : job.on ? "on" : "off") : `failed: ${r.error}`);
 }
@@ -705,21 +761,23 @@ function startRoomJob(job) {
 }
 
 async function tick() {
+  const late = state.reports[0];
   await flushReports();
-  if (state.reports.length) return 2000;
+  if (late && state.reports[0] === late) return 2000;
   let out;
+  const asked = Date.now();
   try {
-    const { res, data } = await api("/api/pn/next");
+    const { res, data } = await api("/api/pn/next?hold=1"); // (with a room on, the site answers as soon as there's something to do)
     if (!res.ok) { log("next got", res.status, data?.error || ""); return 5000; }
     out = data;
   } catch (e) { log("next error:", e.message); return 3000; }
-  syncRooms(Array.isArray(out.rooms) ? out.rooms : []);
+  syncRooms(Array.isArray(out.rooms) ? out.rooms : []); roomsTick();
   for (const job of out.jobs || []) {
     if (job.kind === "room") startRoomJob(job);
-    else if (job.kind === "topup") await runTopupJob(job);
-    else if (Object.hasOwn(ASKED, job.kind)) await runAsked(job);
-    await flushReports();
+    else if (job.kind === "topup") startJob(job, runTopupJob);
+    else if (Object.hasOwn(ASKED, job.kind)) startJob(job, runAsked);
   }
+  if (out.live) return Math.max(0, 300 - (Date.now() - asked));
   return making.size ? 1000 : Math.max(1000, Number(out.waitMs) || 15000);
 }
 
@@ -741,14 +799,13 @@ function codeChanged() {
   return codeHash() !== CODE;
 }
 
-let stop = false;
 process.on("SIGTERM", () => { stop = true; });
 process.on("SIGINT", () => { stop = true; });
 log("pokernow-bot starting →", BASE, "· profile", PROFILE);
 while (!stop) {
   let wait = 3000;
   try { wait = await tick(); } catch (e) { log("tick error:", e.stack || e.message); wait = 4000; }
-  if (!making.size && codeChanged()) { log("code updated - restarting"); break; }
+  if (!making.size && !running.size && codeChanged()) { log("code updated - restarting"); break; }
   for (let t = 0; t < wait && !stop; t += 200) await sleep(Math.min(200, wait - t));
 }
 await Promise.race([lastRoom, sleep(15000)]); // a room being made is saved before going

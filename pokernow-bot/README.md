@@ -1,7 +1,8 @@
 # pokernow-bot
 
 The site's PokerNow host, running on the mini (launchd: `local.pokernow-bot`). It talks to the Worker with a shared
-secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/next` what to do every few seconds:
+secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/next` what to do every few seconds. While a room is on, the site holds that request until there's something to do (5 s
+at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a second, and the page waits for the answer the same way (`GET /api/games?until=`):
 
 - **The room** — two minutes before an online game's start (9pm for the nightly one), if it has no room, the bot opens PokerNow's start page in a
   headed Chrome (PokerNow's Turnstile won't pass headless), enters the owner's name, makes the room, and reports its link
@@ -32,6 +33,7 @@ secret (`PN_BOT_KEY` on the Worker, `key` in its config) and asks `GET /api/pn/n
   bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.
   A change made on PokerNow itself doesn't move the switch.
 - **Pause** — the **Pause** switch (same place) pauses the table (`UP`) and starts it again (`UR`). The bot tells the site whether the table is paused, so a pause made on PokerNow shows there too. No seat shuffle while paused.
+- **Set stack** — on a player's own sheet (tap their name with Admin on). PokerNow's own Set goes in its ledger as a "reset", so the bot adds or removes the difference (`update_player`), worked out once the hand is over (`gT[1]` is 5 while the result shows). It counts as bought in or cashed out, like any chips added or removed there.
 - **Kick** — **Kick someone** (same place) takes a player off the table with `remove_player`, after the hand if one is on. Until **Let back in**, the bot turns down their seat requests (`reject_player`), by player, nickname and the name the site has for them, and their rebuys and top-ups. They can still watch. The room's owner can't be kicked.
 - **Rebuys** — with PokerNow's Allow Rebuy on (it is by default), a busted player's Rebuy request waits for the owner's
   Approve and pauses the table. The bot approves it as asked, up to $500 (more is left for the owner), via

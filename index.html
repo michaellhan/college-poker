@@ -462,6 +462,7 @@ button.pill { text-align: left; }
 .whostack { display: flex; gap: 8px; align-items: center; }
 .whostack .money { flex: 1; min-width: 0; }
 .whostack .money .field { height: 46px; font-size: 17px; }
+.whostack button:disabled { opacity: .55; } .whostack + .sub.down { color: var(--down); }
 .whostack button { flex: none; height: 46px; padding: 0 18px; border-radius: 14px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 15px; }
 .game .tslink { margin: 12px 0 0; }
 .none { color: var(--muted); font-size: 15px; margin: 0; }
@@ -1490,7 +1491,7 @@ const closePerson = () => (history.state?.d ? history.back() : go(viewUrl(view))
 $("pback").onclick = closePerson;
 
 function render() {
-  hostDraw?.();
+  hostDraw?.(); $("pnstf")?.fresh?.();
   if (showRules(onRules())) return;
   $("gate").hidden = !gated;
   const rp = loaded && routePerson(), rg = loaded && !rp && routeGame(), onPage = !!(rp || rg);
@@ -3733,14 +3734,16 @@ function settleTopup() {
 }
 // What an admin does at an online table (Admin on), all in the ⋯ sheet (hostMenu). The bot does it on PokerNow and the server
 // says how it went: g.pnPause and g.pnPaused (Store.pnPause), g.pnBomb (every hand a 5 BB PLO bomb pot, or the game that was
-// on, from the next hand), g.noShuffle (the seat shuffles every 30 minutes), g.pnKicks (Store.pnKick).
+// on, from the next hand), g.noShuffle (the seat shuffles every 30 minutes), g.pnKicks (Store.pnKick); g.pnStacks (Store.pnStack)
+// from a player's own sheet (whoSheet).
 const pnSwitches = (g) => !!pin && !!(g.online && g.room && g.pnBot && !g.archived);
-const asked = (x) => { const t = x && topupNow(x); return { pend: !!t && !t.done && !t.err, err: t?.err }; }; // (the bot gets as long as it does for a top-up)
+const asked = (x) => { const t = x && (x.cents && x.pnId && Date.now() - x.at < 10.5 * 60e3 ? x : topupNow(x)); return { pend: !!t && !t.done && !t.err, err: t?.err }; }; // (the bot gets as long as it does for a top-up; a stack waits for its hand to end)
 const bombState = (g) => { const a = asked(g.pnBomb); return { ...a, on: !!g.pnBomb && g.pnBomb.on === !a.err }; };
 const pauseState = (g) => { const a = asked(g.pnPause); return { ...a, on: a.pend ? g.pnPause.on : !!g.pnPaused }; };
 const kicksOf = (g) => (g.pnKicks || []).map(topupNow).filter((k) => !k.err);
 const isThem = (a, b) => lc(a) === lc(b) || (!!byName(a) && byName(a) === byName(b));
 const kickOf = (g, name) => kicksOf(g).find((k) => k.name && isThem(k.name, name));
+const stackAsk = (g, name) => (g.pnStacks || []).findLast((x) => x.name && isThem(x.name, name) && asked(x).pend); // a new stack on its way
 const kickedMe = (g) => !!me && !!g.online && !!kickOf(g, me);
 // Who's in chips at the PokerNow table as of the last ledger sync (30 seconds ago at most), players without a name here too.
 function atPokerNow(g) {
@@ -3754,11 +3757,18 @@ function atPokerNow(g) {
 }
 // Asks, and says how it went once the bot answers. state(g) → { pend, err }; doing, did and no: what to say meanwhile, after,
 // and when it didn't go through. With the ⋯ sheet open the switch itself says what it's doing.
-const pnWatch = [];
-async function pnAsk(g, body, { doing, ...w }) {
+// flip: what the switch changes on the game, put there before the server has it, so it moves under the finger (and back if it's a no).
+const pnWatch = [], flips = new Set();
+async function pnAsk(g, body, { doing, flip, ...w }) {
+  const cur = () => games.find((x) => x.id === g.id), was = {}, put = flip && (() => { const x = cur(); if (x) Object.assign(x, flip); });
+  if (put) { for (const k in flip) was[k] = cur()?.[k]; flips.add(put); put(); render(); }
   if (!hostDraw) toast(doing);
-  try { await pnPost({ id: g.id, ...body }); pnWatch.push({ id: g.id, ...w }); settlePn(); }
-  catch (e) { toast(e.message || "Couldn't change it. Try again"); load(true); }
+  rsvpPending++; // (a refresh from before this doesn't put the old one back)
+  try { await pnPost({ id: g.id, ...body }, put); pnWatch.push({ id: g.id, ...w }); settlePn(); }
+  catch (e) {
+    if (put && flips.delete(put)) { const x = cur(); if (x) Object.assign(x, was); render(); }
+    toast(e instanceof TypeError ? "No connection. Try again" : e.message || "Couldn't change it. Try again"); load(true);
+  } finally { rsvpPending--; }
 }
 function settlePn() {
   for (const w of pnWatch.splice(0)) {
@@ -3767,10 +3777,30 @@ function settlePn() {
     else if (s) toast(s.err ? `${w.no}: ${s.err}` : w.did);
   }
 }
+// While the bot has something to answer, a request waits at the server for it (GET games?until=), so it's here as soon as it's in.
+// The refresh every couple of seconds below is only for when that request fails.
+const pnWaits = () => games.flatMap((g) => [...(g.pnTopups || []), ...(pnSwitches(g) ? [g.pnPause, g.pnBomb, ...(g.pnKicks || []), ...(g.pnStacks || [])] : [])]).filter((x) => x?.id && asked(x).pend).map((x) => x.id);
+let pnLine = null;
+async function pnListen() {
+  pnLine?.abort();
+  const line = (pnLine = new AbortController());
+  for (let ids; pnLine === line && (ids = pnWaits()).length && !gated && !document.hidden;) {
+    const rev = gamesRev, t = Date.now(), fresh = await fetch(`${API}/games?until=${ids.slice(0, 20).join(",")}`, { ...noStore(), signal: line.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (pnLine !== line) return; // (asked for something else since)
+    if (!fresh) break;
+    if (!rsvpPending && rev === gamesRev) {
+      const same = JSON.stringify(fresh) === JSON.stringify(games);
+      games = fresh; settleTopup(); settlePn();
+      if (!same) render();
+    }
+    await new Promise((r) => setTimeout(r, Math.max(0, 300 - (Date.now() - t))));
+  }
+  if (pnLine === line) pnLine = null;
+}
 const PNSW = {
-  pause: (g) => { const on = !pauseState(g).on; return pnAsk(g, { pnPause: on }, { state: pauseState, doing: on ? "Pausing…" : "Resuming…", did: on ? "Paused ✓" : "Playing again ✓", no: on ? "Not paused" : "Still paused" }); },
-  bomb: (g) => { const on = !bombState(g).on; return pnAsk(g, { pnBomb: on }, { state: bombState, doing: `Turning bomb pots ${on ? "on" : "off"}…`, did: on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓", no: "Bomb pots didn't change" }); },
-  shuffle: (g) => { const on = !!g.noShuffle; return pnAsk(g, { pnShuffle: on }, { state: () => ({}), doing: "Saving…", did: on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓" }); },
+  pause: (g) => { const on = !pauseState(g).on; return pnAsk(g, { pnPause: on }, { flip: { pnPause: { on, at: Date.now() } }, state: pauseState, doing: on ? "Pausing…" : "Resuming…", did: on ? "Paused ✓" : "Playing again ✓", no: on ? "Not paused" : "Still paused" }); },
+  bomb: (g) => { const on = !bombState(g).on; return pnAsk(g, { pnBomb: on }, { flip: { pnBomb: { on, at: Date.now() } }, state: bombState, doing: `Turning bomb pots ${on ? "on" : "off"}…`, did: on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓", no: "Bomb pots didn't change" }); },
+  shuffle: (g) => { const on = !!g.noShuffle; return pnAsk(g, { pnShuffle: on }, { flip: { noShuffle: !on }, state: () => ({}), doing: "Saving…", did: on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓" }); },
 };
 function pnSwitchRows(g) {
   if (!pnSwitches(g)) return "";
@@ -3811,7 +3841,7 @@ function kickSheet(g0) {
 }
 // gamesRev: goes up with each answer, so a refresh asked for before it can't put the older games back.
 let gamesRev = 0;
-async function pnPost(body) {
+async function pnPost(body, put) { // put: this change as the page has it already (pnAsk)
   const r = await fetch(API + "/games/rsvp", {
     method: "POST",
     headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) },
@@ -3820,9 +3850,11 @@ async function pnPost(body) {
   const out = await r.json().catch(() => ({}));
   if (r.status === 401) { rememberPin(null); throw new Error("Admin has ended on this device. Tap Admin to turn it back on."); }
   if (!r.ok) throw new Error(out.error || "Sync failed");
-  if (out.games) games = out.games, gamesRev++;
+  flips.delete(put);
+  if (out.games) { games = out.games; gamesRev++; for (const f of flips) f(); }
   if (out.board) board = out.board;
   render();
+  if (pnWaits().length) pnListen();
   if (!out.board && out.diff?.length) refreshBoard();
   return out;
 }
@@ -5353,6 +5385,41 @@ const canonName = (s) => {
   return byName(typed)?.name || (typed === typed.toLowerCase() ? typed.replace(/(^|[\s-])\S/g, (c) => c.toUpperCase()) : typed);
 };
 
+// An admin's sheet for someone at the PokerNow table starts with these two: what they have in front of them there, and out.
+function pnRow(g, name, seat) {
+  if (kickOf(g, name)) return '<button type="button" class="secondary" data-unkick>Let back in on PokerNow</button>';
+  if (!seat) return "";
+  const t = stackAsk(g, name);
+  return `<form class="whostack" id="pnstf" autocomplete="off" novalidate><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="Stack" value="${plainUsd(t ? t.cents : seat.chips)}" aria-label="${escName(name)}'s stack on PokerNow"></div><button type="submit">Set stack</button></form>
+    <p class="sub" id="pnsthint" role="status" style="margin:0"></p>
+    <button type="button" class="secondary danger" data-kick>Kick off PokerNow</button>`;
+}
+function pnStackForm(box, g, name, seat) {
+  const f = box.querySelector("#pnstf"), hint = box.querySelector("#pnsthint");
+  if (!f) return;
+  const say = (text, bad) => { hint.textContent = text; hint.classList.toggle("down", !!bad); };
+  const tell = () => {
+    const now = games.find((x) => x.id === g.id) || g, t = stackAsk(now, name), c = parse(f.amt.value.trim());
+    const by = c === null ? 0 : c - (atPokerNow(now).find((x) => x.known && isThem(x.name, name)) || seat).chips;
+    say(t && (c === t.cents || !by) ? `Changing to ${usd(t.cents)} once this hand is over…`
+      : by > 0 ? `About ${usd(by)} more, counted as bought in. From the next hand.` : by < 0 ? `About ${usd(-by)} less, counted as cashed out. From the next hand.` : "Change what they have on PokerNow, from the next hand.");
+  };
+  f.amt.oninput = tell; tell();
+  f.fresh = () => hint.classList.contains("down") || tell(); // (render: it's in now, or their stack has changed)
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const c = parse(f.amt.value.trim());
+    if (c === null) return say("Enter chips in dollars, like 55", true);
+    if (c < 1 || c > 1e6) return say("Enter a stack between $0.01 and $10,000. To take them off the table, use Kick.", true);
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      const out = await pnPost({ id: g.id, pnStack: { pnId: seat.id, cents: c } }), id = stackAsk(out.games.find((x) => x.id === g.id), name)?.id;
+      pnWatch.push({ id: g.id, state: (x) => { const k = (x.pnStacks || []).find((y) => y.id === id); return k ? asked(k) : null; }, did: `${name} has ${usd(c)} from the next hand ✓`, no: `${name}'s stack didn't change` });
+      closeSheet(); toast(`${name}'s stack goes to ${usd(c)} after this hand…`); settlePn();
+    } catch (x) { btn.disabled = false; say(x.message || "Couldn't change the stack. Try again", true); }
+  };
+}
+
 // Admin: one person at this game. Their answer, when they're coming, banker / chips, and (while
 // check-in is open) whether they're at the table. Each tap saves right away.
 function whoSheet(g0, name) {
@@ -5367,9 +5434,10 @@ function whoSheet(g0, name) {
       };
       const stuck = stays(r), money = !stuck ? "" : ` · in ${usd(paidIn(r) * buyin(g))}${r.out !== undefined ? `, out ${usd(cashOf(r))}` : ""}`;
       const stk = !g.archived && inChips(r) ? stackOf(g, r) : null;
-      const canStack = inChips(r) && countsStacks(g);
+      const seat = pnSwitches(g) && atPokerNow(g).find((x) => x.known && isThem(x.name, name)), canStack = !seat && inChips(r) && countsStacks(g);
       box.querySelector(".stack").innerHTML = `<h2>${p ? `<a class="hlink" href="${personUrl(p)}" data-person>${esc(name)}<span>›</span></a>` : esc(name)}</h2><p class="sub">${esc(gameName(g))} · ${
         !r ? "not on this game" : st === "in" ? (where === "here" ? "at the table" : where === "away" ? `stepped away, ${awayLine(r)}` : where === "left" ? "left" : arrivalText(atOf(g, r))) : st === "maybe" ? "maybe" : "out"}${money}${stk ? ` · stack ${usd(stk.c)}` : ""}</p>
+        ${pnSwitches(g) ? pnRow(g, name, seat) : ""}
         ${canStack ? `<form class="whostack" id="wstf" autocomplete="off" novalidate><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="Stack" value="${stk ? plainUsd(stk.c) : ""}" aria-label="${escName(name)}'s stack"></div><button type="submit">Set stack</button></form><p class="err" id="wsterr" style="margin:0;min-height:0"></p>` : ""}
         ${stuck ? "" : `<div class="seg">${Object.entries(ST).map(([k, l]) => `<button type="button" data-st="${k}" class="${st === k ? "on" : ""}">${l}</button>`).join("")}</div>`}
         ${going && !r.here ? `<div class="arrive">${arriveRow(g, atOf(g, r))}</div>` : ""}
@@ -5377,10 +5445,9 @@ function whoSheet(g0, name) {
         ${st === "in" && checkinOpen(g) ? `<div class="seg">${[["none", "Not here"], ["here", "At the table"], ["away", "Away"], ["left", "Left"]]
           .map(([k, l]) => `<button type="button" data-ci="${k}" class="${where === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
         ${canSwitch(g, r) ? `<button type="button" class="secondary" data-switch>${openTables(g).length === 1 ? `Switch to ${esc(tableName(openTables(g)[0]))}` : "Switch tables"}</button>` : ""}
-        ${!pnSwitches(g) ? "" : kickOf(g, name) ? '<button type="button" class="secondary" data-unkick>Let back in on PokerNow</button>'
-          : atPokerNow(g).some((x) => x.known && isThem(x.name, name)) ? '<button type="button" class="secondary danger" data-kick>Kick off PokerNow</button>' : ""}
         ${r && !stuck ? `<button type="button" class="secondary danger" data-remove>Take ${esc(name)} off this game</button>` : ""}`;
       showArrival(box);
+      if (seat) pnStackForm(box, g, name, seat);
       const wstf = box.querySelector("#wstf");
       if (wstf) wstf.onsubmit = async (e) => {
         e.preventDefault();
@@ -5392,7 +5459,7 @@ function whoSheet(g0, name) {
       };
     };
     box.querySelector(".stack").onclick = async (e) => {
-      if (e.target.closest("#wstf")) return;
+      if (e.target.closest("#wstf, #pnstf")) return;
       if (e.target.closest("a[data-person]")) { if (inPage(e)) { closeSheet(); openPerson(p.id); } return; }
       const b = e.target.closest("button"); if (!b || b.disabled) return;
       const g = games.find((x) => x.id === g0.id) || g0, r = rsvpOf(g, name), d = b.dataset;
@@ -6935,10 +7002,10 @@ function seatWatch() {
     }
   }
 }
-// A top-up (or, with Admin on, bomb pots, a pause or a kick) on its way: ask again every couple of seconds until the bot's answer is in, so it shows up right away.
+// A top-up (or, with Admin on, bomb pots, a pause, a kick or a stack) on its way with nobody waiting at the server for it
+// (pnListen): refresh, and wait there again.
 setInterval(() => {
-  const pending = games.some((g) => (g.pnTopups || []).some((t) => !t.done && !t.err && Date.now() - t.at < 120e3) || (pnSwitches(g) && [bombState(g), pauseState(g), ...kicksOf(g).map(asked)].some((x) => x.pend)));
-  if (pending && !gated && document.visibilityState === "visible" && ($("modal").hidden || hostDraw)) load(true);
+  if (!pnLine && !gated && !document.hidden && ($("modal").hidden || hostDraw) && pnWaits().length) { load(true); pnListen(); }
 }, 2000);
 
 // "Add to Home Screen": on a site with HOME_TIP ("2026-12-01..2026-12-07"), only between those days (the group's days),
