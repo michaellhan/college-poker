@@ -828,7 +828,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 #moremenu a small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 #moremenu a.on { background: var(--soft); }
 @media (hover: hover) { #moremenu a:hover { background: var(--soft); } }
-@media (max-width: 350px) { #tabs #morebtn { width: 20px; } }
+@media (max-width: 350px) { #tabs #morebtn { width: 20px; } #tabs:has(> #admintab:not([hidden])) { gap: 6px; } #tabs:has(> #admintab:not([hidden])) a { font-size: 12.5px; } #tabs #admintab { min-width: 22px; padding: 0; } }
 @media (min-width: 760px) { #tabs #morebtn { height: 50px; } #morebtn svg { width: 20px; height: 20px; } }
 /* how many are waiting for approval or a new password: the only place it shows */
 /* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
