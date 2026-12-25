@@ -567,12 +567,13 @@ button.pill { text-align: left; }
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 54'%3E%3Cg transform='rotate(-20 34 30)'%3E%3Cpath d='M12 42C14 20 28 6 44 8c10 1 17 8 19 18-7-6-12-7-16-5 5 5 8 12 9 21z' fill='%23d8172f'/%3E%3Crect x='6' y='37' width='54' height='13' rx='6.5' fill='%23fff' stroke='%23d9dee5' stroke-width='1.5'/%3E%3Ccircle cx='62' cy='28' r='6.5' fill='%23fff' stroke='%23d9dee5' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 @media (min-width: 760px) { .festive #app header { padding-top: 60px; } }
 @media (prefers-reduced-motion: reduce) { .snow { display: none; } .lights g { animation: none; } }
-/* the Christmas pop-up: a present, a line about Punt and the way there */
+/* the pop-up about Punt: a present at Christmas, its spade otherwise, a line about it and the way there */
 .gift { text-align: center; padding: 6px 0 0; }
-.gift svg { display: block; width: 84px; height: 84px; margin: 0 auto 14px; }
+.gift > svg { display: block; width: 84px; height: 84px; margin: 0 auto 14px; }
 .sheet .gift h2 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 8px; text-wrap: balance; }
 .gift .sub { max-width: 330px; margin: 0 auto 20px; font-size: 16px; line-height: 1.4; text-wrap: pretty; }
-.gift .primary { background: #c8102e; color: #fff; }
+.gift.xmas .primary { background: #c8102e; color: #fff; }
+.gift .primary { display: flex; align-items: center; justify-content: center; } .gift .primary .out { width: .66em; height: .66em; margin: 0 0 0 .4em; }
 .gift .secondary { margin-top: 10px; }
 .gift .lid { transform-origin: 78px 40px; animation: lid .7s .35s cubic-bezier(.3,1.6,.5,1) both; }
 @keyframes lid { from { transform: none; } 45% { transform: translateY(-9px) rotate(9deg); } to { transform: none; } }
@@ -806,11 +807,19 @@ button.pnote { display: block; width: 100%; text-align: left; }
 @media (max-width: 400px) { #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 5px; }
   #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) a { font-size: 13px; }
   #tabs:has(> #punttab:not([hidden])) #admintab { min-width: 30px; padding: 0 4px 0 0; margin-left: 0; } }
-@media (max-width: 350px) { #tabs:has(> #punttab:not([hidden])) a { font-size: 12px; } }
+@media (max-width: 374px) { #tabs:has(> #punttab:not([hidden])) a { font-size: 13px; }
+  #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 4px; } #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) a { font-size: 12.5px; } }
+@media (max-width: 350px) { #tabs:has(> #punttab:not([hidden])) { gap: 5px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 12px; } }
 @media (min-width: 760px) {
   #tabs:has(> #punttab:not([hidden])) { gap: 27px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 17px; }
   #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 18px; }
 }
+/* Punt is after the tabs you can go back and forth between: the arrow says it leads to a page of its own. New, its first weeks */
+.out { flex: none; width: .62em; height: .62em; margin-left: .24em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#punttab { position: relative; }
+#punttab i { position: absolute; top: calc(50% - 21px); right: 0; padding: 0 4px; border-radius: 6px; background: #c8102e; color: #fff; font-style: normal; font-weight: 700; font-size: 9px; line-height: 12px; letter-spacing: .02em; } /* inside the strip, which cuts off what sticks out */
+#punttab i[hidden] { display: none; }
+@media (min-width: 760px) { #punttab i { top: 0; font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 7px; } }
 /* how many are waiting for approval or a new password: the only place it shows */
 /* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
 #admintab { position: relative; margin-left: auto; min-width: 28px; padding: 0 12px 0 2px; } #admintab svg { width: 20px; height: 20px; }
@@ -1107,7 +1116,7 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <section id="page" hidden></section>
   <div id="boardview">
   <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
-  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a id="punttab" hidden>Punt</a><a data-v="blitz">Blitz</a><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i></a><a data-v="admin" id="admintab" hidden>Admin</a></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
   <div id="blitz" hidden></div>
@@ -1259,6 +1268,7 @@ const tonight = () => new Date(Date.now() - 12 * 3600e3).toLocaleDateString("en-
 // The latest date results can go under: today, so a morning game (5am Monday) goes under Monday even
 // though before noon "tonight" is still Sunday.
 const latestNight = () => new Date().toLocaleDateString("en-CA", { timeZone: NY });
+const onDays = (days, d = latestNight()) => !!days && d >= days[0] && d <= days[1]; // SITE.gift, SITE.festive, SITE.puntNew
 const dayBefore = (d) => { const x = new Date(d + "T12:00"); x.setDate(x.getDate() - 1); return x.toLocaleDateString("en-CA"); };
 const dateLabel = (d, opts = { weekday: "short", month: "short", day: "numeric" }) =>
   new Date(d + "T12:00").toLocaleDateString("en-US", opts);
@@ -1540,7 +1550,8 @@ $("pback").onclick = closePerson;
 // Christmas on the days in SITE.festive (FESTIVE, "2026-12-24..2027-01-01"): lights along the top, snow behind the page and
 // a hat on your initials (CSS). Not on the table screen, which is read from across a room.
 function decorate() {
-  const d = latestNight(), on = !!SITE.festive && d >= SITE.festive[0] && d <= SITE.festive[1] && !(screenMode() && !onRules()), el = $("festive");
+  $("punttab").querySelector("i").hidden = !onDays(SITE.puntNew); // New, on the days in PUNT_NEW
+  const on = onDays(SITE.festive) && !(screenMode() && !onRules()), el = $("festive");
   document.documentElement.classList.toggle("festive", on);
   el.hidden = !on;
   if (!on || el.firstChild) return;
@@ -7084,13 +7095,13 @@ setInterval(() => {
 }, 2000);
 
 // Punt, the hand review of the online games, at an address of its own on this site (SITE.punt: PUNT in wrangler.toml; it's
-// another worker, and has a way back here). It's one of the tabs, and a finished online game and its night in Results lead to
+// another worker, and has a way back here). It's after the tabs, and a finished online game and its night in Results lead to
 // their own hands there, once Punt has them: its list of tables, by their PokerNow rooms, is open to everybody.
 decorate(); // the sign-in page too, before anything's drawn
 if (SITE.punt) { $("punttab").href = SITE.punt; $("punttab").hidden = false; }
-$("punttab").onclick = () => track("punt_opened", { from: "tab" });
-$("npunt").onclick = () => track("punt_opened", { from: "results" });
-document.addEventListener("click", (e) => { const a = e.target.closest("[data-punt]"); if (a) track("punt_opened", { from: a.dataset.punt }); });
+$("punttab").onclick = () => puntOpened("tab");
+$("npunt").onclick = () => puntOpened("results");
+document.addEventListener("click", (e) => { const a = e.target.closest("[data-punt]"); if (a) puntOpened(a.dataset.punt); });
 async function askPunt() {
   if (!SITE.punt || Date.now() - puntAt < 6e5 || !games.some((g) => g.online && g.room)) return;
   puntAt = Date.now();
@@ -7099,28 +7110,30 @@ async function askPunt() {
   if (!has.length || (has.length === puntHas.size && has.every((id) => puntHas.has(id)))) return;
   puntHas = new Set(has); render();
 }
-// On the days in SITE.gift (GIFT, "2026-12-24..2026-12-26", the group's days) a Christmas pop-up leads to Punt too, once a
-// device. Not on a table screen or the rules page, and never over another sheet or a seat that's being held.
+// A pop-up leads to Punt too, once a device, for whoever opens the site there for the first time and hasn't been to Punt: a
+// present on the days in SITE.gift (GIFT, "2026-12-24..2026-12-26", the group's days), Punt's own spade on any other. Not on a
+// table screen or the rules page, and never over another sheet or a seat that's being held.
 const GIFT_SEEN = "tp.gift";
-function giftOn() {
-  const d = latestNight();
-  return !!SITE.punt && !!SITE.gift && d >= SITE.gift[0] && d <= SITE.gift[1];
+function puntOpened(from) {
+  track("punt_opened", { from });
+  try { localStorage.setItem(GIFT_SEEN, latestNight()); } catch {}
 }
 function maybeGift(tries = 10) {
-  if (gated || screenMode() || onRules() || !giftOn()) return;
+  if (gated || screenMode() || onRules() || !SITE.punt) return;
   try { if (localStorage.getItem(GIFT_SEEN)) return; } catch { return; }
   if (!loaded) return tries && void setTimeout(maybeGift, 700, tries - 1); // the board isn't here yet, and with it who has played
   if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return;
   try { localStorage.setItem(GIFT_SEEN, latestNight()); } catch { return; }
   const mine = board.people.find(isMe), first = (account?.name || "").trim().split(/\s+/)[0];
   const played = !!mine && games.some((g) => g.online && nightOn(g.date)?.results[mine.id] !== undefined);
-  track("gift_shown");
-  openSheet(`<div class="gift"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="16" y="44" width="64" height="42" rx="5" fill="#c8102e"/><rect x="42" y="44" width="12" height="42" fill="#f5c542"/>
-      <g class="lid"><path d="M48 27C42 13 26 11 26 20c0 7 12 8 22 7zM48 27c6-14 22-16 22-7 0 7-12 8-22 7z" fill="none" stroke="#f5c542" stroke-width="5" stroke-linejoin="round"/><rect x="11" y="28" width="74" height="17" rx="5" fill="#e0243f"/><rect x="42" y="28" width="12" height="17" fill="#f5c542"/></g></svg>
-    <h2>Merry Christmas${first ? `, ${esc(first)}` : ""}!</h2>
-    <p class="sub">A summary of ${played ? "your" : "the"} past few games is waiting on Punt: ${played ? "how you played, how lucky you got and what to work on" : "who played well, who got lucky and the biggest hands"}.</p>
-    <a class="primary" id="gpunt" href="${esc(SITE.punt)}">Open Punt</a><button class="secondary" type="button" id="glater">Not now</button></div>`, (root) => {
-    root.querySelector("#gpunt").onclick = () => { track("punt_opened", { from: "gift" }); closeSheet(); }; // closed, so Back from there finds the board
+  const xmas = onDays(SITE.gift), yours = "how you played, how lucky you got and what to work on", theirs = "who played well, who got lucky and the biggest hands";
+  track("gift_shown", { kind: xmas ? "christmas" : "new" });
+  openSheet(`<div class="gift${xmas ? " xmas" : ""}">${xmas ? `<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="16" y="44" width="64" height="42" rx="5" fill="#c8102e"/><rect x="42" y="44" width="12" height="42" fill="#f5c542"/>
+      <g class="lid"><path d="M48 27C42 13 26 11 26 20c0 7 12 8 22 7zM48 27c6-14 22-16 22-7 0 7-12 8-22 7z" fill="none" stroke="#f5c542" stroke-width="5" stroke-linejoin="round"/><rect x="11" y="28" width="74" height="17" rx="5" fill="#e0243f"/><rect x="42" y="28" width="12" height="17" fill="#f5c542"/></g></svg>` : `<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="6" y="6" width="84" height="84" rx="20" fill="#171716" stroke="#8884"/><path d="M48 22c5 9 24 18 24 32 0 8-6 13-12 13-4 0-7-2-9-5 0 6 2 10 5 13H40c3-3 5-7 5-13-2 3-5 5-9 5-6 0-12-5-12-13 0-14 19-23 24-32z" fill="#ececea"/></svg>`}
+    <h2>${xmas ? "Merry Christmas" : "Meet Punt"}${first ? `, ${esc(first)}` : ""}${xmas ? "!" : ""}</h2>
+    <p class="sub">${xmas ? `A summary of ${played ? "your" : "the"} past few games is waiting on Punt: ` : "Punt goes through every hand of the online games: "}${played ? yours : theirs}.</p>
+    <a class="primary" id="gpunt" href="${esc(SITE.punt)}">Open Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg></a><button class="secondary" type="button" id="glater">Not now</button></div>`, (root) => {
+    root.querySelector("#gpunt").onclick = () => { puntOpened("gift"); closeSheet(); }; // closed, so Back from there finds the board
     root.querySelector("#glater").onclick = closeSheet;
   });
 }

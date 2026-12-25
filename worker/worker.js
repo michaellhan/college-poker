@@ -267,6 +267,7 @@ const pageSite = (s, env) => ({
   ...(env.POSTHOG_KEY ? { posthog: env.POSTHOG_KEY, posthogSite: env.POSTHOG_SITE || "" } : {}),
   ...(env.HOME_TIP ? { homeTip: env.HOME_TIP.split("..") } : {}),
   ...(env.PUNT ? { punt: env.PUNT } : {}),
+  ...(env.PUNT_NEW ? { puntNew: env.PUNT_NEW.split("..") } : {}),
   ...(env.GIFT ? { gift: env.GIFT.split("..") } : {}),
   ...(env.FESTIVE ? { festive: env.FESTIVE.split("..") } : {}),
 });
