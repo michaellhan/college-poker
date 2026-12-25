@@ -820,6 +820,19 @@ button.pnote { display: block; width: 100%; text-align: left; }
 #punttab i { position: absolute; top: calc(50% - 21px); right: 0; padding: 0 4px; border-radius: 6px; background: #c8102e; color: #fff; font-style: normal; font-weight: 700; font-size: 9px; line-height: 12px; letter-spacing: .02em; } /* inside the strip, which cuts off what sticks out */
 #punttab i[hidden] { display: none; }
 @media (min-width: 760px) { #punttab i { top: 0; font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 7px; } }
+/* ⋯ after Punt: what few people open (Blitz), in a small menu under it. The menu is outside the strip, which cuts off what sticks out */
+#tabs #morebtn { flex: none; width: 26px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+#tabs #morebtn[hidden] { display: none; } #morebtn svg { width: 18px; height: 18px; fill: currentColor; }
+#tabs #morebtn.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); } .festive #tabs #morebtn.on { box-shadow: inset 0 -2px 0 #d8172f; }
+.moreat { position: relative; z-index: 5; }
+#moremenu { position: absolute; top: -10px; left: 0; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: 0 10px 30px rgba(0,0,0,.16); }
+#moremenu[hidden] { display: none; }
+#moremenu a { display: block; padding: 9px 12px; border-radius: 9px; font-weight: 600; font-size: 16px; color: var(--fg); cursor: pointer; }
+#moremenu a small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+#moremenu a.on { background: var(--soft); }
+@media (hover: hover) { #moremenu a:hover { background: var(--soft); } }
+@media (max-width: 350px) { #tabs #morebtn { width: 20px; } }
+@media (min-width: 760px) { #tabs #morebtn { height: 50px; } #morebtn svg { width: 20px; height: 20px; } }
 /* how many are waiting for approval or a new password: the only place it shows */
 /* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
 #admintab { position: relative; margin-left: auto; min-width: 28px; padding: 0 12px 0 2px; } #admintab svg { width: 20px; height: 20px; }
@@ -1116,7 +1129,8 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <section id="page" hidden></section>
   <div id="boardview">
   <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
-  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i></a><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i></a><button type="button" id="morebtn" aria-label="More" title="More" aria-expanded="false" aria-controls="moremenu" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg></button><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="moreat"><nav id="moremenu" aria-label="More" hidden></nav></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
   <div id="blitz" hidden></div>
@@ -1443,7 +1457,11 @@ let pid = null; // pid: the slug (or old-style id) in the address
 // The tabs have addresses too: / is Games, /leaderboard, /results (/results?night=2026-10-20 for an earlier
 // night), /stats, so each can be shared or opened in a tab of its own. Opening the site at / (the home-screen app too) always shows Games.
 const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats", ...(SITE.blitz ? { blitz: "blitz" } : {}), admin: "admin" };
-if (!SITE.blitz) document.querySelector('#tabs [data-v="blitz"]').remove();
+// Few people play Blitz now, so with Punt in the tabs it's under ⋯ after it. A site without Punt keeps it as a tab.
+{ const t = document.querySelector('#tabs [data-v="blitz"]');
+  if (!SITE.blitz) t.remove();
+  else if (SITE.punt) { t.insertAdjacentHTML("beforeend", "<small>60-second preflop game</small>"); $("moremenu").append(t); $("morebtn").hidden = false; } }
+const tabLinks = () => document.querySelectorAll("#tabs [data-v], #moremenu [data-v]");
 const viewUrl = (v, night) => BASE + TABS[v] + (v === "nights" && night ? `?night=${night}` : "");
 let lockY = null, lockAt = ""; // where the page was when a sheet opened over it (see lockPage)
 let wantRoom = false, wantStacks = false, wantMyStack = false; // deep-link flags from push alerts
@@ -1592,7 +1610,8 @@ function render() {
   $("lock").hidden = !(pin || savedPin || account?.isAdmin || pinOn); // only admins have anything to do with it
   document.querySelector("header").classList.toggle("crowd", !$("lock").hidden); // Rules, Admin and you: tighter on phones
   if (onPage) { $("bar").hidden = true; return rp ? renderPerson() : renderGamePage(rg); }
-  $("tabs").querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === view));
+  tabLinks().forEach((b) => b.classList.toggle("on", b.dataset.v === view));
+  $("morebtn").classList.toggle("on", !!$("moremenu").querySelector(".on"));
   // Admin: a lock at the end of the tabs, only in Admin mode or while someone's waiting on an admin, so the tabs
   // stay at five words. Members ask to be an admin from their Profile (/admin still shows them askAdminCard).
   $("admintab").hidden = !(pin || waiting || view === "admin");
@@ -2109,8 +2128,19 @@ function setView(v, night = 0) {
   readRoute(); view = v; render();
   if (moved) { window.scrollTo(0, 0); countView(); }
 }
-$("tabs").querySelectorAll("[data-v]").forEach((a) => (a.href = viewUrl(a.dataset.v)));
-$("tabs").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b && inPage(e)) setView(b.dataset.v); };
+tabLinks().forEach((a) => (a.href = viewUrl(a.dataset.v)));
+$("tabs").onclick = $("moremenu").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b && inPage(e)) setView(b.dataset.v); };
+// The ⋯ menu: under its button, inside the column. A tap anywhere else, Escape or a choice closes it.
+function moreMenu(open) {
+  const b = $("morebtn"), m = $("moremenu");
+  if (m.hidden === !open) return;
+  m.hidden = !open; b.setAttribute("aria-expanded", open);
+  if (open) { const at = m.parentNode.getBoundingClientRect(); m.style.left = Math.max(0, Math.min(b.getBoundingClientRect().left - at.left - 8, at.width - m.offsetWidth)) + "px"; }
+}
+$("morebtn").onclick = (e) => { const open = $("moremenu").hidden; moreMenu(open); if (open && !e.detail) $("moremenu").querySelector("a").focus(); }; // by keyboard, on to its first line
+document.addEventListener("click", (e) => { if (!e.target.closest("#morebtn")) moreMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape" || $("moremenu").hidden) return; moreMenu(false); $("morebtn").focus(); });
+window.addEventListener("resize", () => moreMenu(false));
 $("ntabs").onclick = (e) => { const m = e.target.closest("[data-m]"); if (m) { season = m.dataset.m; return render(); } const b = e.target.closest("[data-p]"); if (b) { part = { date: sortedNights()[ni].date, key: b.dataset.p }; render(); } };
 $("older").onclick = () => { ni++; render(); };
 $("newer").onclick = () => { ni--; render(); };
