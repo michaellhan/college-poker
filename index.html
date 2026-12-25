@@ -542,6 +542,21 @@ button.pill { text-align: left; }
 #hsgo b { font-size: 15px; font-weight: 600; line-height: 1.3; }
 #hsgo small { color: var(--muted); font-size: 13px; line-height: 1.3; margin-top: 1px; }
 #hsx { flex: none; align-self: stretch; width: 44px; font-size: 22px; line-height: 1; color: var(--muted); }
+/* the way to Punt, over the tabs on every one of them; red while the Christmas pop-up is on */
+.puntbar { margin: -4px 0 14px; }
+.puntbar[hidden] { display: none; }
+.puntbar.xmas { background: #c8102e; color: #fff; box-shadow: none; }
+.puntbar.xmas span { color: inherit; opacity: .85; }
+/* the Christmas pop-up: a present, a line about Punt and the way there */
+.gift { text-align: center; padding: 6px 0 0; }
+.gift svg { display: block; width: 84px; height: 84px; margin: 0 auto 14px; }
+.sheet .gift h2 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 8px; text-wrap: balance; }
+.gift .sub { max-width: 330px; margin: 0 auto 20px; font-size: 16px; line-height: 1.4; text-wrap: pretty; }
+.gift .primary { background: #c8102e; color: #fff; }
+.gift .secondary { margin-top: 10px; }
+.gift .lid { transform-origin: 78px 40px; animation: lid .7s .35s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes lid { from { transform: none; } 45% { transform: translateY(-9px) rotate(9deg); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .gift .lid { animation: none; } }
 .znum { font-size: 30px; font-weight: 700; letter-spacing: -.01em; text-align: center; font-variant-numeric: tabular-nums; margin: 10px 0 18px; user-select: all; }
 #zcopy.done { background: var(--up); }
 .vmark { width: .72em; height: .72em; margin-left: 8px; vertical-align: -.04em; }
@@ -1061,6 +1076,7 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <section id="page" hidden></section>
   <div id="boardview">
   <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
+  <a class="tsbtn puntbar" id="puntbar" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c3 3.8 8 6.8 8 11.1a4.2 4.2 0 0 1-6.9 3.2c.2 1.9.8 3.3 2 4.7H8.9c1.2-1.4 1.8-2.8 2-4.7A4.2 4.2 0 0 1 4 13.6c0-4.3 5-7.3 8-11.1z"/></svg><b>Punt</b><span>Every online hand, reviewed ›</span></a>
   <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a data-v="admin" id="admintab" hidden>Admin</a></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
@@ -1418,7 +1434,7 @@ const deadIds = () => {
 const ornSvg = (title) => `<svg class="orn" viewBox="0 0 24 24" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}<rect x="9.6" y="1.6" width="4.8" height="3.4" rx="1" fill="#d29a00"/><circle cx="12" cy="14" r="8.4" fill="#c8102e"/><path d="M4.4 12.4c4.9 1.8 10.3 1.8 15.2 0" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" fill="none"/><circle cx="8.7" cy="10.6" r="1.7" fill="#fff" fill-opacity=".38"/></svg>`;
 const tChamp = () => { const c = tourney?.champ; return c ? byName(c.acct || c.name) || byName(c.name) : null; };
 const tChampMark = (p) => (tChamp()?.id === p.id ? ornSvg(`${tourney.t.name} champion`) : "");
-const personUrl = (p) => BASE + (["", "leaderboard", "results", "stats", "game", "blitz", "admin", "api", "rules", "deactivated", "christmas"].includes(slug(p.name)) || deadIds().has(p.id) ? p.id : slug(p.name));
+const personUrl = (p) => BASE + (["", "leaderboard", "results", "stats", "game", "blitz", "admin", "api", "rules", "deactivated", "christmas", "punt"].includes(slug(p.name)) || deadIds().has(p.id) ? p.id : slug(p.name));
 const gameUrl = (g) => BASE + gameSlug(g);
 // A plain click on one of the page's own links stays in the page; cmd/ctrl/shift-click (or a middle click,
 // or Open in New Tab) opens it on its own like any link. → false when the browser should take it.
@@ -1511,6 +1527,7 @@ function render() {
   $("page").hidden = !onPage; $("boardview").hidden = onPage;
   const recPage = !onPage && view === "stats" && !!wantRec; // one record's whole ranking (renderStats)
   $("title").hidden = onPage || recPage; $("pback").hidden = !(onPage || recPage); $("tabs").hidden = recPage;
+  $("puntbar").hidden = recPage || !SITE.punt; $("puntbar").classList.toggle("xmas", giftOn());
   // one run of text, so the space is a space (a span of its own is a flex item: the icon's gap instead)
   $("lock").innerHTML = pin ? '<span class="ex">Exit<i> Admin</i></span>' : LOCK + "<span>Admin</span>";
   $("lock").setAttribute("aria-label", pin ? "Exit Admin" : "Admin");
@@ -6098,7 +6115,7 @@ async function start() {
   // RSVPs go in as your account (the server only takes someone else's from the banker or the host)
   if (account?.name && (!me || (!pin && lc(me) !== lc(account.name)))) { me = account.name; try { localStorage.setItem("tp.me", me); } catch {} }
   render(); load();
-  homeBar(); setTimeout(maybeHomeScreen, 2000);
+  homeBar(); setTimeout(() => { maybeGift(); maybeHomeScreen(); }, 1200);
 }
 function showGate(msg) {
   gated = true; account = null; myNotes = {}; $("ghost").hidden = !pinOn;
@@ -7012,6 +7029,36 @@ function seatWatch() {
 setInterval(() => {
   if (!pnLine && !gated && !document.hidden && ($("modal").hidden || hostDraw) && pnWaits().length) { load(true); pnListen(); }
 }, 2000);
+
+// Punt, the hand review of the online games, at an address of its own on this site (SITE.punt: PUNT in wrangler.toml; it's
+// another worker, and has a way back here). A line over the tabs leads there, and on the days in SITE.gift (GIFT,
+// "2026-12-24..2026-12-26", the group's days) a Christmas pop-up does too, once a device. Not on a table screen or the rules
+// page, and never over another sheet or a seat that's being held.
+const GIFT_SEEN = "tp.gift";
+function giftOn() {
+  const d = latestNight();
+  return !!SITE.punt && !!SITE.gift && d >= SITE.gift[0] && d <= SITE.gift[1];
+}
+if (SITE.punt) $("puntbar").href = SITE.punt;
+$("puntbar").onclick = () => track("punt_opened", { from: "bar" });
+function maybeGift(tries = 10) {
+  if (gated || screenMode() || onRules() || !giftOn()) return;
+  try { if (localStorage.getItem(GIFT_SEEN)) return; } catch { return; }
+  if (!loaded) return tries && void setTimeout(maybeGift, 700, tries - 1); // the board isn't here yet, and with it who has played
+  if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return;
+  try { localStorage.setItem(GIFT_SEEN, latestNight()); } catch { return; }
+  const mine = board.people.find(isMe), first = (account?.name || "").trim().split(/\s+/)[0];
+  const played = !!mine && games.some((g) => g.online && nightOn(g.date)?.results[mine.id] !== undefined);
+  track("gift_shown");
+  openSheet(`<div class="gift"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="16" y="44" width="64" height="42" rx="5" fill="#c8102e"/><rect x="42" y="44" width="12" height="42" fill="#f5c542"/>
+      <g class="lid"><path d="M48 27C42 13 26 11 26 20c0 7 12 8 22 7zM48 27c6-14 22-16 22-7 0 7-12 8-22 7z" fill="none" stroke="#f5c542" stroke-width="5" stroke-linejoin="round"/><rect x="11" y="28" width="74" height="17" rx="5" fill="#e0243f"/><rect x="42" y="28" width="12" height="17" fill="#f5c542"/></g></svg>
+    <h2>Merry Christmas${first ? `, ${esc(first)}` : ""}!</h2>
+    <p class="sub">A summary of ${played ? "your" : "the"} past few games is waiting on Punt: ${played ? "how you played, how lucky you got and what to work on" : "who played well, who got lucky and the biggest hands"}.</p>
+    <a class="primary" id="gpunt" href="${esc(SITE.punt)}">Open Punt</a><button class="secondary" type="button" id="glater">Not now</button></div>`, (root) => {
+    root.querySelector("#gpunt").onclick = () => { track("punt_opened", { from: "gift" }); closeSheet(); }; // closed, so Back from there finds the board
+    root.querySelector("#glater").onclick = closeSheet;
+  });
+}
 
 // "Add to Home Screen": on a site with HOME_TIP ("2026-12-01..2026-12-07"), only between those days (the group's days),
 // on a phone that isn't already opening it from the home screen. A banner atop the board until it's hidden with ×;
