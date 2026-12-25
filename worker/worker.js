@@ -268,6 +268,7 @@ const pageSite = (s, env) => ({
   ...(env.HOME_TIP ? { homeTip: env.HOME_TIP.split("..") } : {}),
   ...(env.PUNT ? { punt: env.PUNT } : {}),
   ...(env.GIFT ? { gift: env.GIFT.split("..") } : {}),
+  ...(env.FESTIVE ? { festive: env.FESTIVE.split("..") } : {}),
 });
 // What the tournament needs to know about the site (see tournament.js).
 const tourneySite = (s, env, url) => ({ name: s.name, school: s.school, emailDomain: s.emailDomain, tz: s.tz,

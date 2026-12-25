@@ -542,11 +542,31 @@ button.pill { text-align: left; }
 #hsgo b { font-size: 15px; font-weight: 600; line-height: 1.3; }
 #hsgo small { color: var(--muted); font-size: 13px; line-height: 1.3; margin-top: 1px; }
 #hsx { flex: none; align-self: stretch; width: 44px; font-size: 22px; line-height: 1; color: var(--muted); }
-/* the way to Punt, over the tabs on every one of them; red while the Christmas pop-up is on */
-.puntbar { margin: -4px 0 14px; }
-.puntbar[hidden] { display: none; }
-.puntbar.xmas { background: #c8102e; color: #fff; box-shadow: none; }
-.puntbar.xmas span { color: inherit; opacity: .85; }
+/* a night's way to its hands on Punt, under its date in Results */
+.npunt { display: block; margin: 2px 0 -4px; padding: 6px 0; font-size: 14px; font-weight: 600; }
+.npunt[hidden] { display: none; }
+@media (hover: hover) { .npunt:hover { text-decoration: underline; text-underline-offset: 3px; } }
+/* Christmas on the site (SITE.festive): lights along the top, a few flakes behind the page, a hat on your initials */
+#festive[hidden] { display: none; }
+.festive body { background: none; } /* the page's colour is html's too, and the flakes fall between the two */
+.festive header { padding-top: 44px; }
+.festive #tabs a.on { box-shadow: inset 0 -2px 0 #d8172f; }
+.lights { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; height: 40px; overflow: hidden; display: flex; justify-content: center; pointer-events: none; }
+.lights svg { flex: none; width: 130px; height: 40px; }
+.lights path { fill: none; stroke: #2f6b45; stroke-width: 1.6; }
+.lights rect { fill: #2f6b45; }
+.lights g { animation: twinkle 3.2s ease-in-out infinite; }
+.lights g:nth-of-type(2n) { animation-delay: -1.1s; } .lights g:nth-of-type(3n) { animation-delay: -2.2s; }
+.lights .halo { opacity: .22; }
+@keyframes twinkle { 0%, 55%, 100% { opacity: 1; } 78% { opacity: .38; } }
+.snow { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; color: #a9c6e2; }
+.snow svg { position: absolute; top: -20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; animation: snow linear infinite; }
+@keyframes snow { from { transform: translate(0, 0) rotate(0); } 50% { transform: translate(18px, 52vh) rotate(120deg); } to { transform: translate(-6px, 105vh) rotate(240deg); } }
+@media (prefers-color-scheme: dark) { .snow { color: #5d6f83; } .lights path { stroke: #3d7d55; } .lights rect { fill: #3d7d55; } .lights .halo { opacity: .34; } }
+.festive #mebtn::before { content: ""; position: absolute; left: -9px; top: -13px; width: 34px; height: 27px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 54'%3E%3Cg transform='rotate(-20 34 30)'%3E%3Cpath d='M12 42C14 20 28 6 44 8c10 1 17 8 19 18-7-6-12-7-16-5 5 5 8 12 9 21z' fill='%23d8172f'/%3E%3Crect x='6' y='37' width='54' height='13' rx='6.5' fill='%23fff' stroke='%23d9dee5' stroke-width='1.5'/%3E%3Ccircle cx='62' cy='28' r='6.5' fill='%23fff' stroke='%23d9dee5' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
+@media (min-width: 760px) { .festive #app header { padding-top: 60px; } }
+@media (prefers-reduced-motion: reduce) { .snow { display: none; } .lights g { animation: none; } }
 /* the Christmas pop-up: a present, a line about Punt and the way there */
 .gift { text-align: center; padding: 6px 0 0; }
 .gift svg { display: block; width: 84px; height: 84px; margin: 0 auto 14px; }
@@ -780,6 +800,16 @@ button.pnote { display: block; width: 100%; text-align: left; }
   #tabs { gap: 30px; justify-content: flex-start; } /* left-aligned: spread across, Games and Blitz sat hard on the edges */
   #tabs a { font-size: 18px; height: 50px; }
   #tabs:has(> #admintab:not([hidden])) { gap: 28px; } /* with Admin's lock too, 30px apart ran 3px past the column and cut the lock off */
+}
+/* with Punt that's six words, and Admin's lock a seventh thing: all of them in the column, on every phone and on a computer */
+#tabs:has(> #punttab:not([hidden])) { gap: 7px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 14px; }
+@media (max-width: 400px) { #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 5px; }
+  #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) a { font-size: 13px; }
+  #tabs:has(> #punttab:not([hidden])) #admintab { min-width: 30px; padding: 0 4px 0 0; margin-left: 0; } }
+@media (max-width: 350px) { #tabs:has(> #punttab:not([hidden])) a { font-size: 12px; } }
+@media (min-width: 760px) {
+  #tabs:has(> #punttab:not([hidden])) { gap: 27px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 17px; }
+  #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 18px; }
 }
 /* how many are waiting for approval or a new password: the only place it shows */
 /* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
@@ -1067,6 +1097,7 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <button type="button" class="gpin" id="ghost" hidden>Admin</button>
   <a class="rulelink" href="/rules" data-rules>House rules</a>
 </section>
+<div id="festive" aria-hidden="true" hidden></div>
 <div class="wrap" id="app">
   <header>
     <h1 id="title" data-site-name>Poker</h1>
@@ -1076,15 +1107,14 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <section id="page" hidden></section>
   <div id="boardview">
   <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
-  <a class="tsbtn puntbar" id="puntbar" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c3 3.8 8 6.8 8 11.1a4.2 4.2 0 0 1-6.9 3.2c.2 1.9.8 3.3 2 4.7H8.9c1.2-1.4 1.8-2.8 2-4.7A4.2 4.2 0 0 1 4 13.6c0-4.3 5-7.3 8-11.1z"/></svg><b>Punt</b><span>Every online hand, reviewed ›</span></a>
-  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a id="punttab" hidden>Punt</a><a data-v="blitz">Blitz</a><a data-v="admin" id="admintab" hidden>Admin</a></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
   <div id="blitz" hidden></div>
   <div id="admin" hidden></div>
   <div class="nav" id="nav" hidden>
     <button type="button" id="older" aria-label="Earlier night">‹</button>
-    <div><b id="nDate"></b><span id="nSub"></span></div>
+    <div><b id="nDate"></b><span id="nSub"></span><a class="npunt" id="npunt" hidden>Review the hands on Punt ›</a></div>
     <button type="button" id="newer" aria-label="Later night">›</button>
   </div>
   <div class="seg tabs ntabs" id="ntabs" hidden></div>
@@ -1190,6 +1220,7 @@ let tourney = null, tourneyAt = 0;
 // account: { name } or { admin: true } once signed in; accounts: everyone's, for the host (see accounts below)
 // profiles: [{ name, bio?, venmo?, zelle?, pay? }] for every approved account, shown on their person page
 let pinOn = false; // the PIN's only on offer while it's set on the server: it's for getting back in
+let puntHas = new Set(), puntAt = 0; // the PokerNow rooms Punt has the hands of, and when it was last asked (see askPunt)
 let account = null, accounts = [], profiles = [], gated = false, signingUp = false, resetting = false;
 // The PIN is remembered on this device after it's entered once; Edit / Done only switch
 // edit mode on and off. `pin` is set while editing, `savedPin` whenever it's remembered.
@@ -1506,8 +1537,25 @@ const openPerson = (id) => go(personUrl(person(id)));
 const closePerson = () => (history.state?.d ? history.back() : go(viewUrl(view)));
 $("pback").onclick = closePerson;
 
+// Christmas on the days in SITE.festive (FESTIVE, "2026-12-24..2027-01-01"): lights along the top, snow behind the page and
+// a hat on your initials (CSS). Not on the table screen, which is read from across a room.
+function decorate() {
+  const d = latestNight(), on = !!SITE.festive && d >= SITE.festive[0] && d <= SITE.festive[1] && !(screenMode() && !onRules()), el = $("festive");
+  document.documentElement.classList.toggle("festive", on);
+  el.hidden = !on;
+  if (!on || el.firstChild) return;
+  const bulbs = ["#e0243f", "#f2b632", "#22a55b"], at = [[14, 11.4, 12], [48, 18.4, 4], [82, 18.4, -4], [116, 11.4, -12]];
+  const string = (n) => `<svg viewBox="0 0 130 40"><path d="M0 5Q65 34 130 5"/>${at.map(([x, y, a], i) => { const c = bulbs[(n * 4 + i) % 3];
+    return `<g transform="translate(${x} ${y}) rotate(${a})"><circle class="halo" cy="10" r="9" fill="${c}"/><rect x="-2.2" y="-1" width="4.4" height="5" rx="1"/><ellipse cy="9.5" rx="4.2" ry="6.2" fill="${c}"/></g>`; }).join("")}</svg>`;
+  const flake = (i) => { const r = (k) => (i * k) % 1, size = 9 + Math.round(r(0.7549) * 8), t = 16 + r(0.5698) * 14; // spread evenly, the same way every time
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="left:${(3 + r(0.618) * 92).toFixed(1)}%;opacity:${(0.5 + r(0.3247) * 0.45).toFixed(2)};animation-duration:${t.toFixed(1)}s;animation-delay:-${(r(0.4142) * t).toFixed(1)}s"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5"/></svg>`; };
+  el.innerHTML = `<div class="lights">${Array.from({ length: Math.ceil(Math.max(innerWidth, screen.width) / 130) + 1 }, (_, n) => string(n)).join("")}</div><div class="snow">${Array.from({ length: 14 }, (_, i) => flake(i + 1)).join("")}</div>`;
+}
+
 function render() {
   hostDraw?.(); $("pnstf")?.fresh?.();
+  decorate();
+  if (loaded) askPunt();
   if (showRules(onRules())) return;
   $("gate").hidden = !gated;
   const rp = loaded && routePerson(), rg = loaded && !rp && routeGame(), onPage = !!(rp || rg);
@@ -1527,7 +1575,6 @@ function render() {
   $("page").hidden = !onPage; $("boardview").hidden = onPage;
   const recPage = !onPage && view === "stats" && !!wantRec; // one record's whole ranking (renderStats)
   $("title").hidden = onPage || recPage; $("pback").hidden = !(onPage || recPage); $("tabs").hidden = recPage;
-  $("puntbar").hidden = recPage || !SITE.punt; $("puntbar").classList.toggle("xmas", giftOn());
   // one run of text, so the space is a space (a span of its own is a flex item: the icon's gap instead)
   $("lock").innerHTML = pin ? '<span class="ex">Exit<i> Admin</i></span>' : LOCK + "<span>Admin</span>";
   $("lock").setAttribute("aria-label", pin ? "Exit Admin" : "Admin");
@@ -1952,7 +1999,7 @@ function renderNight() {
     $("nDate").textContent = ""; $("nSub").textContent = "";
     $("older").disabled = $("newer").disabled = true;
     $("list").innerHTML = '<li class="empty">No results yet.</li>';
-    $("ntabs").hidden = true;
+    $("ntabs").hidden = $("npunt").hidden = true;
     return;
   }
   if (wantNight) { const i = all.findIndex((x) => x.date === wantNight); if (i >= 0) ni = i; wantNight = null; }
@@ -1963,6 +2010,8 @@ function renderNight() {
   $("nDate").textContent = name;
   $("older").disabled = ni >= all.length - 1;
   $("newer").disabled = ni === 0;
+  const hands = puntUrl(games.filter((g) => g.date === n.date));
+  $("npunt").hidden = !hands; if (hands) $("npunt").href = hands;
   // more than one table that night: the whole night, or one table at a time
   const parts = nightParts(n), sel = part.date === n.date && parts.find((x) => x.key === part.key);
   $("ntabs").hidden = !parts.length;
@@ -4059,7 +4108,7 @@ function drawGameCard(g, solo = false) {
     ${myRow ? tableRow(g, !inList && !topLine) : ""}
     ${over && (inList || !(topLine || (myRow && outOf(g, mine) !== undefined))) ? squareBlock(g) : ""}
     ${lateBank}
-    ${over ? `${overLine && `<p class="also">${overLine}</p>`}
+    ${over ? `${(overLine || puntUrl([g])) && `<p class="also">${[overLine, puntUrl([g]) && `<a class="link" href="${puntUrl([g])}" data-punt="game">Review on Punt</a>`].filter(Boolean).join(" · ")}</p>`}
     ${solo && fix ? `<button type="button" class="tsbtn" data-g="${g.id}" data-fix>${PENCIL}<b>Fix amounts</b><span>Buy-ins and cash-outs ›</span></button>`
       : solo && wrapped(g) && !ended(g) ? `<a href="${gameUrl(g)}?screen" class="tsbtn" data-g="${g.id}" data-screen>${SCREEN}<b>Table screen</b><span>›</span></a>` : ""}` : `
     ${roles ? `<div class="rolesline">${roles}</div>` : ""}
@@ -4104,7 +4153,8 @@ function doneLine(g) {
     settle ? ` · <button type="button" class="link" data-g="${g.id}" data-settle>Settle up</button>` : ""}${
     canBankLate(g) ? ` · <button type="button" class="link" data-g="${g.id}" data-role="banker">I'll bank</button>` : ""}${
     pin && played ? ` · <button type="button" class="link" data-g="${g.id}" data-fix>Fix amounts</button>` : ""}${
-    nightOn(g.date) ? ` · <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>Results</a>` : ""}</p>`;
+    nightOn(g.date) ? ` · <a href="${viewUrl("nights", g.date)}" class="link" data-g="${g.id}" data-results>Results</a>` : ""}${
+    puntUrl([g]) ? ` · <a href="${puntUrl([g])}" class="link" data-punt="game">Hands</a>` : ""}</p>`;
 }
 let pastShown = 5;
 // A game that's over with money on it and no banker: open to anyone to bank (the server takes it, or takes it back, till a day after it ended).
@@ -4166,6 +4216,9 @@ function renderGames() {
   $("games").innerHTML += whoAmI();
   showArrival($("games"));
 }
+// Where these tables' hands are on Punt (all of that night's), "" while it has none of them.
+const pnRoomId = (g) => /\/games\/([\w-]+)/.exec(g.room || "")?.[1];
+const puntUrl = (gs) => { const id = SITE.punt && gs.map(pnRoomId).find((x) => puntHas.has(x)); return id ? `${SITE.punt}night/${id}` : ""; };
 // Signed in with an account and not in Admin mode: you only answer for yourself.
 const ownName = () => (account?.name && !pin ? account.name : "");
 // Once at the bottom, when it isn't your own account's name: which name this phone answers as, and a way to switch.
@@ -7031,16 +7084,28 @@ setInterval(() => {
 }, 2000);
 
 // Punt, the hand review of the online games, at an address of its own on this site (SITE.punt: PUNT in wrangler.toml; it's
-// another worker, and has a way back here). A line over the tabs leads there, and on the days in SITE.gift (GIFT,
-// "2026-12-24..2026-12-26", the group's days) a Christmas pop-up does too, once a device. Not on a table screen or the rules
-// page, and never over another sheet or a seat that's being held.
+// another worker, and has a way back here). It's one of the tabs, and a finished online game and its night in Results lead to
+// their own hands there, once Punt has them: its list of tables, by their PokerNow rooms, is open to everybody.
+decorate(); // the sign-in page too, before anything's drawn
+if (SITE.punt) { $("punttab").href = SITE.punt; $("punttab").hidden = false; }
+$("punttab").onclick = () => track("punt_opened", { from: "tab" });
+$("npunt").onclick = () => track("punt_opened", { from: "results" });
+document.addEventListener("click", (e) => { const a = e.target.closest("[data-punt]"); if (a) track("punt_opened", { from: a.dataset.punt }); });
+async function askPunt() {
+  if (!SITE.punt || Date.now() - puntAt < 6e5 || !games.some((g) => g.online && g.room)) return;
+  puntAt = Date.now();
+  const r = await fetch(SITE.punt + "api/shelf").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const has = (r?.tables || []).map((t) => t.id);
+  if (!has.length || (has.length === puntHas.size && has.every((id) => puntHas.has(id)))) return;
+  puntHas = new Set(has); render();
+}
+// On the days in SITE.gift (GIFT, "2026-12-24..2026-12-26", the group's days) a Christmas pop-up leads to Punt too, once a
+// device. Not on a table screen or the rules page, and never over another sheet or a seat that's being held.
 const GIFT_SEEN = "tp.gift";
 function giftOn() {
   const d = latestNight();
   return !!SITE.punt && !!SITE.gift && d >= SITE.gift[0] && d <= SITE.gift[1];
 }
-if (SITE.punt) $("puntbar").href = SITE.punt;
-$("puntbar").onclick = () => track("punt_opened", { from: "bar" });
 function maybeGift(tries = 10) {
   if (gated || screenMode() || onRules() || !giftOn()) return;
   try { if (localStorage.getItem(GIFT_SEEN)) return; } catch { return; }
