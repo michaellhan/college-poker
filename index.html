@@ -802,14 +802,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
   #tabs a { font-size: 18px; height: 50px; }
   #tabs:has(> #admintab:not([hidden])) { gap: 28px; } /* with Admin's lock too, 30px apart ran 3px past the column and cut the lock off */
 }
-/* with Punt that's six words, and Admin's lock a seventh thing: all of them in the column, on every phone and on a computer */
-#tabs:has(> #punttab:not([hidden])) { gap: 7px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 14px; }
-@media (max-width: 400px) { #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 5px; }
-  #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) a { font-size: 13px; }
-  #tabs:has(> #punttab:not([hidden])) #admintab { min-width: 30px; padding: 0 4px 0 0; margin-left: 0; } }
-@media (max-width: 374px) { #tabs:has(> #punttab:not([hidden])) a { font-size: 13px; }
-  #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 4px; } #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) a { font-size: 12.5px; } }
-@media (max-width: 350px) { #tabs:has(> #punttab:not([hidden])) { gap: 5px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 12px; } }
+/* on a computer Punt's in the strip too: six words, and Admin's lock a seventh thing, all in the column (on a phone Punt's under ⋯) */
 @media (min-width: 760px) {
   #tabs:has(> #punttab:not([hidden])) { gap: 27px; } #tabs:has(> #punttab:not([hidden])) a { font-size: 17px; }
   #tabs:has(> #punttab:not([hidden])):has(> #admintab:not([hidden])) { gap: 18px; }
@@ -820,7 +813,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
 #punttab i { position: absolute; top: calc(50% - 21px); right: 0; padding: 0 4px; border-radius: 6px; background: #c8102e; color: #fff; font-style: normal; font-weight: 700; font-size: 9px; line-height: 12px; letter-spacing: .02em; } /* inside the strip, which cuts off what sticks out */
 #punttab i[hidden] { display: none; }
 @media (min-width: 760px) { #punttab i { top: 0; font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 7px; } }
-/* ⋯ after Punt: what few people open (Blitz), in a small menu under it. The menu is outside the strip, which cuts off what sticks out */
+#tabs #punttab small { display: none; }
+#moremenu #punttab i { position: static; display: inline-block; margin-left: 7px; vertical-align: 2px; font-size: 10px; line-height: 14px; padding: 0 5px; }
+#moremenu #punttab i[hidden] { display: none; }
+#tabs #morebtn.new { position: relative; } #morebtn.new::after { content: ""; position: absolute; top: 11px; right: 0; width: 7px; height: 7px; border-radius: 50%; background: #c8102e; } /* something new in it (Punt, on a phone) */
+/* ⋯ at the end: what few people open (Blitz), and on a phone Punt, in a small menu under it. The menu is outside the strip, which cuts off what sticks out */
 #tabs #morebtn { flex: none; width: 26px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 #tabs #morebtn[hidden] { display: none; } #morebtn svg { width: 18px; height: 18px; fill: currentColor; }
 #tabs #morebtn.on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--fg); } .festive #tabs #morebtn.on { box-shadow: inset 0 -2px 0 #d8172f; }
@@ -1129,7 +1126,7 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   <section id="page" hidden></section>
   <div id="boardview">
   <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
-  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i></a><button type="button" id="morebtn" aria-label="More" title="More" aria-expanded="false" aria-controls="moremenu" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg></button><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="out" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i><small>Go over your online hands</small></a><button type="button" id="morebtn" aria-label="More" title="More" aria-expanded="false" aria-controls="moremenu" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg></button><a data-v="admin" id="admintab" hidden>Admin</a></div>
   <div class="moreat"><nav id="moremenu" aria-label="More" hidden></nav></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
@@ -1461,6 +1458,14 @@ const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats",
 { const t = document.querySelector('#tabs [data-v="blitz"]');
   if (!SITE.blitz) t.remove();
   else if (SITE.punt) { t.insertAdjacentHTML("beforeend", "<small>60-second preflop game</small>"); $("moremenu").append(t); $("morebtn").hidden = false; } }
+// On a phone Punt goes under ⋯ with it, so the strip is four words with room between them; on a computer it's in the strip.
+const wideTabs = matchMedia("(min-width: 760px)");
+function placePunt() {
+  if (!SITE.punt || !SITE.blitz) return;
+  if (wideTabs.matches) $("morebtn").before($("punttab")); else $("moremenu").prepend($("punttab"));
+  $("morebtn").classList.toggle("new", !wideTabs.matches && !$("punttab").querySelector("i").hidden);
+}
+wideTabs.addEventListener("change", placePunt);
 const tabLinks = () => document.querySelectorAll("#tabs [data-v], #moremenu [data-v]");
 const viewUrl = (v, night) => BASE + TABS[v] + (v === "nights" && night ? `?night=${night}` : "");
 let lockY = null, lockAt = ""; // where the page was when a sheet opened over it (see lockPage)
@@ -1569,6 +1574,7 @@ $("pback").onclick = closePerson;
 // a hat on your initials (CSS). Not on the table screen, which is read from across a room.
 function decorate() {
   $("punttab").querySelector("i").hidden = !onDays(SITE.puntNew); // New, on the days in PUNT_NEW
+  placePunt();
   const on = onDays(SITE.festive) && !(screenMode() && !onRules()), el = $("festive");
   document.documentElement.classList.toggle("festive", on);
   el.hidden = !on;
