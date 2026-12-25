@@ -42,7 +42,8 @@
 // POST /api/games/rsvp { id, stacks: { name: cents | null } }: the banker or an admin counts the stacks at the table (see
 //   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the PokerNow bot asks what to do and
-//   reports back (one bot, or two that split the work: ?for=rooms, ?for=tables; see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
+//   reports back. GET /api/pn/games (same header) → { games: [id] }, every game there is: Punt drops the tables of deleted ones
+//   (one bot, or two that split the work: ?for=rooms, ?for=tables; see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
 // POST /api/games/rsvp { id, addTable: "Table 2" } with Admin on: another online
 //   table that night, set up like game id, with its own PokerNow room (see Store.addTable). → { games, id }
 // PUT  /api/games → header X-Pin, body { game } to add/replace one, { remove: id }, or
@@ -3165,6 +3166,7 @@ async function pnBotRoute(req, env, kind) {
   const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
   const key = env.PN_BOT_KEY || "", got = req.headers.get("x-pn-key") || "";
   if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
+  if (kind === "games") return json({ games: (await store(env).list()).map((g) => g.id) });
   if (kind === "next") {
     const q = new URL(req.url).searchParams, only = q.get("for");
     return json(await store(env).pnNext({ hold: q.has("hold") ? PN_ASK_MS : 0, only: only === "rooms" || only === "tables" ? only : "" }));
@@ -3414,6 +3416,7 @@ const routes = {
     });
     if (/\/api\/(me|login|signup|reset|logout|accounts|profiles)$/.test(path)) return accountRoutes(req, env, path);
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
+    if (path.endsWith("/api/pn/games") && req.method === "GET") return pnBotRoute(req, env, "games");
     if (path.endsWith("/api/pn/next") && req.method === "GET") return pnBotRoute(req, env, "next");
     if (path.endsWith("/api/pn/report") && req.method === "POST") return pnBotRoute(req, env, "report");
     // everything else in the API needs an approved account or the PIN
