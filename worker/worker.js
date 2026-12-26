@@ -3031,6 +3031,7 @@ async function accountRoutes(req, env, path) {
     }
     // each visit pushes the sign-in's expiry out again, so someone who keeps using the site stays signed in
     const me = v.name ? { ...((await s.profiles()).find((p) => p.name === v.name) || { name: v.name }), ...((await s.isAdmin(v.name)) ? { isAdmin: true } : {}), ...((await s.isOwner(v.name)) ? { isOwner: true } : {}), ...((await s.adminAsked(v.name)) ? { adminAsk: await s.adminAsked(v.name) } : {}), ...(await s.homeApp(v.name, new URL(req.url).searchParams.has("app"))), ...pinOn } : { ...v, ...pinOn };
+    if (env.DISCORD) me.discord = env.DISCORD; // the group's invite: only for people who are signed in, so not in window.SITE
     return token && !req.headers.get("x-pin") ? signedIn(me, token, req.url) : json(me);
   }
   if (path.endsWith("/api/profiles")) {
