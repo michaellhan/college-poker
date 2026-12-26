@@ -3761,7 +3761,6 @@ function sitLink(room) {
 function roomRow(g) {
   const runs = runsRoom(g), soon = minutesInto(g) < mins(g.start);
   if (g.room) {
-    if (kickedMe(g)) return `<a class="tsbtn" href="${esc(g.room)}" target="_blank" rel="noopener" data-joinroom><b>Watch on PokerNow</b><span>Kicked by an admin ↗</span></a>` + pnStatusLine(g);
     const up = pnTopupBtn(g), h = pnHeld(g, me), at = !!me && sittingAt(g, me) && !waitPlace(g, me), full = !at && !h && tableFull(g);
     const join = `<a class="tsbtn${full ? "" : " hot"}" href="${esc(sitLink(g.room))}" target="_blank" rel="noopener" data-joinroom><b>${at || full ? "Open PokerNow" : "Join on PokerNow"}</b><span>${at ? "Your table" : full ? "Table's full" : "Sit down"} ↗</span></a>`;
     const held = h ? `<div class="seathold" role="alert"><b>Your seat is held</b><span>Sit down on PokerNow in <b data-holdleft="${h.at}">${holdClock(h)}</b> or it goes to the next person in line.</span></div>` : "";
@@ -3861,11 +3860,11 @@ const pnSwitches = (g) => !!pin && !!(g.online && g.room && g.pnBot && !g.archiv
 const asked = (x) => { const t = x && (x.cents && x.pnId && Date.now() - x.at < 10.5 * 60e3 ? x : topupNow(x)); return { pend: !!t && !t.done && !t.err, err: t?.err }; }; // (the bot gets as long as it does for a top-up; a stack waits for its hand to end)
 const bombState = (g) => { const a = asked(g.pnBomb); return { ...a, on: !!g.pnBomb && g.pnBomb.on === !a.err }; };
 const pauseState = (g) => { const a = asked(g.pnPause); return { ...a, on: a.pend ? g.pnPause.on : !!g.pnPaused }; };
-const kicksOf = (g) => (g.pnKicks || []).map(topupNow).filter((k) => !k.err);
+// Who's being kicked, and for a minute after (the ledger sync still has them there): a kick is only the once, they can sit down again.
+const kicksOf = (g) => (g.pnKicks || []).map(topupNow).filter((k) => !k.err && !(k.done && Date.now() - k.done > 60e3));
 const isThem = (a, b) => lc(a) === lc(b) || (!!byName(a) && byName(a) === byName(b));
 const kickOf = (g, name) => kicksOf(g).find((k) => k.name && isThem(k.name, name));
 const stackAsk = (g, name) => (g.pnStacks || []).findLast((x) => x.name && isThem(x.name, name) && asked(x).pend); // a new stack on its way
-const kickedMe = (g) => !!me && !!g.online && !!kickOf(g, me);
 // Who's in chips at the PokerNow table as of the last ledger sync (30 seconds ago at most), players without a name here too.
 function atPokerNow(g) {
   const out = [];
@@ -3934,28 +3933,27 @@ function pnSwitchRows(g) {
 // p: { id, name, chips } from atPokerNow. PokerNow lets anyone with the link watch, so it's the seat they lose.
 async function kick(g, p) {
   if (!(await ask({ title: `Kick ${p.name}?`, ok: "Kick", danger: true, lines: [
-    `They're out of ${tableName(g)} on PokerNow after this hand, and can't sit back down until you let them back in. They can still watch.`,
+    `They're out of ${tableName(g)} on PokerNow after this hand, and can sit back down whenever they like.`,
     p.chips > 0 && `They're cashed out with what they have then (${usd(p.chips)} now).`] }))) return false;
-  pnAsk(g, { pnKick: p.id }, { state: (x) => asked((x.pnKicks || []).find((k) => k.ids.includes(p.id))), doing: `Kicking ${p.name}…`, did: `${p.name} is out after this hand ✓`, no: `Couldn't kick ${p.name}` });
+  pnAsk(g, { pnKick: p.id }, { state: (x) => asked((x.pnKicks || []).findLast((k) => k.ids.includes(p.id))), doing: `Kicking ${p.name}…`, did: `${p.name} is out after this hand ✓`, no: `Couldn't kick ${p.name}` });
   return true;
 }
 const kickName = (k) => k.name || k.nicks[0] || "A player";
-const unkick = (g, k) => pnAsk(g, { pnUnkick: k.id }, { state: () => ({}), doing: "Letting them back in…", did: `${kickName(k)} can sit down again ✓` });
 function kickSheet(g0) {
-  openSheet(`<h2>Kick someone</h2><p class="sub">${esc(gameName(g0))} · out until you let them back in</p><div class="kbody"></div>`, (root) => {
+  openSheet(`<h2>Kick someone</h2><p class="sub">${esc(gameName(g0))} · out after this hand, free to sit back down</p><div class="kbody"></div>`, (root) => {
     const box = root.querySelector(".kbody"), now = () => games.find((x) => x.id === g0.id) || g0;
     let was = "";
     const draw = () => {
       const g = now(), here = pnSwitches(g) ? atPokerNow(g) : [], out = kicksOf(g);
       const html = (here.length ? `<ul class="klist">${here.map((p) => `<li><span>${esc(p.name)}<small>${p.nick ? `${esc(p.nick)} · ` : p.known ? "" : "No name here yet · "}${usd(p.chips)}</small></span><button type="button" class="secondary danger" data-kick="${esc(p.id)}">Kick</button></li>`).join("")}</ul>`
         : '<p class="sub">Nobody else is at the PokerNow table.</p>')
-        + (out.length ? `<p class="count">Kicked</p><ul class="klist">${out.map((k) => `<li><span>${esc(kickName(k))}<small>${asked(k).pend ? "Kicking…" : "Can't sit down"}</small></span><button type="button" class="secondary" data-back="${esc(k.id)}">Let back in</button></li>`).join("")}</ul>` : "");
+        + (out.length ? `<p class="count">Leaving</p><ul class="klist">${out.map((k) => `<li><span>${esc(kickName(k))}<small>${asked(k).pend ? "Kicking…" : "Out after this hand"}</small></span></li>`).join("")}</ul>` : "");
       if (html !== was) box.innerHTML = was = html;
     };
     box.onclick = (e) => {
       const d = e.target.closest("button")?.dataset, g = now(); if (!d) return;
-      const p = d.kick && atPokerNow(g).find((x) => x.id === d.kick), k = d.back && kicksOf(g).find((x) => x.id === d.back);
-      if (p) kick(g, p); else if (k) unkick(g, k);
+      const p = d.kick && atPokerNow(g).find((x) => x.id === d.kick);
+      if (p) kick(g, p);
     };
     draw(); hostDraw = draw;
   });
@@ -4607,7 +4605,7 @@ const sittingAt = (x, name) => { const r = rsvpOf(x, name); return !x.archived &
 // there or a place in line: someone new, and someone who left or cashed out and wants back in. Not while you're sitting at
 // another table tonight (that's switching, from your row there), nor in person to the banker (banking isn't a seat).
 function canJoinWait(g) {
-  if (!me || g.archived || kickedMe(g) || !checkinOpen(g) || !(live(g) || pnGated(g)) || !(tableFull(g) || seating(g).waiting.length)) return false;
+  if (!me || g.archived || !checkinOpen(g) || !(live(g) || pnGated(g)) || !(tableFull(g) || seating(g).waiting.length)) return false;
   if (sittingAt(g, me) || (holds(g, "banker") && !pnGated(g))) return false;
   return !sameNight(g).some((x) => sittingAt(x, me));
 }
@@ -5512,8 +5510,7 @@ const canonName = (s) => {
 
 // An admin's sheet for someone at the PokerNow table starts with these two: what they have in front of them there, and out.
 function pnRow(g, name, seat) {
-  if (kickOf(g, name)) return '<button type="button" class="secondary" data-unkick>Let back in on PokerNow</button>';
-  if (!seat) return "";
+  if (!seat || kickOf(g, name)) return "";
   const t = stackAsk(g, name);
   return `<form class="whostack" id="pnstf" autocomplete="off" novalidate><div class="money"><span>$</span><input class="field" name="amt" inputmode="decimal" placeholder="Stack" value="${plainUsd(t ? t.cents : seat.chips)}" aria-label="${escName(name)}'s stack on PokerNow"></div><button type="submit">Set stack</button></form>
     <p class="sub" id="pnsthint" role="status" style="margin:0"></p>
@@ -5590,7 +5587,6 @@ function whoSheet(g0, name) {
       const g = games.find((x) => x.id === g0.id) || g0, r = rsvpOf(g, name), d = b.dataset;
       const banker = holds(g, "banker", name);
       if (d.kick !== undefined) { const x = atPokerNow(g).find((y) => y.known && isThem(y.name, name)); if (x && await kick(g, x)) closeSheet(); return; }
-      if (d.unkick !== undefined) { closeSheet(); return unkick(g, kickOf(g, name)); }
       if (d.remove !== undefined) { closeSheet(); toast(said(name, "remove", g)); return rsvp(g, name, "remove"); }
       if (d.switch !== undefined) { closeSheet(); return setTimeout(() => switchSheet(g, name), 280); }
       if (d.st) { if (r?.status === d.st) return; toast(said(name, d.st, g)); rsvp(g, name, d.st, false, false, r?.at); }

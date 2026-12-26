@@ -33,8 +33,7 @@
 //   was on. The bot changes the PokerNow room's settings. See Store.pnBomb.
 // POST /api/games/rsvp { id, pnShuffle: true | false } with Admin on: whether the bot shuffles that table's seats every 30 minutes.
 // POST /api/games/rsvp { id, pnPause: true | false } with Admin on: PokerNow's own pause, or on again. See Store.pnPause.
-// POST /api/games/rsvp { id, pnKick: PokerNow player id } with Admin on: out of the PokerNow table, and kept out of it until
-//   { id, pnUnkick: the kick's id }. See Store.pnKick.
+// POST /api/games/rsvp { id, pnKick: PokerNow player id } with Admin on: out of the PokerNow table, once. See Store.pnKick.
 // POST /api/games/rsvp { id, pnStack: { pnId, cents } } with Admin on: what a player has in front of them on PokerNow, from
 //   the next hand. See Store.pnStack.
 // GET  /api/games?until=<id>,<id>: the games, once any of those things asked of the bot (a pause, a kick…) has its answer, or
@@ -1196,9 +1195,9 @@ export class Store extends DurableObject {
     return t.error ? t : this.#botSwitch(t, "pnPause", on, (g) => !!g.pnPaused, "Still on the last one. Try again in a moment");
   }
   // Kick someone off the PokerNow table: pnId is their player there, as the last ledger sync has them (on every device, once
-  // they're linked to a name). The bot takes them out, after the hand if one's on, and turns down their seat requests at this
-  // table from then on, till an admin lets them back in (pnUnkick). The next ledger sync cashes them out for what they had.
-  // g.pnKicks: [{ id, ids, nicks, name?, at, done? | err? }]; one that didn't go through (err) keeps nobody out.
+  // they're linked to a name). The bot takes them out, after the hand if one's on, once:
+  // they can ask for a seat again straight after. The next ledger sync cashes them out for what they had.
+  // g.pnKicks: [{ id, ids, nicks, name?, at, done? | err? }]; kept when done, for the activity log.
   // → { games } or { error, status }.
   async pnKick({ id, pnId, host }) {
     const t = await this.#botTable(id, host, "kick someone");
@@ -1208,15 +1207,7 @@ export class Store extends DurableObject {
     if (kicked(g).some((k) => k.ids.includes(pnId))) return { games: all };
     const them = l ? links.filter((x) => x.name === l.name) : [u];
     const nicks = [...new Set(them.map((x) => x.nick || x.name).filter((n) => !genericNick(n)))];
-    g.pnKicks = [...kicked(g), { id: rid(), ids: them.map((x) => x.id), nicks, ...(l ? { name: l.name } : {}), at: Date.now() }].slice(-PN_TOPUP_KEEP);
-    return { games: await this.#save(all) };
-  }
-  async pnUnkick({ id, kickId, host }) {
-    const t = await this.#botTable(id, host, "let someone back in");
-    if (t.error) return t;
-    const { all, g } = t, left = (g.pnKicks || []).filter((k) => k.id !== kickId);
-    if (left.length === (g.pnKicks || []).length) return { games: all };
-    if (left.length) g.pnKicks = left; else delete g.pnKicks;
+    g.pnKicks = [...(g.pnKicks || []).filter((k) => !k.err && !k.ids.includes(pnId)), { id: rid(), ids: them.map((x) => x.id), nicks, ...(l ? { name: l.name } : {}), at: Date.now() }].slice(-PN_TOPUP_KEEP);
     return { games: await this.#save(all) };
   }
   // What a player has in front of them on PokerNow, set by an admin: pnId as for pnKick, cents the stack they should have. The
@@ -1232,7 +1223,7 @@ export class Store extends DurableObject {
     const p = l ? links.filter((x) => x.name === l.name).sort((a, b) => b.inGame - a.inGame)[0] : (g.pnSync?.unmatched || []).find((x) => x.id === pnId);
     if (!p) return { error: "They aren't at the PokerNow table", status: 404 };
     if (!Number.isInteger(cents) || cents < 1 || cents > PN_STACK_MAX) return { error: "Enter a stack between $0.01 and $10,000", status: 400 };
-    if (kicked(g).some((k) => k.ids.includes(p.id))) return { error: "They've been kicked off this table", status: 409 };
+    if (kicked(g).some((k) => k.ids.includes(p.id))) return { error: "They're being kicked off this table", status: 409 };
     if (l) {
       const people = (await this.board()).people, accounts = await this.accounts();
       if ((g.pnTopups || []).some((x) => !x.err && !x.seen && !x.lag && (!x.done || now - x.done < (x.base === undefined ? PN_TOPUP_QUIET : PN_TOPUP_NEXT)) && samePerson(people, x.name, l.name, accounts)))
@@ -2529,13 +2520,14 @@ function stackPingAt(g, now, pinged) {
 const bombOn = (g) => !!g.pnBomb && g.pnBomb.on === !g.pnBomb.err;
 // Whether it's paused: as just asked for, else as the bot last saw the room (see Store.pnPause).
 const pauseOn = (g) => (g.pnPause && !g.pnPause.done && !g.pnPause.err ? g.pnPause.on : !!g.pnPaused);
-// Who's been kicked off a table and not let back in (see Store.pnKick), and the player ids and nicknames the bot turns down.
-const kicked = (g) => (g.pnKicks || []).filter((k) => !k.err);
+// Who's being kicked off a table (see Store.pnKick), and the player ids and nicknames the bot turns down meanwhile.
+// Only while they're being taken off: once out they can ask for a seat again like anyone (one the bot never answers runs out).
+const kicked = (g) => (g.pnKicks || []).filter((k) => !k.err && !k.done && Date.now() - k.at < 2 * 60e3);
 const keptOut = (g) => ({ ids: kicked(g).flatMap((k) => k.ids), nicks: kicked(g).flatMap((k) => k.nicks) });
 // What the bot's been asked to do at a table and hasn't answered yet.
 const pnOpen = (g) => [...(g.pnTopups || []), ...(g.pnKicks || []), ...(g.pnStacks || []), g.pnBomb, g.pnPause].filter((x) => x && !x.done && !x.err);
 const kickName = (k) => k.name || k.nicks[0] || "a player";
-const KICKED = { error: "An admin took you off this PokerNow table. Ask them to let you back in", status: 403 };
+const KICKED = { error: "An admin is taking you off this PokerNow table. You can sit down again after this hand", status: 403 };
 // A top-up going through, or one whose chips went in within PN_TOPUP_QUIET and that has no base to tell from the ledger
 // whether it's there yet (see applyPokerNow): an automatic sync waits for it.
 const topupBusy = (g, now) => (g.pnTopups || []).some((t) => (!t.done && !t.err) || (t.done && t.base === undefined && now - t.done < PN_TOPUP_QUIET));
@@ -3225,7 +3217,7 @@ async function games(req, env, path, v) {
       const out = await store(env)[k]({ id: body.id, on: body[k], host });
       return out.error ? json({ error: out.error }, out.status || 400) : json(out);
     }
-    for (const [k, arg] of [["pnKick", "pnId"], ["pnUnkick", "kickId"]]) if (body && body[k] !== undefined) {
+    for (const [k, arg] of [["pnKick", "pnId"]]) if (body && body[k] !== undefined) {
       if (!isId(body.id) || typeof body[k] !== "string" || !body[k] || body[k].length > 40) return json({ error: "Bad request" }, 400);
       const out = await store(env)[k]({ id: body.id, [arg]: body[k], host });
       return out.error ? json({ error: out.error }, out.status || 400) : json(out);
@@ -3587,8 +3579,7 @@ function gameChanges(a, b) {
     if (bombOn(o) !== bombOn(g)) rows.push(`bomb pots ${bombOn(g) ? "on" : "off"}`);
     if (!o.noShuffle !== !g.noShuffle) rows.push(`seat shuffles ${g.noShuffle ? "off" : "on"}`);
     if (pauseOn(o) !== pauseOn(g)) rows.push(pauseOn(g) ? "paused" : "resumed");
-    for (const k of kicked(g)) if (!kicked(o).some((x) => x.id === k.id)) rows.push(`kicked ${kickName(k)} off PokerNow`);
-    for (const k of kicked(o)) if (!kicked(g).some((x) => x.id === k.id)) rows.push(`let ${kickName(k)} back in on PokerNow`);
+    for (const k of g.pnKicks || []) if (!(o.pnKicks || []).some((x) => x.id === k.id)) rows.push(`kicked ${kickName(k)} off PokerNow`);
     for (const x of g.pnStacks || []) if (!(o.pnStacks || []).some((y) => y.id === x.id)) rows.push(`set ${x.name || "a player"}'s PokerNow stack to ${dollars(x.cents)}`);
     if (!sameAs(o.hand, g.hand)) rows.push("results by hand changed");
     const key = (r) => r.name.toLowerCase(), was = new Map(o.rsvps.map((r) => [key(r), r])), now = new Map(g.rsvps.map((r) => [key(r), r]));

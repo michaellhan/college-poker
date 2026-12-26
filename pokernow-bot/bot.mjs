@@ -14,7 +14,7 @@
 //   - pause: the page's Pause switch: PokerNow's own pause, or on again.
 //   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
 //            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
-//   - kick:  take someone out of their seat (remove_player). Their seat requests are turned down from then on (reject_player),
+//   - kick:  take someone out of their seat (remove_player). While that's under way their seat requests are turned down (reject_player),
 //            until an admin lets them back in on the site.
 //   Each room is set up once with GAME_DEFAULTS (the 7-2 bounty, straddle, clock, double board and rebuys); what the host changes after stays.
 //   Any number of tables can be on at once (Open Table 2 on the site): each has its own room, socket, settings, start and shuffle.
@@ -80,7 +80,7 @@ async function api(pathname, opts = {}) {
   const res = await fetch(BASE + pathname, {
     ...opts,
     headers: { "x-pn-key": config.key, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) },
-    signal: AbortSignal.timeout(15000),
+    signal: opts.signal || AbortSignal.timeout(15000),
   });
   const text = await res.text();
   let data = null;
@@ -243,28 +243,30 @@ function socketState(session, timeout = 8000) {
 // One socket per live room; when someone asks for a seat (requestedGameIngress), approve them with the stack they asked
 // for, like the host tapping Accept. (The owner isn't playing or watching, so nobody else would let them in.)
 const socks = new Map(); // gameId → { roomId, npt, socketPass, ws, state, seen: Map(playerId → triedAt), rupAt, retryAt, tries, startAt, seatedAt }
-const SILENT_MS = Number(process.env.PNBOT_SILENT_MS) || 60000;
+const SILENT_MS = Number(process.env.PNBOT_SILENT_MS) || 20000, ASK_EVERY = Math.min(7000, SILENT_MS / 2);
 function closeSock(s) { clearTimeout(s.tableTimer); try { s.ws?.close(); } catch {} s.ws = null; s.state = s.hand = null; }
 function ensureSock(r, now) {
   let s = socks.get(r.gameId);
   if (s && (s.roomId !== r.roomId || s.npt !== r.npt || s.socketPass !== r.socketPass || s.apt !== r.apt)) { closeSock(s); socks.delete(r.gameId); s = null; }
   if (!s) {
-    s = { gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), failed: new Map(), asked: new Set(), addOns: new Map(), tableTimer: null, waitLogged: new Set(), gate: null, kicked: { ids: new Set(), nicks: new Set() }, denied: new Set(), refused: new Map(), tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, heardAt: 0, tries: 0, startAt: 0, seatedAt: 0, refill: false, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
+    s = { openedAt: 0, gameId: r.gameId, roomId: r.roomId, npt: r.npt, apt: r.apt, socketPass: r.socketPass, ws: null, state: null, seen: new Map(), failed: new Map(), asked: new Set(), addOns: new Map(), tableTimer: null, waitLogged: new Set(), gate: null, kicked: { ids: new Set(), nicks: new Set() }, denied: new Set(), refused: new Map(), tableAt: 0, tableSig: "", tableBusy: false, tableAgain: false, rupAt: 0, retryAt: 0, heardAt: 0, tries: 0, startAt: 0, seatedAt: 0, refill: false, settingUp: false, setUpAt: 0, setUpTries: 0, shuffledAt: 0, shuffling: false };
     socks.set(r.gameId, s);
   }
   // A dropped connection isn't always closed (the Wi-Fi going, say): PokerNow answers every RUP, so silence means it's gone.
   if (s.ws && now - s.heardAt > SILENT_MS) { log("socket", s.gameId, "silent - connecting again"); closeSock(s); s.retryAt = 0; }
+  // Connected, but the game never came: nobody could be let in, however lively the line is.
+  else if (s.ws && !s.state && now - s.openedAt > SILENT_MS) { log("socket", s.gameId, "sent no game - connecting again"); closeSock(s); s.retryAt = 0; }
   if (s.ws || now < s.retryAt) return;
   let ws;
   try { ws = new WebSocket(socketUrl(r), wsOpts(r.npt, r.apt)); } catch { s.retryAt = now + 5000; return; }
-  s.ws = ws; s.heardAt = now;
+  s.ws = ws; s.heardAt = s.openedAt = now;
   ws.addEventListener("open", () => { s.tries = 0; try { ws.send("40"); } catch {} });
   ws.addEventListener("message", (ev) => { if (s.ws === ws) { s.heardAt = Date.now(); onSock(s, String(ev.data)); } });
   ws.addEventListener("error", () => {});
   ws.addEventListener("close", () => {
     if (s.ws !== ws) return;
     s.ws = null; s.state = s.hand = null;
-    s.retryAt = Date.now() + Math.min(30000, 2000 * 2 ** Math.min(4, s.tries++));
+    s.retryAt = Date.now() + Math.min(10000, 1000 * 2 ** Math.min(4, s.tries++));
   });
 }
 function syncRooms(rooms) {
@@ -282,9 +284,8 @@ function roomsTick() {
   const now = Date.now();
   for (const s of [...socks.values()]) {
     ensureSock(s, now);
-    if (s.ws && s.ws.readyState === 1 && now - s.rupAt > 20000) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
+    if (s.ws && s.ws.readyState === 1 && now - s.rupAt > ASK_EVERY) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
     maybeStart(s); // the start's grace period ends between socket messages
-    keepOwnerOut(s, now);
     reportTable(s); // a held seat's time runs out between socket messages
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
@@ -313,9 +314,9 @@ function onSock(s, d) {
     if ("uP" in payload && s.state) s.state.uP = payload.uP === "<D>" ? undefined : payload.uP;
     if ("requestedAddOns" in payload) { s.state = s.state || { players: {} }; s.state.requestedAddOns = payload.requestedAddOns; acceptPending(s); }
     if (Date.now() - s.rupAt > 2000) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
-  } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120));
+  } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
-// Kicked on the site: by PokerNow player, by nickname (another device), or because the site knows them by name (denied).
+// Being kicked on the site: by PokerNow player, by nickname (another device), or because the site knows them by name (denied).
 const nickKey = (x) => String(x || "").trim().toLowerCase();
 const isKicked = (s, p) => !!s && (s.kicked.ids.has(p.id) || s.kicked.nicks.has(nickKey(p.name)) || s.denied.has(p.id));
 function refuse(s, p) {
@@ -384,7 +385,7 @@ function reportTable(s, force = false) {
   if (wait > 0) { clearTimeout(s.tableTimer); s.tableTimer = setTimeout(() => reportTable(s), wait); return; }
   s.tableBusy = true; s.tableAt = now; s.tableSig = sig; s.tableAgain = false;
   s.asked = new Set(players.filter((p) => p.status === "requestedGameIngress").map((p) => p.id));
-  api("/api/pn/report", { method: "POST", body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused } : {}) }) })
+  api("/api/pn/report", { method: "POST", signal: AbortSignal.timeout(6000), body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused } : {}) }) })
     .then(({ res, data }) => (res.ok && data?.ok ? data : null), () => null)
     .then((out) => {
       const waiting = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
@@ -395,6 +396,8 @@ function reportTable(s, force = false) {
         maybeStart(s);
       }
       else if (waiting.length && gateAllows(s, "") === null) log("seat", s.gameId, "no answer from the site - letting everyone in");
+      // Somebody's waiting and the site didn't answer: ask it again shortly, not at the next TABLE_EVERY.
+      if (!out && waiting.length) { clearTimeout(s.tableTimer); s.tableTimer = setTimeout(() => { if (socks.get(s.gameId) === s) reportTable(s, true); }, TABLE_GAP + 100); }
       for (const p of waiting) {
         if (isKicked(s, p)) { refuse(s, p); continue; }
         if (s.kicked.ids.size && !s.asked.has(p.id)) continue; // asked since this report: the next one says whether they were kicked
@@ -541,16 +544,8 @@ async function ownerLeaves(s, id) {
   }
   return false;
 }
-// An owner doesn't ask for a seat, so there's no request to turn down: one who's been kicked and sits down again is out again.
-function keepOwnerOut(s, now) {
-  if (!s.me || !s.kicked.ids.has(s.me) || lastOf("kick", s.gameId) || s.ws?.readyState !== 1 || !canLeave(s.state?.players?.[s.me]) || now - (s.leftAt || 0) < 3000) return;
-  s.leftAt = now;
-  log("kick", s.gameId, s.state.players[s.me].name || s.me, "sat down again: off the table");
-  act(s, { type: "QNH" });
-}
-
 // Kicked on the page: out of their seat, after the hand if one's on (PokerNow cashes them out with what they have then). Not
-// there any more is fine too: they're kept from sitting down again either way (isKicked).
+// there any more is fine too. Only the once: they can ask for a seat again after.
 async function doKick(job) {
   let st = socks.get(job.gameId)?.state;
   if (!st?.status || !st.ownerID) try { st = await socketState(job); } catch (e) { return { ok: false, error: `Couldn't reach the PokerNow room (${e.message})` }; }
