@@ -836,6 +836,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
 #admintab .badge { position: absolute; top: calc(50% - 19px); left: calc(50% - 2px); box-sizing: border-box; min-width: 17px; height: 17px; padding: 0 4px;
   border-radius: 9px; background: var(--down); color: #fff; box-shadow: 0 0 0 2px var(--bg);
   font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
+/* under ⋯ it's a line like the others, and the count is on the dots too, inside the strip */
+#moremenu #admintab { margin: 0; padding: 9px 12px; } #moremenu #admintab[hidden] { display: none; }
+#moremenu #admintab .badge { position: static; display: inline-block; margin-left: 7px; vertical-align: 1px; box-shadow: none; }
+#tabs #morebtn[data-n] { position: relative; } #morebtn[data-n]::after { content: attr(data-n); position: absolute; top: 2px; right: 0; box-sizing: border-box; width: auto; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--down); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+@media (min-width: 760px) { #morebtn[data-n]::after { top: 4px; } }
 #admin[hidden] { display: none; }
 #admin { padding-top: 8px; }
 .atools { display: grid; gap: 10px; }
@@ -1457,7 +1462,7 @@ const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats",
 // Few people play Blitz now, so with Punt in the tabs it's under ⋯ after it. A site without Punt keeps it as a tab.
 { const t = document.querySelector('#tabs [data-v="blitz"]');
   if (!SITE.blitz) t.remove();
-  else if (SITE.punt) { t.insertAdjacentHTML("beforeend", "<small>60-second preflop game</small>"); $("moremenu").append(t); $("morebtn").hidden = false; } }
+  else if (SITE.punt) { t.insertAdjacentHTML("beforeend", "<small>60-second preflop game</small>"); $("moremenu").append(t, $("admintab")); $("morebtn").hidden = false; } }
 // On a phone Punt goes under ⋯ with it, so the strip is four words with room between them; on a computer it's in the strip.
 const wideTabs = matchMedia("(min-width: 760px)");
 function placePunt() {
@@ -1618,10 +1623,13 @@ function render() {
   if (onPage) { $("bar").hidden = true; return rp ? renderPerson() : renderGamePage(rg); }
   tabLinks().forEach((b) => b.classList.toggle("on", b.dataset.v === view));
   $("morebtn").classList.toggle("on", !!$("moremenu").querySelector(".on"));
-  // Admin: a lock at the end of the tabs, only in Admin mode or while someone's waiting on an admin, so the tabs
+  // Admin: under ⋯, whose dots carry the waiting count (a site without ⋯: a lock at the end of the tabs), only in Admin mode or while someone's waiting on an admin, so the tabs
   // stay at five words. Members ask to be an admin from their Profile (/admin still shows them askAdminCard).
   $("admintab").hidden = !(pin || waiting || view === "admin");
-  $("admintab").innerHTML = LOCK + (waiting ? `<span class="badge">${waiting}</span>` : "");
+  const inMore = $("admintab").parentNode === $("moremenu"), badge = waiting ? `<span class="badge">${waiting}</span>` : "";
+  $("admintab").innerHTML = inMore ? `Admin${badge}<small>${waiting ? "Waiting for you" : "People and settings"}</small>` : LOCK + badge;
+  if (inMore && waiting) $("morebtn").dataset.n = waiting; else delete $("morebtn").dataset.n;
+  $("morebtn").setAttribute("aria-label", inMore && waiting ? `More, ${waiting} waiting in Admin` : "More");
   $("admintab").setAttribute("aria-label", waiting ? `Admin, ${waiting} waiting` : "Admin");
   $("admintab").title = "Admin";
   $("nav").hidden = view !== "nights";
