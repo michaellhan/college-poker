@@ -828,11 +828,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
 #moremenu a small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 #moremenu a.on { background: var(--soft); }
 @media (hover: hover) { #moremenu a:hover { background: var(--soft); } }
-@media (max-width: 350px) { #tabs { gap: 8px; } #tabs a { font-size: 13.5px; } #tabs #morebtn { width: 20px; } #tabs:has(> #admintab:not([hidden])) { gap: 6px; } #tabs:has(> #admintab:not([hidden])) a { font-size: 12.5px; } #tabs #admintab { min-width: 22px; padding: 0; } }
+@media (max-width: 350px) { #tabs { gap: 8px; } #tabs a { font-size: 13.5px; } #tabs #morebtn { width: 20px; } #tabs:has(> #admintab:not([hidden])) { gap: 6px; } #tabs:has(> #admintab:not([hidden])) a { font-size: 12.5px; } #tabs #admintab { min-width: 22px; padding: 0; margin-right: 0; } }
 @media (min-width: 760px) { #tabs #morebtn { height: 50px; } #morebtn svg { width: 20px; height: 20px; } }
 /* how many are waiting for approval or a new password: the only place it shows */
 /* Admin: a lock at the strip's right end, the same weight as the words; the waiting count sits on its corner */
-#admintab { position: relative; margin-left: auto; min-width: 28px; padding: 0 12px 0 2px; } #admintab svg { width: 20px; height: 20px; }
+#admintab { position: relative; margin-left: auto; min-width: 28px; padding: 0 4px; } #admintab:has(.badge) { margin-right: 8px; } /* room for the number */ #admintab svg { width: 20px; height: 20px; }
 #admintab .badge { position: absolute; top: calc(50% - 19px); left: calc(50% - 2px); box-sizing: border-box; min-width: 17px; height: 17px; padding: 0 4px;
   border-radius: 9px; background: var(--down); color: #fff; box-shadow: 0 0 0 2px var(--bg);
   font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
