@@ -465,6 +465,12 @@ export class Store extends DurableObject {
   // The board lives here too, so every change to it (host edits, cash-outs, settling) happens one at
   // a time and reads back exactly what was written. KV keeps a copy, best effort.
   async board() { return (await this.ctx.storage.get(KEY)) || { ...EMPTY }; }
+  // The board and games exactly as they're stored, deactivated names hidden, for the Discord bot. Only reads: unlike
+  // list() and settleDone(), it never settles, archives or tidies anything.
+  async readOnly() {
+    const board = await this.board(), games = (await this.ctx.storage.get(GAMES)) || [], d = deadOf(board.people, await this.accounts());
+    return d.any ? hideIn({ board, games }, d) : { board, games };
+  }
   async history() { return [...(await this.ctx.storage.list({ prefix: "h:", reverse: true, limit: HISTORY_MAX })).values()]; }
   // Notes only admins see: { personId: text }. Never on the board, which everyone signed in can read, old versions included.
   async notes() { return (await this.ctx.storage.get(NOTES)) || {}; }
@@ -3179,6 +3185,41 @@ async function calRoute(req, env) {
   return json(out);
 }
 
+// GET /api/discord → header x-discord-key (Worker secret DISCORD_KEY, 24+ chars; 404 without it): what the group's Discord
+// bot (its own repo) shows. Read only, and only names, results and the games of the last two weeks and
+// on: no pay details, notes, bios, other names or PokerNow links.
+// → { site: { name, url, tz }, today, people: [{ id, name, off? }], nights: [{ date, results: { person id: cents }, playing? }],
+//     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, in, maybe, waiting, results }] }
+const DISCORD_GAMES = 14 * 864e5;
+// Same as tableDone on the page: everyone who bought in has cashed out, the banker too.
+const cashedOut = (g) => !!g.settled?.final || (g.rsvps.filter((r) => r.status === "in" && r.buys).every((r) => r.out !== undefined)
+  && (!g.banker || g.rsvps.some((r) => r.status === "in" && r.out !== undefined && r.name.toLowerCase() === g.banker.toLowerCase())));
+function discordView(board, games, site, home, now = Date.now()) {
+  const on = (g) => !g.archived && g.rsvps.some((r) => r.buys) && !cashedOut(g);
+  return {
+    site: { name: site.name, url: home, tz: site.tz },
+    today: new Date(now).toLocaleDateString("en-CA", { timeZone: site.tz }),
+    people: board.people.map((p) => ({ id: p.id, name: p.name, ...(isDeact(p.name) ? { off: true } : {}) })),
+    nights: board.nights.map((n) => ({ date: n.date, results: n.results, ...(games.some((g) => g.date === n.date && on(g)) ? { playing: true } : {}) })),
+    games: games.filter((g) => endMs(g) > now - DISCORD_GAMES).map((g) => {
+      const ins = g.rsvps.filter((r) => r.status === "in"), { waiting } = seating({ ...g, rsvps: [...g.rsvps] }, now), started = ins.some((r) => r.here), results = { ...(g.settled?.ids || {}) };
+      for (const [id, c] of Object.entries(g.hand || {})) results[id] = (results[id] || 0) + c;
+      return { id: g.id, date: g.date, startMs: startMs(g), endMs: endMs(g), table: tableLabel(g, games) || null, url: `${home}/${gameSlug(g, games)}`,
+        online: !!g.online, seats: g.seats || null, buyin: g.buyin || 2000, archived: !!g.archived,
+        live: !g.archived && now >= startMs(g) && ins.some((r) => (r.here || r.buys) && !r.left && r.out === undefined), final: !!g.settled?.final, banker: g.banker || null,
+        ...(g.added ? { added: g.added } : {}),
+        in: ins.filter((r) => !waiting.includes(r) && !(started && (r.left || r.out !== undefined))).map((r) => r.name), maybe: g.rsvps.filter((r) => r.status === "maybe").map((r) => r.name), waiting: waiting.map((r) => r.name), results };
+    }).sort((a, b) => a.startMs - b.startMs || a.url.localeCompare(b.url)),
+  };
+}
+async function discordRoute(req, env) {
+  const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
+  const key = env.DISCORD_KEY || "", got = req.headers.get("x-discord-key") || "";
+  if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
+  const site = await siteOf(env), { board, games } = await store(env).readOnly();
+  return json(discordView(board, games, site, (env.HOME || new URL(req.url).origin).replace(/\/$/, "")));
+}
+
 // GET /api/pn/next → { jobs, rooms, waitMs, owner } and POST /api/pn/report → { ok: true }: the PokerNow bot
 // (header x-pn-key, Worker secret PN_BOT_KEY, 24+ chars; 404 without it). See Store.pnNext and Store.pnReport.
 async function pnBotRoute(req, env, kind) {
@@ -3435,6 +3476,7 @@ const routes = {
     });
     if (/\/api\/(me|login|signup|reset|logout|accounts|profiles)$/.test(path)) return accountRoutes(req, env, path);
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
+    if (path.endsWith("/api/discord") && req.method === "GET") return discordRoute(req, env);
     if (path.endsWith("/api/pn/games") && req.method === "GET") return pnBotRoute(req, env, "games");
     if (path.endsWith("/api/pn/next") && req.method === "GET") return pnBotRoute(req, env, "next");
     if (path.endsWith("/api/pn/report") && req.method === "POST") return pnBotRoute(req, env, "report");
