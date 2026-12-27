@@ -24,6 +24,7 @@ at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a s
   admins and the banker, who can still paste a room link by hand.
   A game that stopped because the table thinned out starts again once 4 are seated; one the host stopped with 4 or more still
   seated stays stopped. One game never gets two rooms: a repeated job gets the room already made (`made` in `state.json`).
+  A room taken off its game gets replaced by a new one. So does one PokerNow has given to another player (the bot can't run a room it doesn't own), if no hand's been dealt, up to three times a game.
 - **Settings** — once per room, the bot sets: 7-2 bounty of 60 chips from each player (needs PokerNow Plus on the
   signed-in account), UTG straddle, rabbit hunting, asking players to run it twice, 10s to act with a 5s time bank, double board on bomb pots only, rebuys on, and bomb pots off
   (preset to 5 BB).

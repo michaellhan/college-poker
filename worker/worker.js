@@ -394,6 +394,7 @@ const STACK_PING = 60 * 60e3; // live (in-person) games: ping once per hour to u
 const STACK_STALE = 45 * 60e3; // players whose stack is older than this (or unset) get the hourly ping
 const PN_HOLD = 5 * 60e3; // a seat that opens at a full online table is held this long for whoever's next in line (see pnTable)
 const PN_SEATS_MAX = 10; // a PokerNow table's seats
+const PN_LOST_MAX = 3; // rooms replaced in one game because PokerNow gave them to someone else
 const PN_ROOM_LEAD = 2 * 60e3; // the bot starts making the room this long before the start, so it's up by then even if it takes a second try
 const PN_ROOM_EARLY = 6 * 3600e3; // …or this long before, when the bots are split (?for=): it's kept in PN_READY till then
 const TABLE_NAME = /^Table \d{1,2}$/;
@@ -912,6 +913,8 @@ export class Store extends DurableObject {
     if (!(await this.#canRunRoom(g, as, host))) return { error: "Only an admin or the banker can put the room up", status: 403 };
     if (!g.online) return { error: "This game is in person", status: 409 };
     const changed = pokerNowId(g.room) !== pokerNowId(room), first = !g.room && !!room;
+    // Taken down: the bot makes another (gone: not that one again), or the game would say "opening soon" for good.
+    if (!room && g.room) g.pnAuto = { gone: g.pnBot ? g.room : g.pnAuto?.gone || g.room, ...(g.pnAuto?.lost ? { lost: g.pnAuto.lost } : {}) };
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
     if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPause; delete g.pnPaused; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
@@ -1427,13 +1430,25 @@ export class Store extends DurableObject {
       if (g.archived) return { ok: true };
       if (!g.room) {
         const made = { room, gameId: rid, npt, socketPass, ...(apt ? { apt } : {}) };
-        g.pnAuto = { n: (g.pnAuto?.n || 0) + 1, at: now, ok: true };
+        g.pnAuto = { n: (g.pnAuto?.n || 0) + 1, at: now, ok: true, ...(g.pnAuto?.lost ? { lost: g.pnAuto.lost } : {}) };
         if (now >= startMs(g) - PN_ROOM_LEAD) await this.#putRoom(all, g, made);
         else {
           const ready = (await this.ctx.storage.get(PN_READY)) || {};
           if (!ready[g.id]) { await this.ctx.storage.put(PN_READY, { ...ready, [g.id]: made }); await this.#save(all); }
         }
       }
+      return { ok: true };
+    }
+    // PokerNow made someone else the room's owner, so the bot can't run it (no settings, no letting people in): another gets
+    // made, PN_LOST_MAX times a game. The bot only says so before the first hand.
+    if (r?.kind === "lost") {
+      const g = (await this.list()).find((x) => x.id === r.gameId);
+      if (!g?.pnBot || g.archived || now > endMs(g) || pokerNowId(g.room) !== r.roomId || (g.pnAuto?.lost || 0) >= PN_LOST_MAX) return { ok: true };
+      console.error("the bot isn't the owner of its room any more", r.gameId, g.room);
+      const out = await this.room({ id: g.id, room: null, host: true });
+      if (out.error) return out;
+      const all = await this.list(), x = all.find((y) => y.id === r.gameId);
+      if (x && !x.room) { x.pnAuto = { ...x.pnAuto, lost: (x.pnAuto?.lost || 0) + 1 }; await this.#save(all); }
       return { ok: true };
     }
     if (["bomb", "pause", "kick", "stack"].includes(r?.kind)) {

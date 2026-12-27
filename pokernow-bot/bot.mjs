@@ -287,6 +287,7 @@ function roomsTick() {
     if (s.ws && s.ws.readyState === 1 && now - s.rupAt > ASK_EVERY) { s.rupAt = now; try { s.ws.send('42["action",{"type":"RUP"}]'); } catch {} }
     maybeStart(s); // the start's grace period ends between socket messages
     reportTable(s); // a held seat's time runs out between socket messages
+    checkOwner(s);
     if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
@@ -473,6 +474,16 @@ const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === 
 // The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
 const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
+// Whose room it is: with someone else its owner, the bot can't set it up, let anyone in or deal. Said once, and only before the
+// first hand (after that, a new room would take the game away from people playing); the site has another made.
+function checkOwner(s) {
+  const st = s.state;
+  if (s.lostSaid || !s.me || !st?.ownerID || st.ownerID === s.me || st.gN) return;
+  s.lostSaid = true;
+  log("room", s.gameId, "belongs to someone else now - asking for a new one");
+  state.reports.push({ payload: { kind: "lost", gameId: s.gameId, roomId: s.roomId, ok: true }, at: Date.now() });
+  saveState(); flushReports();
+}
 async function setUpRoom(s) {
   if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || lastOf("bomb", s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
