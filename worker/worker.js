@@ -468,8 +468,46 @@ export class Store extends DurableObject {
   // The board and games exactly as they're stored, deactivated names hidden, for the Discord bot. Only reads: unlike
   // list() and settleDone(), it never settles, archives or tidies anything.
   async readOnly() {
-    const board = await this.board(), games = (await this.ctx.storage.get(GAMES)) || [], d = deadOf(board.people, await this.accounts());
-    return d.any ? hideIn({ board, games }, d) : { board, games };
+    const board = await this.board(), games = (await this.ctx.storage.get(GAMES)) || [], accounts = await this.accounts(), d = deadOf(board.people, accounts);
+    return { ...(d.any ? hideIn({ board, games }, d) : { board, games }), pn: pnIds(board.people, games, accounts) };
+  }
+  // The day's Claude money for the Discord bot (see CLAUDE_DAY), kept under one key: { day, spent: { ask, quiz }, open:
+  // { call id: { kind, most, at } }, quizDone }, all in millionths of a dollar. A call still running, or one nobody knows the
+  // price of, counts at the most it can cost until the day is over. One change at a time, so calls sent together can't
+  // all see the same money.
+  #till = Promise.resolve();
+  #claude(change) {
+    const run = this.#till.then(async () => {
+      const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }), was = await this.ctx.storage.get(CLAUDE_KEY);
+      const t = was?.day === day ? was : { day, spent: { ask: 0, quiz: 0 }, open: {}, quizDone: false };
+      const hour = +new Date().toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
+      const used = (kind) => t.spent[kind] + Object.values(t.open).reduce((n, o) => n + (o.kind === kind ? o.most : 0), 0);
+      const left = (kind) => Math.max(0, Math.min(CLAUDE_DAY - used("ask") - used("quiz"), kind === "ask" && !t.quizDone && hour < 13 ? CLAUDE_DAY - CLAUDE_QUIZ - used("ask") : Infinity));
+      const out = change(t, left);
+      if (out.save) await this.ctx.storage.put(CLAUDE_KEY, t);
+      return out;
+    });
+    this.#till = run.catch(() => {});
+    return run;
+  }
+  // Sets aside the most a call can cost, before it's sent, if at least `need` is left. → { ok, day, left }
+  claudeOpen(id, kind, most, need = most) {
+    return this.#claude((t, left) => {
+      const now = Date.now(); // one that never came back holds its money, but waiting for it is no use
+      if (!(Math.max(most, need) <= left(kind))) return { ok: false, left: left(kind), pending: Object.values(t.open).some((o) => now - o.at < CLAUDE_MS + 15e3) };
+      t.open[id] = { kind, most, at: now };
+      return { ok: true, save: true, day: t.day, left: left(kind) };
+    });
+  }
+  // What it did cost (0: nothing at all). quizDone: the day's quiz has its answer, so asks can have the rest. → { left }
+  claudeClose(id, kind, day, cost, quizDone = false) {
+    return this.#claude((t, left) => {
+      if (t.day !== day || !t.open[id]) return { left: left(kind) }; // from before midnight, or settled already
+      delete t.open[id];
+      t.spent[kind] += cost;
+      if (quizDone) t.quizDone = true;
+      return { save: true, left: left(kind) };
+    });
   }
   async history() { return [...(await this.ctx.storage.list({ prefix: "h:", reverse: true, limit: HISTORY_MAX })).values()]; }
   // Notes only admins see: { personId: text }. Never on the board, which everyone signed in can read, old versions included.
@@ -3187,13 +3225,32 @@ async function calRoute(req, env) {
 
 // GET /api/discord → header x-discord-key (Worker secret DISCORD_KEY, 24+ chars; 404 without it): what the group's Discord
 // bot (its own repo) shows. Read only, and only names, results and the games of the last two weeks and
-// on: no pay details, notes, bios, other names or PokerNow links.
+// on: no pay details, notes, bios or other names. pn is for matching Punt's hands to people, from every game there is.
 // → { site: { name, url, tz }, today, people: [{ id, name, off? }], nights: [{ date, results: { person id: cents }, playing? }],
-//     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, in, maybe, waiting, results }] }
+//     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, in, maybe, waiting, results }],
+//     pn: { people: { PokerNow player id: person id }, tables: { PokerNow table id: { date, game: game id } } } }
 const DISCORD_GAMES = 14 * 864e5;
 // Same as tableDone on the page: everyone who bought in has cashed out, the banker too.
 const cashedOut = (g) => !!g.settled?.final || (g.rsvps.filter((r) => r.status === "in" && r.buys).every((r) => r.out !== undefined)
   && (!g.banker || g.rsvps.some((r) => r.status === "in" && r.out !== undefined && r.name.toLowerCase() === g.banker.toLowerCase())));
+// Which PokerNow player ids and tables are whose. An id linked to two people is the latest night's. Names are matched the
+// way Punt does: the same name (or another of theirs), or a first name and last initial only one person fits, never a
+// first or last name alone (personOf would take that). A name that fits nobody leaves its id out.
+function pnIds(people, games, accounts) {
+  const who = new Map(), tables = new Map(), known = new Map();
+  const idOf = (name) => {
+    const n = name.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!known.has(n)) known.set(n, !n || isDeact(n) ? null
+      : (n.includes(" ") ? personOf(people, n, accounts) : people.find((p) => [p.name, ...(p.aka || [])].some((a) => a.trim().toLowerCase() === n)))?.id ?? null);
+    return known.get(n);
+  };
+  for (const g of [...games].sort((a, b) => startMs(a) - startMs(b))) {
+    const room = g.room && pokerNowId(g.room);
+    if (room) tables.set(room, { date: g.date, game: g.id });
+    for (const l of g.pnSync?.links || []) if (typeof l?.id === "string" && typeof l.name === "string" && /^[\w-]{4,40}$/.test(l.id)) who.set(l.id, idOf(l.name));
+  }
+  return { people: Object.fromEntries([...who].filter(([, p]) => p)), tables: Object.fromEntries(tables) };
+}
 function discordView(board, games, site, home, now = Date.now()) {
   const on = (g) => !g.archived && g.rsvps.some((r) => r.buys) && !cashedOut(g);
   return {
@@ -3212,12 +3269,104 @@ function discordView(board, games, site, home, now = Date.now()) {
     }).sort((a, b) => a.startMs - b.startMs || a.url.localeCompare(b.url)),
   };
 }
-async function discordRoute(req, env) {
+async function discordKey(req, env) {
   const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
   const key = env.DISCORD_KEY || "", got = req.headers.get("x-discord-key") || "";
-  if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
-  const site = await siteOf(env), { board, games } = await store(env).readOnly();
-  return json(discordView(board, games, site, (env.HOME || new URL(req.url).origin).replace(/\/$/, "")));
+  return key.length >= 24 && (await digest(got)) === (await digest(key));
+}
+async function discordRoute(req, env) {
+  if (!(await discordKey(req, env))) return json({ error: "Not found" }, 404);
+  const site = await siteOf(env), { board, games, pn } = await store(env).readOnly();
+  return json({ ...discordView(board, games, site, (env.HOME || new URL(req.url).origin).replace(/\/$/, "")), pn });
+}
+
+// POST /api/discord/claude → same header, same 404: one request to Claude for the Discord bot, on this Worker's
+// ANTHROPIC_API_KEY, so the bot's server holds no key. Nothing about the question is stored or logged.
+// Body { kind: "ask" | "quiz", system?: text, messages, tools?: [{ name, description?, input_schema, strict? }], max_tokens? }.
+//   messages are Claude's own shape with text, tool_use and tool_result (text only) in them, plus the thinking blocks of an
+//   answer, which Claude wants back untouched (even empty ones) along with its tool calls. Nothing that's billed another way.
+// → { content, stop_reason, usage, left }: left is the dollars this kind can still use today.
+// Else { error }: 400 what's wrong with the body, 402 "limit" (+ left, and pending: true while other calls hold some of
+//   the money), 413 "too big", 429 "busy" (Claude is), 502 "claude" (+ status, if it answered), 503 "off" (no key), 504 "timeout".
+const CLAUDE_KEY = "discordClaude";
+const CLAUDE_MODEL = "claude-opus-5-6";
+// Millionths of a dollar per token (dollars per million), platform.claude.com/docs/en/about-claude/pricing on 2026-12-26.
+const CLAUDE_PRICE = { input_tokens: 4, output_tokens: 20, cache_creation_input_tokens: 5, cache_read_input_tokens: 0.2 };
+const CLAUDE_DAY = 1e6; // $1.00 a New York day for all of it
+const CLAUDE_QUIZ = 150e3; // $0.15 of that waits for the day's quiz until it has its answer, or 1 PM (it asks at noon)
+const CLAUDE_TOKENS = { ask: 1500, quiz: 1500 }; // the longest answer, its thinking included
+const CLAUDE_START = 150e3; // a new question only starts with this much left: its lookups cost more calls
+const CLAUDE_BYTES = 60e3, CLAUDE_MS = 60e3;
+const claudeCost = (u) => Math.ceil(Object.entries(CLAUDE_PRICE).reduce((n, [k, p]) => n + (u[k] || 0) * p, 0));
+// Why a body isn't one the bot sends, or null.
+function claudeWrong(b) {
+  const obj = (x) => !!x && typeof x === "object" && !Array.isArray(x), str = (x) => typeof x === "string";
+  const only = (x, keys) => Object.keys(x).find((k) => !keys.includes(k));
+  if (!obj(b)) return "not an object";
+  const odd = only(b, ["kind", "system", "messages", "tools", "max_tokens"]);
+  if (odd) return `${odd.slice(0, 40)}: not used here`;
+  if (!Object.hasOwn(CLAUDE_TOKENS, b.kind)) return "kind: ask or quiz";
+  if (b.system !== undefined && !str(b.system)) return "system: text only";
+  if (b.max_tokens !== undefined && !(Number.isInteger(b.max_tokens) && b.max_tokens > 0)) return "max_tokens: a whole number";
+  if (!Array.isArray(b.messages) || !b.messages.length) return "messages: missing";
+  const text = (x) => obj(x) && x.type === "text" && str(x.text) && !x.cache_control && !x.citations;
+  const block = (role) => (x) => {
+    if (!obj(x) || x.cache_control) return false;
+    if (x.type === "text") return text(x);
+    if (x.type === "tool_result") return role === "user" && str(x.tool_use_id) && (x.content === undefined || str(x.content) || (Array.isArray(x.content) && x.content.every(text)));
+    if (role !== "assistant") return false;
+    return x.type === "tool_use" ? str(x.id) && str(x.name) && obj(x.input) : x.type === "thinking" ? str(x.thinking) && str(x.signature) : x.type === "redacted_thinking" && str(x.data);
+  };
+  for (const m of b.messages) {
+    if (!obj(m) || !["user", "assistant"].includes(m.role) || only(m, ["role", "content"])) return "messages: role and content, from user or assistant";
+    if (!str(m.content) && !(Array.isArray(m.content) && m.content.length && m.content.every(block(m.role)))) return "messages: only text, tool_use and tool_result";
+  }
+  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => obj(t) && !only(t, ["type", "name", "description", "input_schema", "strict"])
+    && (t.type === undefined || t.type === "custom") && str(t.name) && obj(t.input_schema)))) return "tools: only the bot's own";
+  return null;
+}
+async function discordClaude(req, env, ctx) {
+  if (!(await discordKey(req, env))) return json({ error: "Not found" }, 404);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: "off" }, 503);
+  const size = (x) => new TextEncoder().encode(x).length;
+  if (Number(req.headers.get("content-length") || 0) > CLAUDE_BYTES) return json({ error: "too big" }, 413);
+  const raw = await req.text();
+  if (size(raw) > CLAUDE_BYTES) return json({ error: "too big" }, 413);
+  let b;
+  try { b = JSON.parse(raw); } catch { return json({ error: "Bad JSON" }, 400); }
+  const bad = claudeWrong(b);
+  if (bad) return json({ error: bad }, 400);
+  const { kind } = b, max_tokens = Math.min(b.max_tokens ?? CLAUDE_TOKENS[kind], CLAUDE_TOKENS[kind]);
+  const cached = !!b.tools?.length, mark = { cache_control: { type: "ephemeral" } }; // with tools there's a next step that reads it all again
+  const sent = { ...(b.system ? { system: cached ? [{ type: "text", text: b.system, ...mark }] : b.system } : {}), messages: b.messages, ...(cached ? { tools: b.tools, ...mark } : {}) };
+  // A token is at least a byte, so this many can't be passed (1,000 more for what the API adds around tools and messages).
+  const most = claudeCost({ [cached ? "cache_creation_input_tokens" : "input_tokens"]: size(JSON.stringify(sent)) + 1000, output_tokens: max_tokens });
+  const st = store(env), id = crypto.randomUUID(), dollars = (n) => Math.floor(n / 100) / 1e4;
+  const open = await st.claudeOpen(id, kind, most, kind === "ask" && b.messages.length === 1 ? CLAUDE_START : most);
+  if (!open.ok) return json({ error: "limit", left: dollars(open.left), ...(open.pending ? { pending: true } : {}) }, 402);
+  // If settling fails, the most it could cost stays set aside.
+  const close = (cost, done) => st.claudeClose(id, kind, open.day, cost, done).catch((e) => { console.error("discord claude: not settled", e?.name); return open; });
+  const run = (async () => {
+    let res;
+    try {
+      // Thinking can't be turned off on this model; at low effort it leaves room for the answer.
+      res = await new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 0, timeout: CLAUDE_MS }).messages.create({ model: CLAUDE_MODEL, max_tokens, thinking: { type: "adaptive" }, output_config: { effort: "low" }, ...sent });
+    } catch (e) {
+      const status = e instanceof Anthropic.APIError ? e.status : undefined;
+      console.error("discord claude", kind, status || e?.name);
+      // Turned away costs nothing. Anything else (no answer, cut off, a server error) might have been billed.
+      if ((status >= 400 && status < 500) || status === 529) await close(0);
+      if (status === 429 || status === 529) return json({ error: "busy" }, 429);
+      if (e instanceof Anthropic.APIConnectionTimeoutError) return json({ error: "timeout" }, 504);
+      return json({ error: "claude", ...(status ? { status } : {}) }, 502);
+    }
+    const u = res?.usage;
+    if (!Array.isArray(res?.content) || !Number.isFinite(u?.input_tokens) || !Number.isFinite(u?.output_tokens)) return json({ error: "claude" }, 502);
+    const { left } = await close(claudeCost(u), kind === "quiz" && res.stop_reason === "end_turn");
+    return json({ content: res.content, stop_reason: res.stop_reason, usage: u, left: dollars(left) });
+  })();
+  ctx?.waitUntil(run.catch(() => {})); // settled even if the bot hangs up
+  return run;
 }
 
 // GET /api/pn/next → { jobs, rooms, waitMs, owner } and POST /api/pn/report → { ok: true }: the PokerNow bot
@@ -3402,7 +3551,7 @@ async function games(req, env, path, v) {
 }
 
 const routes = {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const path = new URL(req.url).pathname.replace(/\/+$/, "");
 
     if (path.endsWith("/api/unlock") && req.method === "DELETE") {
@@ -3477,6 +3626,7 @@ const routes = {
     if (/\/api\/(me|login|signup|reset|logout|accounts|profiles)$/.test(path)) return accountRoutes(req, env, path);
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
     if (path.endsWith("/api/discord") && req.method === "GET") return discordRoute(req, env);
+    if (path.endsWith("/api/discord/claude") && req.method === "POST") return discordClaude(req, env, ctx);
     if (path.endsWith("/api/pn/games") && req.method === "GET") return pnBotRoute(req, env, "games");
     if (path.endsWith("/api/pn/next") && req.method === "GET") return pnBotRoute(req, env, "next");
     if (path.endsWith("/api/pn/report") && req.method === "POST") return pnBotRoute(req, env, "report");
@@ -3881,7 +4031,7 @@ async function actingAdmin(req, env, path) {
   const s = await store(env).session(tokenOf(req)); // the PIN isn't a person; say whose device it was
   return { who: "PIN", ...(s?.name ? { as: s.name } : {}) };
 }
-async function withLog(req, env) {
+async function withLog(req, env, ctx) {
   const path = new URL(req.url).pathname.replace(/\/+$/, ""), s = store(env);
   await siteOf(env); // the group's time zone (TZ), for anything here that works out a night or a time
   if (path.endsWith("/api/undo")) return undoRoute(req, env, path); // logs itself
@@ -3897,7 +4047,7 @@ async function withLog(req, env) {
         : notes ? null : await s.board();
     }
   } catch { acting = null; } // the route says what's wrong with it, and an edit is never held up by the log
-  const res = await routes.fetch(req, env);
+  const res = await routes.fetch(req, env, ctx);
   if (!acting || !res.ok) return res;
   try {
     let what, undo = null;
