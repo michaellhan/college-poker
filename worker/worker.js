@@ -41,7 +41,7 @@
 // POST /api/games/rsvp { id, stacks: { name: cents | null } }: the banker or an admin counts the stacks at the table (see
 //   Store.stacks). Online games get them from PokerNow's ledger on each sync instead (pnSync.stacks).
 // GET  /api/pn/next and POST /api/pn/report (header x-pn-key, Worker secret PN_BOT_KEY): the PokerNow bot asks what to do and
-//   reports back. GET /api/pn/games (same header) → { games: [id] }, every game there is: Punt drops the tables of deleted ones
+//   reports back. GET /api/pn/games (same header) → { games: [id], rooms: { id: PokerNow's id } }, every game there is and its room now: Punt gets its tables from it and drops those of deleted ones
 //   (one bot, or two that split the work: ?for=rooms, ?for=tables; see Store.pnNext and Store.pnReport; pokernow-bot/README.md).
 // POST /api/games/rsvp { id, addTable: "Table 2" } with Admin on: another online
 //   table that night, set up like game id, with its own PokerNow room (see Store.addTable). → { games, id }
@@ -3375,7 +3375,10 @@ async function pnBotRoute(req, env, kind) {
   const digest = async (x) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
   const key = env.PN_BOT_KEY || "", got = req.headers.get("x-pn-key") || "";
   if (key.length < 24 || (await digest(got)) !== (await digest(key))) return json({ error: "Not found" }, 404);
-  if (kind === "games") return json({ games: (await store(env).list()).map((g) => g.id) });
+  if (kind === "games") {
+    const all = await store(env).list();
+    return json({ games: all.map((g) => g.id), rooms: Object.fromEntries(all.flatMap((g) => { const id = pokerNowId(g.room); return id ? [[g.id, id]] : []; })) });
+  }
   if (kind === "next") {
     const q = new URL(req.url).searchParams, only = q.get("for");
     return json(await store(env).pnNext({ hold: q.has("hold") ? PN_ASK_MS : 0, only: only === "rooms" || only === "tables" ? only : "" }));
