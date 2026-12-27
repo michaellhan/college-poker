@@ -917,7 +917,7 @@ export class Store extends DurableObject {
     if (!room && g.room) g.pnAuto = { gone: g.pnBot ? g.room : g.pnAuto?.gone || g.room, ...(g.pnAuto?.lost ? { lost: g.pnAuto.lost } : {}) };
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
-    if (!room || changed) { delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPause; delete g.pnPaused; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
+    if (!room || changed) { roomUnplayed(g); delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPause; delete g.pnPaused; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
     const games = await this.#save(all);
     if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
     return { games };
@@ -2877,6 +2877,17 @@ function applyPokerNow(g, data, people, accounts, mem, now, { dry = false } = {}
     ...(Object.keys(nextZero).length ? { zero: nextZero } : {}),
   };
   return { changed, boardDirty, sync, diff, rawIn };
+}
+// A room going off its game before anyone won or lost a chip there: nobody played, so the chips it sat people down with aren't
+// buy-ins, and they're only coming again (whoever sits down in the next room is counted from its ledger).
+function roomUnplayed(g) {
+  const links = g.pnSync?.links || [];
+  if (!links.length || links.some((l) => l.buyOut || l.net || l.inGame !== l.buyIn) || g.pnSync.unmatched?.some((u) => u.buyOut || u.net)) return;
+  for (const { name } of links) {
+    const r = g.rsvps.find((x) => x.name === name);
+    if (!r || r.out !== undefined || r.cashed || Math.round((r.buys || 0) * (g.buyin || 2000)) !== links.reduce((t, l) => t + (l.name === name ? l.buyIn : 0), 0)) continue;
+    for (const k of ["buys", "ok", "log", "here", "left", "away"]) delete r[k];
+  }
 }
 const archiveDue = (g, now) => !g.archived && now > endMs(g) + (g.rsvps.some((r) => r.buys) && !g.settled?.final ? UNSETTLED_AFTER : ARCHIVE_AFTER);
 // Everyone still at the table leaves when it ended (now, if the admin ends it early; or when they
