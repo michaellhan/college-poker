@@ -3227,7 +3227,8 @@ async function calRoute(req, env) {
 // bot (its own repo) shows. Read only, and only names, results and the games of the last two weeks and
 // on: no pay details, notes, bios or other names. pn is for matching Punt's hands to people, from every game there is.
 // → { site: { name, url, tz }, today, people: [{ id, name, off? }], nights: [{ date, results: { person id: cents }, playing? }],
-//     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, in, maybe, waiting, results }],
+//     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, room?, in, maybe, waiting, results }],
+//     room: the PokerNow table to sit down at, from when it's up until the game is over (the bot links it in its pings).
 //     pn: { people: { PokerNow player id: person id }, tables: { PokerNow table id: { date, game: game id } } } }
 const DISCORD_GAMES = 14 * 864e5;
 // Same as tableDone on the page: everyone who bought in has cashed out, the banker too.
@@ -3265,6 +3266,7 @@ function discordView(board, games, site, home, now = Date.now()) {
         online: !!g.online, seats: g.seats || null, buyin: g.buyin || 2000, archived: !!g.archived,
         live: !g.archived && now >= startMs(g) && ins.some((r) => (r.here || r.buys) && !r.left && r.out === undefined), final: !!g.settled?.final, banker: g.banker || null,
         ...(g.added ? { added: g.added } : {}),
+        ...(g.online && g.room && !g.archived && !g.settled?.final && now < endMs(g) ? { room: /\/games\/[\w-]+\/?$/.test(g.room) ? g.room + "?seat=1&seat_origin=table_full" : g.room } : {}),
         in: ins.filter((r) => !waiting.includes(r) && !(started && (r.left || r.out !== undefined))).map((r) => r.name), maybe: g.rsvps.filter((r) => r.status === "maybe").map((r) => r.name), waiting: waiting.map((r) => r.name), results };
     }).sort((a, b) => a.startMs - b.startMs || a.url.localeCompare(b.url)),
   };
