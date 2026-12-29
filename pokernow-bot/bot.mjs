@@ -265,6 +265,7 @@ function ensureSock(r, now) {
   ws.addEventListener("error", () => {});
   ws.addEventListener("close", () => {
     if (s.ws !== ws) return;
+    log("socket", s.gameId, "closed - connecting again");
     s.ws = null; s.state = s.hand = null;
     s.retryAt = Date.now() + Math.min(10000, 1000 * 2 ** Math.min(4, s.tries++));
   });
@@ -375,8 +376,8 @@ const asking = (s, id) => s.state?.players?.[id]?.status === "requestedGameIngre
 function reportTable(s, force = false) {
   if (!s.state) return;
   const players = tablePlayers(s), now = Date.now();
-  const paused = !!s.state.uP; // (PokerNow keeps when it was paused; nothing while it isn't)
-  const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",") + (paused ? " paused" : "");
+  const other = otherOwner(s), paused = !!s.state.uP; // (PokerNow keeps when it was paused; nothing while it isn't)
+  const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",") + (paused ? " paused" : "") + (other ? ` owner ${other}` : "");
   if (s.tableBusy) { if (sig !== s.tableSig || players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id))) s.tableAgain = true; return; }
   // (somebody who left and asked again makes the same table as last time, but it's a new request)
   const fresh = players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id));
@@ -386,7 +387,7 @@ function reportTable(s, force = false) {
   if (wait > 0) { clearTimeout(s.tableTimer); s.tableTimer = setTimeout(() => reportTable(s), wait); return; }
   s.tableBusy = true; s.tableAt = now; s.tableSig = sig; s.tableAgain = false;
   s.asked = new Set(players.filter((p) => p.status === "requestedGameIngress").map((p) => p.id));
-  api("/api/pn/report", { method: "POST", signal: AbortSignal.timeout(6000), body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused } : {}) }) })
+  api("/api/pn/report", { method: "POST", signal: AbortSignal.timeout(6000), body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused } : {}), ...(s.me && s.state.ownerID ? { host: other } : {}) }) })
     .then(({ res, data }) => (res.ok && data?.ok ? data : null), () => null)
     .then((out) => {
       const waiting = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
@@ -476,16 +477,25 @@ const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBB
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
 // Whose room it is: with someone else its owner, the bot can't set it up, let anyone in or deal. Said once, and only before the
 // first hand (after that, a new room would take the game away from people playing); the site has another made.
+// Mid-game the site says who has it (host, in reportTable), since only they can give it back; then the settings go on again
+// (PokerNow drops the PokerNow Plus ones, 7-2 and bomb pots, when it changes hands).
+const otherOwner = (s) => (s.me && s.state?.ownerID && s.state.ownerID !== s.me ? s.state.players?.[s.state.ownerID]?.name || "someone else" : "");
 function checkOwner(s) {
-  const st = s.state;
-  if (s.lostSaid || !s.me || !st?.ownerID || st.ownerID === s.me || st.gN) return;
+  const st = s.state, other = otherOwner(s);
+  if (st?.ownerID && s.me && other !== (s.other || "")) {
+    log("owner", s.gameId, other ? `is ${other} now (${st.ownerID}), not us` : "is us again");
+    s.other = other;
+    if (other) { delete state.setUp[s.roomId]; saveState(); } else { s.setUpTries = 0; s.setUpAt = 0; s.lostSaid = false; }
+    reportTable(s);
+  }
+  if (s.lostSaid || !other || st.gN) return;
   s.lostSaid = true;
   log("room", s.gameId, "belongs to someone else now - asking for a new one");
   state.reports.push({ payload: { kind: "lost", gameId: s.gameId, roomId: s.roomId, ok: true }, at: Date.now() });
   saveState(); flushReports();
 }
 async function setUpRoom(s) {
-  if (state.setUp[s.roomId] === SETUP_SIG || s.settingUp || lastOf("bomb", s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
+  if (state.setUp[s.roomId] === SETUP_SIG || otherOwner(s) || s.settingUp || lastOf("bomb", s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
   const want = state.bomb[s.roomId] ? { ...GAME_DEFAULTS, ...BOMB_ON } : GAME_DEFAULTS; // (bomb pots switched on already stay on)
   try {

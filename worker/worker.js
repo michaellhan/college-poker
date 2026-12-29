@@ -961,7 +961,7 @@ export class Store extends DurableObject {
     if (!room && g.room) g.pnAuto = { gone: g.pnBot ? g.room : g.pnAuto?.gone || g.room, ...(g.pnAuto?.lost ? { lost: g.pnAuto.lost } : {}) };
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
-    if (!room || changed) { roomUnplayed(g); delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPause; delete g.pnPaused; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
+    if (!room || changed) { roomUnplayed(g); delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPause; delete g.pnPaused; delete g.pnHost; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
     const games = await this.#save(all);
     if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
     return { games };
@@ -1334,6 +1334,12 @@ export class Store extends DurableObject {
     const its = pokerNowId(g.room) === r.roomId && !g.archived, outs = its ? kicked(g) : [], gated = its && pnGated(g) && now < endMs(g);
     let changed = false;
     if (its && typeof r.paused === "boolean" && !!g.pnPaused !== r.paused) { changed = true; if (r.paused) g.pnPaused = true; else delete g.pnPaused; }
+    // PokerNow has someone else as the room's owner: nobody gets let in or topped up till they give it back, so the site's owner hears.
+    if (its && g.pnBot && typeof r.host === "string" && (g.pnHost || "") !== r.host.slice(0, 60)) {
+      const lost = r.host && !g.pnHost;
+      changed = true; if (r.host) g.pnHost = r.host.slice(0, 60); else delete g.pnHost;
+      if (lost && this.env.OWNER) this.ctx.waitUntil(this.#alert([this.env.OWNER.toLowerCase()], { title: `PokerNow made ${g.pnHost} the host`, body: `The bot can't let people in or add chips. ${g.pnHost} can give it back: Options, Players, ${this.env.OWNER}, Transfer Game Ownership.`, tag: "host-" + g.id, url: `/${gameSlug(g, all)}` }).catch((e) => console.error("host alert", e)));
+    }
     if (!gated && !outs.length) { if (changed) await this.#save(all); return { ok: true, gate: false }; }
     const players = (Array.isArray(r.players) ? r.players.slice(0, 60) : [])
       .filter((p) => p && typeof p.id === "string" && p.id && p.id.length < 40)
@@ -2475,7 +2481,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.noShuffle && game.online ? { noShuffle: true } : {}), ...(was.pnPause && game.online ? { pnPause: was.pnPause } : {}), ...(was.pnPaused && game.online ? { pnPaused: true } : {}), ...(was.pnKicks && game.online ? { pnKicks: was.pnKicks } : {}), ...(was.pnStacks && game.online ? { pnStacks: was.pnStacks } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.noShuffle && game.online ? { noShuffle: true } : {}), ...(was.pnPause && game.online ? { pnPause: was.pnPause } : {}), ...(was.pnPaused && game.online ? { pnPaused: true } : {}), ...(was.pnHost && game.online ? { pnHost: was.pnHost } : {}), ...(was.pnKicks && game.online ? { pnKicks: was.pnKicks } : {}), ...(was.pnStacks && game.online ? { pnStacks: was.pnStacks } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.

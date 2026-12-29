@@ -4171,6 +4171,7 @@ function drawGameCard(g, solo = false) {
     <p class="count">${count}${late && !over ? ` · ${late} late` : ""}${g.online && !over ? `${g.pnPaused ? " · Paused" : ""}${g.pnBomb?.done && bombState(g).on ? " · Bomb pots" : ""}` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${stackLine ? `<p class="also">${stackLine}</p>` : ""}
+    ${g.pnHost && g.online && !over ? `<p class="also warn">${esc(g.pnHost)} is the PokerNow host, so nobody new gets let in by itself. ${esc(g.pnHost)} can give it back: Options › Players › the usual host › Transfer Game Ownership.</p>` : ""}
     ${waitBlock}${over ? "" : joinRow}
     ${secondaryBlock}
     ${myRow ? tableRow(g, !inList && !topLine) : ""}
