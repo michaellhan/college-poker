@@ -11,6 +11,7 @@
 //   - topup: add chips to a player's PokerNow stack (update_player) with the room's host session; the site then
 //            counts it as a buy-in.
 //   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
+//   - plo, seven: its PLO switch (PLO with no bomb pot, or hold'em) and its 7-2 game switch, the same way.
 //   - pause: the page's Pause switch: PokerNow's own pause, or on again.
 //   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
 //            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
@@ -63,9 +64,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {},
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, shuffle: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, shuffle: {} }; }
 }
 const state = loadState();
 let stop = false;
@@ -275,7 +276,6 @@ function syncRooms(rooms) {
   for (const r of rooms) {
     ensureSock(r, now);
     const s = socks.get(r.gameId);
-    s.noShuffle = r.shuffle === false; // (the page's Shuffle switch)
     s.kicked = { ids: new Set(r.kicked?.ids || []), nicks: new Set((r.kicked?.nicks || []).map(nickKey)) };
   }
   for (const [id, s] of [...socks]) if (!want.has(id)) { closeSock(s); socks.delete(id); }
@@ -471,7 +471,8 @@ async function roomConfigs(s) {
   const r = await pnFetch(`/games/${s.roomId}/current_or_next_configs`, s);
   try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; }
 }
-const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v);
+const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v || (v === 0 && !c[k])); // (a bounty of 0 may read back as none)
+const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // the page's 7-2 switch: this, or none
 // The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
 const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
@@ -495,9 +496,9 @@ function checkOwner(s) {
   saveState(); flushReports();
 }
 async function setUpRoom(s) {
-  if (state.setUp[s.roomId] === SETUP_SIG || otherOwner(s) || s.settingUp || lastOf("bomb", s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
+  if (state.setUp[s.roomId] === SETUP_SIG || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
-  const want = state.bomb[s.roomId] ? { ...GAME_DEFAULTS, ...BOMB_ON } : GAME_DEFAULTS; // (bomb pots switched on already stay on)
+  const want = { ...GAME_DEFAULTS, ...(state.bomb[s.roomId] ? BOMB_ON : {}), ...(state.noSeven[s.roomId] ? { sevenDeuceBounty: 0 } : {}) }; // (what's been switched on the page stays)
   try {
     let now = await roomConfigs(s), r = null;
     if (now && !has(now, want)) {
@@ -513,23 +514,28 @@ async function setUpRoom(s) {
   } finally { s.settingUp = false; }
 }
 
-// Bomb pots on or off, from the next hand (PokerNow holds a change made mid-hand until then). state.bomb keeps the game that
-// was on (room → gM), for turning them off. Doing the same job twice changes nothing the second time.
-async function setBomb(job) {
-  const s = socks.get(job.gameId), url = `/games/${job.roomId}/update_game`;
+// Bomb pots, PLO or the 7-2 bounty on or off, from the next hand (PokerNow holds a change made mid-hand until then). state.bomb
+// keeps the game that was on (room → gM), for turning bomb pots off; PLO or hold'em ends them. state.noSeven: rooms with the
+// bounty off, for setUpRoom. Doing the same job twice changes nothing the second time.
+async function setGame(job) {
+  const s = socks.get(job.gameId), url = `/games/${job.roomId}/update_game`, room = job.roomId;
   for (let i = 0; i < 100 && s?.settingUp; i++) await sleep(200); // (update_game takes the whole form, so one at a time)
   const read = async () => (await roomConfigs(job)) || (await sleep(800), roomConfigs(job)) || (await sleep(2500), roomConfigs(job)); // (it turns away a few requests in quick succession)
   const cur = await read();
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
-  const was = state.bomb[job.roomId] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM, want = job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
+  const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
+  const want = job.kind === "seven" ? { sevenDeuceBounty: job.on ? SEVEN : 0 }
+    : job.kind === "plo" ? { ...BOMB_OFF, gM: job.on ? "omaha" : "th" }
+    : job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
   if (!has(cur, want)) {
     const r = await pnPost(url, { ...cur, ...want }, job);
-    if (!r.ok) { log("bomb", job.gameId, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160)); return { ok: false, error: `PokerNow didn't change the game${r.status ? ` (${r.status})` : ""} — try again` }; }
+    if (!r.ok) { log(job.kind, job.gameId, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160)); return { ok: false, error: `PokerNow didn't change the game${r.status ? ` (${r.status})` : ""} — try again` }; }
     const now = await read(); // (can't be read back: PokerNow did say yes)
     if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
   }
-  if (job.on) state.bomb[job.roomId] = was; else delete state.bomb[job.roomId];
-  for (const k of Object.keys(state.bomb).slice(0, -100)) delete state.bomb[k];
+  if (job.kind === "seven") { if (job.on) delete state.noSeven[room]; else state.noSeven[room] = true; }
+  else if (job.kind === "bomb" && job.on) state.bomb[room] = was; else delete state.bomb[room];
+  for (const m of [state.bomb, state.noSeven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
   return { ok: true };
 }
 
@@ -618,14 +624,16 @@ async function doStack(job) {
 
 // The page's switches, kicks and stacks, each on its own (a stack waits for its hand to end): do it, and say how it went. A job
 // that comes again while it's on is left alone; one that comes again after changes nothing (a stack isn't changed twice).
-const ASKED = { bomb: setBomb, pause: setPause, kick: doKick, stack: doStack };
+const ASKED = { bomb: setGame, plo: setGame, seven: setGame, pause: setPause, kick: doKick, stack: doStack };
 const running = new Map(); // the job → its promise
-// A table's pause goes on once the one before it is done, so the last tap wins; the same for bomb pots.
-const lastOf = (kind, gameId) => [...running.values()].filter((x) => x.kind === kind && x.gameId === gameId).pop()?.done;
+// A table's pause goes on once the one before it is done, so the last tap wins; the same for the ones that change the
+// room's settings, among themselves (each sends PokerNow's whole form).
+const GAME_KINDS = ["bomb", "plo", "seven"];
+const lastOf = (kinds, gameId) => [...running.values()].filter((x) => kinds.includes(x.kind) && x.gameId === gameId).pop()?.done;
 function startJob(job, run) {
   const id = `${job.kind}:${job[`${job.kind}Id`]}`;
   if (running.has(id)) return;
-  const before = ["bomb", "pause"].includes(job.kind) ? lastOf(job.kind, job.gameId) : null;
+  const before = GAME_KINDS.includes(job.kind) ? lastOf(GAME_KINDS, job.gameId) : job.kind === "pause" ? lastOf(["pause"], job.gameId) : null;
   const done = (before ? before.then(() => run(job)) : run(job)).catch((e) => log(job.kind, job.gameId, "error:", e.message)).finally(() => running.delete(id));
   running.set(id, { kind: job.kind, gameId: job.gameId, done });
   done.then(flushReports);
@@ -649,7 +657,7 @@ async function runAsked(job) {
 // `shuffle` ({ gameId: minutes }, read live) sets another number for one game, or 0 for never. PokerNow has no timed shuffle of
 // its own, only the host's Shuffle Seats button, and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats
 // (RS), Start Game. (A restart draws a new dealer and forgives missed blinds.) `stopping` is saved, so a bot restarted
-// halfway still deals again. A stop the host made is left alone. The page's Shuffle switch (noShuffle) turns it off for a table.
+// halfway still deals again. A stop the host made is left alone.
 const SHUFFLE_MIN = 30;
 function shuffleEvery(gameId) {
   try {
@@ -686,7 +694,7 @@ function shuffleTick(s) {
   const st = s.state, now = Date.now();
   if (!st || s.ws?.readyState !== 1) return;
   let h = state.shuffle[s.roomId];
-  const min = s.noShuffle ? 0 : shuffleEvery(s.gameId);
+  const min = shuffleEvery(s.gameId);
   if (!min && !h?.stopping) { if (h) h.last = now; return; } // (switched on again: from the next mark, not one that's just gone by)
   if (!h) {
     if (st.status !== "inProgress") return; // nothing before the first hand
@@ -706,7 +714,6 @@ function shuffleTick(s) {
   if (st.status === "waiting") {
     if (s.shuffling) return;
     if (!s.shuffledAt) {
-      if (s.noShuffle) { s.shuffledAt = now; return; } // switched off since the stop: just deal again
       s.shuffling = true;
       shuffleSeats(s).catch((e) => log("shuffle", s.gameId, "error:", e.message)).finally(() => { s.shuffling = false; s.shuffledAt = Date.now(); });
       return;

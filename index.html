@@ -2230,7 +2230,7 @@ async function load(quiet) {
   } catch {
     loadFailed = true;
   }
-  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState), games.map((g) => [bombState(g), pauseState(g), kicksOf(g).length])]); // (these run out of time by themselves)
+  const sig = JSON.stringify([board, games, profiles, loadFailed, games.map(pnTopupState), games.map((g) => [bombState(g), ploState(g), sevenState(g), pauseState(g), kicksOf(g).length])]); // (these run out of time by themselves)
   if (quiet && (sig === lastSig || touching)) return syncCashouts();
   lastSig = sig;
   render();
@@ -3869,11 +3869,15 @@ function settleTopup() {
 }
 // What an admin does at an online table (Admin on), all in the ⋯ sheet (hostMenu). The bot does it on PokerNow and the server
 // says how it went: g.pnPause and g.pnPaused (Store.pnPause), g.pnBomb (every hand a 5 BB PLO bomb pot, or the game that was
-// on, from the next hand), g.noShuffle (the seat shuffles every 30 minutes), g.pnKicks (Store.pnKick); g.pnStacks (Store.pnStack)
+// on, from the next hand), g.pnPlo (PLO with no bomb pot), g.pnSeven (the 7-2 bounty, on unless it's switched off), g.pnKicks (Store.pnKick); g.pnStacks (Store.pnStack)
 // from a player's own sheet (whoSheet).
 const pnSwitches = (g) => !!pin && !!(g.online && g.room && g.pnBot && !g.archived);
 const asked = (x) => { const t = x && (x.cents && x.pnId && Date.now() - x.at < 10.5 * 60e3 ? x : topupNow(x)); return { pend: !!t && !t.done && !t.err, err: t?.err }; }; // (the bot gets as long as it does for a top-up; a stack waits for its hand to end)
-const bombState = (g) => { const a = asked(g.pnBomb); return { ...a, on: !!g.pnBomb && g.pnBomb.on === !a.err }; };
+const swState = (x, or = false) => { const a = asked(x); return { ...a, on: x ? x.on === !a.err : or }; };
+// Bomb pots and plain PLO are one or the other: PLO on its way ends the bomb pots, and with bomb pots on PLO's switch is off.
+const bombState = (g) => { const b = swState(g.pnBomb), p = swState(g.pnPlo); return { ...b, on: b.on && !(p.pend && p.on) }; };
+const ploState = (g) => { const p = swState(g.pnPlo); return { ...p, on: p.on && !bombState(g).on }; };
+const sevenState = (g) => swState(g.pnSeven, true);
 const pauseState = (g) => { const a = asked(g.pnPause); return { ...a, on: a.pend ? g.pnPause.on : !!g.pnPaused }; };
 // Who's being kicked, and for a minute after (the ledger sync still has them there): a kick is only the once, they can sit down again.
 const kicksOf = (g) => (g.pnKicks || []).map(topupNow).filter((k) => !k.err && !(k.done && Date.now() - k.done > 60e3));
@@ -3914,7 +3918,7 @@ function settlePn() {
 }
 // While the bot has something to answer, a request waits at the server for it (GET games?until=), so it's here as soon as it's in.
 // The refresh every couple of seconds below is only for when that request fails.
-const pnWaits = () => games.flatMap((g) => [...(g.pnTopups || []), ...(pnSwitches(g) ? [g.pnPause, g.pnBomb, ...(g.pnKicks || []), ...(g.pnStacks || [])] : [])]).filter((x) => x?.id && asked(x).pend).map((x) => x.id);
+const pnWaits = () => games.flatMap((g) => [...(g.pnTopups || []), ...(pnSwitches(g) ? [g.pnPause, g.pnBomb, g.pnPlo, g.pnSeven, ...(g.pnKicks || []), ...(g.pnStacks || [])] : [])]).filter((x) => x?.id && asked(x).pend).map((x) => x.id);
 let pnLine = null;
 async function pnListen() {
   pnLine?.abort();
@@ -3935,15 +3939,17 @@ async function pnListen() {
 const PNSW = {
   pause: (g) => { const on = !pauseState(g).on; return pnAsk(g, { pnPause: on }, { flip: { pnPause: { on, at: Date.now() } }, state: pauseState, doing: on ? "Pausing…" : "Resuming…", did: on ? "Paused ✓" : "Playing again ✓", no: on ? "Not paused" : "Still paused" }); },
   bomb: (g) => { const on = !bombState(g).on; return pnAsk(g, { pnBomb: on }, { flip: { pnBomb: { on, at: Date.now() } }, state: bombState, doing: `Turning bomb pots ${on ? "on" : "off"}…`, did: on ? "PLO bomb pots, 5 BB, from the next hand ✓" : "Bomb pots off from the next hand ✓", no: "Bomb pots didn't change" }); },
-  shuffle: (g) => { const on = !!g.noShuffle; return pnAsk(g, { pnShuffle: on }, { flip: { noShuffle: !on }, state: () => ({}), doing: "Saving…", did: on ? "Seats shuffle every 30 min ✓" : "Seats won't shuffle ✓" }); },
+  plo: (g) => { const on = !ploState(g).on; return pnAsk(g, { pnPlo: on }, { flip: { pnPlo: { on, at: Date.now() } }, state: ploState, doing: `Switching to ${on ? "PLO" : "hold'em"}…`, did: on ? "PLO, no bomb pots, from the next hand ✓" : "Hold'em from the next hand ✓", no: "The game didn't change" }); },
+  seven: (g) => { const on = !sevenState(g).on; return pnAsk(g, { pnSeven: on }, { flip: { pnSeven: { on, at: Date.now() } }, state: sevenState, doing: `Turning the 7-2 game ${on ? "on" : "off"}…`, did: `7-2 game ${on ? "on" : "off"} from the next hand ✓`, no: "The 7-2 game didn't change" }); },
 };
 function pnSwitchRows(g) {
   if (!pnSwitches(g)) return "";
-  const p = pauseState(g), b = bombState(g);
+  const p = pauseState(g), b = bombState(g), o = ploState(g), v = sevenState(g), going = (x) => (x.on ? "Turning on…" : "Turning off…");
   const row = (k, label, note, on, pend) => `<button type="button" class="tsbtn tline sw" role="switch" aria-checked="${on}" data-k="${k}"${pend ? " disabled" : ""}><span class="tl"><b>${label}</b><small>${note}</small></span><i></i></button>`;
   return row("pause", "Pause", p.pend ? (p.on ? "Pausing…" : "Resuming…") : p.on ? "Paused" : "Stops the clock now", p.on, p.pend)
-    + row("bomb", "Bomb pots", b.pend ? (b.on ? "Turning on…" : "Turning off…") : "PLO, 5 BB, every hand", b.on, b.pend)
-    + row("shuffle", "Shuffle", "New seats every 30 min", !g.noShuffle);
+    + row("plo", "PLO", o.pend ? going(o) : "Every hand, no bomb pot", o.on, o.pend || b.pend)
+    + row("bomb", "Bomb pots", b.pend ? going(b) : "PLO, 5 BB, every hand", b.on, b.pend || o.pend)
+    + row("seven", "7-2 game", v.pend ? going(v) : "Win with 7-2, everyone pays you", v.on, v.pend);
 }
 // p: { id, name, chips } from atPokerNow. PokerNow lets anyone with the link watch, so it's the seat they lose.
 async function kick(g, p) {
@@ -4168,7 +4174,7 @@ function drawGameCard(g, solo = false) {
       pin ? `<button type="button" class="more" data-g="${g.id}" data-menu aria-label="Admin options for this game">⋯</button>` : ""}</span></div>
     ${g.online && !over ? roomRow(g) : ""}
     ${g.online && over ? pnTopupRow(g) : ""}
-    <p class="count">${count}${late && !over ? ` · ${late} late` : ""}${g.online && !over ? `${g.pnPaused ? " · Paused" : ""}${g.pnBomb?.done && bombState(g).on ? " · Bomb pots" : ""}` : ""}</p>
+    <p class="count">${count}${late && !over ? ` · ${late} late` : ""}${g.online && !over ? `${g.pnPaused ? " · Paused" : ""}${g.pnBomb?.done && bombState(g).on ? " · Bomb pots" : g.pnPlo?.done && ploState(g).on ? " · PLO" : ""}` : ""}</p>
     ${seated.length ? `<div class="pills">${(on || played.length ? seated : [...seated].sort(byArrival(g))).map((r) => pill(r)).join("")}</div>` : '<p class="none">No one yet.</p>'}
     ${stackLine ? `<p class="also">${stackLine}</p>` : ""}
     ${g.pnHost && g.online && !over ? `<p class="also warn">${esc(g.pnHost)} is the PokerNow host, so nobody new gets let in by itself. ${esc(g.pnHost)} can give it back: Options › Players › the usual host › Transfer Game Ownership.</p>` : ""}
