@@ -65,8 +65,8 @@ function loadState() {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
       setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {},
-      shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, shuffle: {} }; }
+      shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {}, chatAt: s.chatAt && typeof s.chatAt === "object" ? s.chatAt : {} };
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, shuffle: {}, chatAt: {} }; }
 }
 const state = loadState();
 let stop = false;
@@ -341,7 +341,7 @@ function chatCommand(message) {
 }
 function onChat(s, payload) {
   const lines = (Array.isArray(payload) ? payload : [payload]).map((x) => ({ ...x, at: +new Date(x?.at) })).filter((x) => x.at > 0).sort((a, b) => a.at - b.at);
-  const since = s.chatAt;
+  const since = s.chatAt ?? state.chatAt[s.roomId]; // (state: as the bot before this one left it, so what's typed during a restart counts)
   s.chatAt = Math.max(since || 0, ...lines.map((x) => x.at));
   if (since === undefined) return;
   for (const x of lines) {
@@ -992,6 +992,9 @@ while (!stop) {
   for (let t = 0; t < wait && !stop; t += 200) await sleep(Math.min(200, wait - t));
 }
 await Promise.race([lastRoom, sleep(15000)]); // a room being made is saved before going
+for (const s of socks.values()) if (s.chatAt) state.chatAt[s.roomId] = s.chatAt;
+for (const k of Object.keys(state.chatAt).slice(0, -100)) delete state.chatAt[k];
+saveState();
 stop = true; clearInterval(ticking); // (or it would connect to the rooms again, and never be gone)
 for (const s of socks.values()) closeSock(s);
 try { browser?.close?.(); } catch {}
