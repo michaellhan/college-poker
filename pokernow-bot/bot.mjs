@@ -12,7 +12,7 @@
 //            counts it as a buy-in.
 //   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
 //   - plo, seven: its PLO switch (PLO with no bomb pot, or hold'em) and its 7-2 game switch, the same way.
-//   - pause: the page's Pause switch: PokerNow's own pause, or on again.
+//   - pause: the page's Pause switch: PokerNow's own pause, or on again. Anyone typing "spause" in the table's chat does the same.
 //   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
 //            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
 //   - kick:  take someone out of their seat (remove_player). While that's under way their seat requests are turned down (reject_player),
@@ -316,7 +316,26 @@ function onSock(s, d) {
     if ("uP" in payload && s.state) s.state.uP = payload.uP === "<D>" ? undefined : payload.uP;
     if ("requestedAddOns" in payload) { s.state = s.state || { players: {} }; s.state.requestedAddOns = payload.requestedAddOns; acceptPending(s); }
     if (Date.now() - s.rupAt > 2000) { s.rupAt = Date.now(); try { s.ws?.send('42["action",{"type":"RUP"}]'); } catch {} }
-  } else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
+  } else if (ev === "newChatMessage" || ev === "cH") onChat(s, payload);
+  else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
+}
+// "spause" on its own in the table's chat, from anyone there: pauses the table, or if it's paused, goes on. PokerNow sends the
+// chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while the line was
+// down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.) Two people typing it at once meant the same thing, so it's taken once.
+const SPAUSE = /^\W*spause\W*$/i, SPAUSE_ONCE = 1500, SPAUSE_OLD = 30000;
+function onChat(s, payload) {
+  const lines = (Array.isArray(payload) ? payload : [payload]).map((x) => ({ ...x, at: +new Date(x?.at) })).filter((x) => x.at > 0).sort((a, b) => a.at - b.at);
+  const since = s.chatAt;
+  s.chatAt = Math.max(since || 0, ...lines.map((x) => x.at));
+  if (since === undefined) return;
+  for (const x of lines) {
+    if (x.at <= since || !SPAUSE.test(String(x.message || "")) || Date.now() - x.at > SPAUSE_OLD || x.at - (s.spausedAt || 0) < SPAUSE_ONCE) continue;
+    s.spausedAt = x.at;
+    startJob({ kind: "pause", gameId: s.gameId, pauseId: `chat${x.at}` }, async (job) => {
+      const on = !s.state?.uP, r = await setPause({ ...job, on });
+      log("spause", s.gameId, x.playerName || x.playerID || "", r.ok ? (on ? "paused" : "on again") : `failed: ${r.error}`);
+    });
+  }
 }
 // Being kicked on the site: by PokerNow player, by nickname (another device), or because the site knows them by name (denied).
 const nickKey = (x) => String(x || "").trim().toLowerCase();
@@ -471,8 +490,8 @@ async function roomConfigs(s) {
   const r = await pnFetch(`/games/${s.roomId}/current_or_next_configs`, s);
   try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; }
 }
-const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v || (v === 0 && !c[k])); // (a bounty of 0 may read back as none)
-const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // the page's 7-2 switch: this, or none
+const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v || (v === null && !c[k]));
+const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // the page's 7-2 switch: this, or none (null: PokerNow refuses 0)
 // The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
 const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
@@ -498,7 +517,7 @@ function checkOwner(s) {
 async function setUpRoom(s) {
   if (state.setUp[s.roomId] === SETUP_SIG || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
-  const want = { ...GAME_DEFAULTS, ...(state.bomb[s.roomId] ? BOMB_ON : {}), ...(state.noSeven[s.roomId] ? { sevenDeuceBounty: 0 } : {}) }; // (what's been switched on the page stays)
+  const want = { ...GAME_DEFAULTS, ...(state.bomb[s.roomId] ? BOMB_ON : {}), ...(state.noSeven[s.roomId] ? { sevenDeuceBounty: null } : {}) }; // (what's been switched on the page stays)
   try {
     let now = await roomConfigs(s), r = null;
     if (now && !has(now, want)) {
@@ -524,7 +543,7 @@ async function setGame(job) {
   const cur = await read();
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
-  const want = job.kind === "seven" ? { sevenDeuceBounty: job.on ? SEVEN : 0 }
+  const want = job.kind === "seven" ? { sevenDeuceBounty: job.on ? SEVEN : null }
     : job.kind === "plo" ? { ...BOMB_OFF, gM: job.on ? "omaha" : "th" }
     : job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
   if (!has(cur, want)) {

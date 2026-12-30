@@ -45,6 +45,7 @@ at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a s
   bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.
   A change made on PokerNow itself doesn't move the switch.
 - **Pause** — the **Pause** switch (same place) pauses the table (`UP`) and starts it again (`UR`). The bot tells the site whether the table is paused, so a pause made on PokerNow shows there too. No seat shuffle while paused.
+- **spause** — anyone who types `spause` on its own in the table's chat pauses the table, and typing it again starts it. Two within 1.5 seconds count as one.
 - **Set stack** — on a player's own sheet (tap their name with Admin on). PokerNow's own Set goes in its ledger as a "reset", so the bot adds or removes the difference (`update_player`), worked out once the hand is over (`gT[1]` is 5 while the result shows). It counts as bought in or cashed out, like any chips added or removed there.
 - **Kick** — **Kick someone** (same place) takes a player off the table with `remove_player`, after the hand if one is on. Only the once: after that they can ask for a seat again like anyone. PokerNow won't remove a room's owner, the account the bot is signed in with, so for them the bot taps their own **Leave Seat** (`QNH`).
 - **Rebuys** — with PokerNow's Allow Rebuy on (it is by default), a busted player's Rebuy request waits for the owner's
