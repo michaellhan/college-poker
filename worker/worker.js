@@ -962,7 +962,7 @@ export class Store extends DurableObject {
     if (!room && g.room) g.pnAuto = { gone: g.pnBot ? g.room : g.pnAuto?.gone || g.room, ...(g.pnAuto?.lost ? { lost: g.pnAuto.lost } : {}) };
     if (room) g.room = room; else delete g.room;
     // A different room (or none) is no longer the bot's room: it has no host session for it and can't top anyone up there.
-    if (!room || changed) { roomUnplayed(g); delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPlo; delete g.pnSeven; delete g.pnPause; delete g.pnPaused; delete g.pnHost; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
+    if (!room || changed) { roomUnplayed(g); delete g.pnMap; delete g.pnSync; delete g.pnBot; delete g.pnHolds; delete g.pnTaken; delete g.pnAsked; delete g.pnBomb; delete g.pnPlo; delete g.pnSeven; delete g.pnPause; delete g.pnPaused; delete g.pnMode; delete g.pnHost; delete g.pnKicks; delete g.pnStacks; await this.#dropHost(id); }
     const games = await this.#save(all);
     if (first) this.ctx.waitUntil(this.#roomUp(g, games, as).catch((e) => console.error("room alert", e)));
     return { games };
@@ -1333,6 +1333,7 @@ export class Store extends DurableObject {
   // next. Anyone else asking waits in PokerNow's queue meanwhile, and someone the site knows who asks while the table's
   // full goes on the waitlist here by themselves. With nobody in line, anyone may take a free seat.
   // Someone kicked (pnKick) never gets a seat or a place in line, whatever device or nickname they come back with.
+  // admins: the ids of players there who are admins here (they may kick from PokerNow's chat).
   // → { ok, gate: false } (let everyone in, as before) or { ok, gate: true, allow: [PokerNow player ids to let in now] }, with
   // deny: [the ones asking who were kicked] at a table that has any.
   async pnTable(r) {
@@ -1341,13 +1342,15 @@ export class Store extends DurableObject {
     const its = pokerNowId(g.room) === r.roomId && !g.archived, outs = its ? kicked(g) : [], gated = its && pnGated(g) && now < endMs(g);
     let changed = false;
     if (its && typeof r.paused === "boolean" && !!g.pnPaused !== r.paused) { changed = true; if (r.paused) g.pnPaused = true; else delete g.pnPaused; }
+    // What's being dealt there (bomb pots or PLO every hand), whoever changed it: the chat's commands, or the host on PokerNow.
+    const mode = ["bomb", "plo"].includes(r.mode) ? r.mode : "";
+    if (its && typeof r.mode === "string" && (g.pnMode || "") !== mode) { changed = true; if (mode) g.pnMode = mode; else delete g.pnMode; }
     // PokerNow has someone else as the room's owner: nobody gets let in or topped up till they give it back, so the site's owner hears.
     if (its && g.pnBot && typeof r.host === "string" && (g.pnHost || "") !== r.host.slice(0, 60)) {
       const lost = r.host && !g.pnHost;
       changed = true; if (r.host) g.pnHost = r.host.slice(0, 60); else delete g.pnHost;
       if (lost && this.env.OWNER) this.ctx.waitUntil(this.#alert([this.env.OWNER.toLowerCase()], { title: `PokerNow made ${g.pnHost} the host`, body: `The bot can't let people in or add chips. ${g.pnHost} can give it back: Options, Players, ${this.env.OWNER}, Transfer Game Ownership.`, tag: "host-" + g.id, url: `/${gameSlug(g, all)}` }).catch((e) => console.error("host alert", e)));
     }
-    if (!gated && !outs.length) { if (changed) await this.#save(all); return { ok: true, gate: false }; }
     const players = (Array.isArray(r.players) ? r.players.slice(0, 60) : [])
       .filter((p) => p && typeof p.id === "string" && p.id && p.id.length < 40)
       .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name.slice(0, 60) : "", status: typeof p.status === "string" ? p.status : "" }));
@@ -1355,11 +1358,15 @@ export class Store extends DurableObject {
     const same = (a, b) => samePerson(people, a, b, accounts);
     const canon = (raw) => { const f = findPerson(people, raw, {}, accounts); return f.p ? f.p.name : (g.rsvps.find((x) => same(x.name, raw))?.name || capName(raw.trim())); };
     const who = (p) => matchPokerNow({ id: p.id, names: p.name ? [p.name] : [] }, g, people, accounts, mem, same, canon).name || null;
+    // who may kick from the table's chat: the site's admins there, by the names their PokerNow players are linked to
+    const chiefs = its ? accounts.filter((a) => a.admin && a.status === "approved") : [];
+    const admins = chiefs.length ? players.filter((p) => { const n = who(p); return n && chiefs.some((a) => same(a.name, n)); }).map((p) => p.id) : [];
+    if (!gated && !outs.length) { if (changed) await this.#save(all); return { ok: true, gate: false, admins }; }
     const sat = players.filter((p) => p.status === "inGame" || p.status === "waitingNextGameToEnter");
     const isOut = (name) => outs.some((k) => k.name && same(k.name, name));
     const out = keptOut(g), nicks = out.nicks.map((n) => n.toLowerCase()), requests = players.filter((p) => p.status === "requestedGameIngress");
     const deny = outs.length ? requests.filter((p) => { const n = who(p); return out.ids.includes(p.id) || nicks.includes(p.name.trim().toLowerCase()) || (n && isOut(n)); }).map((p) => p.id) : [];
-    if (!gated) { if (changed) await this.#save(all); return { ok: true, gate: false, deny }; }
+    if (!gated) { if (changed) await this.#save(all); return { ok: true, gate: false, deny, admins }; }
     const asking = requests.filter((p) => !deny.includes(p.id));
     const satNames = sat.map(who).filter(Boolean), seated = (name) => satNames.some((n) => same(n, name));
     const rowOf = (name) => g.rsvps.find((x) => same(x.name, name));
@@ -1433,7 +1440,7 @@ export class Store extends DurableObject {
       if (refilled.length) this.ctx.waitUntil(this.#alert(refilled.map(lc), { title: "The table filled up again", body: "The seat held for you was taken back. You keep your place on the waitlist and get the next one.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
       if (told.length || missed.length || moved.length || refilled.length) console.log("seat line", g.id, told.length ? `held for ${told.join(", ")}` : "", missed.length ? `missed: ${missed.join(", ")}` : "", moved.length ? `to the back: ${moved.join(", ")}` : "", refilled.length ? `seat filled again: ${refilled.join(", ")}` : "");
     }
-    return { ok: true, gate: true, allow, seats: Math.min(g.seats, PN_SEATS_MAX), ...(outs.length ? { deny } : {}) };
+    return { ok: true, gate: true, allow, admins, seats: Math.min(g.seats, PN_SEATS_MAX), ...(outs.length ? { deny } : {}) };
   }
   // Corrects what PokerNow's ledger says for one person in a game (g.pnSync.adj, see applyPokerNow): { gameId, name,
   // buyIn, buyOut } in cents, added to the ledger's numbers. It replaces the person's last correction, so sending it twice
@@ -2489,7 +2496,7 @@ function keepTable(game, was, gone) {
   const { settled, hand, ...rest } = game;
   return { ...rest, rsvps: [...rsvps, ...joined], ...(was.settled ? { settled: was.settled } : {}), ...(was.hand ? { hand: was.hand } : {}),
     ...(was.room && game.online ? { room: was.room } : {}), ...(was.pnMap && game.online ? { pnMap: was.pnMap } : {}), ...(was.pnSync && game.online ? { pnSync: was.pnSync } : {}),
-    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.pnPlo && game.online ? { pnPlo: was.pnPlo } : {}), ...(was.pnSeven && game.online ? { pnSeven: was.pnSeven } : {}), ...(was.pnPause && game.online ? { pnPause: was.pnPause } : {}), ...(was.pnPaused && game.online ? { pnPaused: true } : {}), ...(was.pnHost && game.online ? { pnHost: was.pnHost } : {}), ...(was.pnKicks && game.online ? { pnKicks: was.pnKicks } : {}), ...(was.pnStacks && game.online ? { pnStacks: was.pnStacks } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
+    ...(was.pnBot && game.online ? { pnBot: true } : {}), ...(was.pnAuto && game.online && !(was.pnAuto.err && startMs(was) !== startMs(game)) ? { pnAuto: was.pnAuto } : {}), ...(was.pnTopups && game.online ? { pnTopups: was.pnTopups } : {}), ...(was.pnBomb && game.online ? { pnBomb: was.pnBomb } : {}), ...(was.pnPlo && game.online ? { pnPlo: was.pnPlo } : {}), ...(was.pnSeven && game.online ? { pnSeven: was.pnSeven } : {}), ...(was.pnPause && game.online ? { pnPause: was.pnPause } : {}), ...(was.pnPaused && game.online ? { pnPaused: true } : {}), ...(was.pnMode && game.online ? { pnMode: was.pnMode } : {}), ...(was.pnHost && game.online ? { pnHost: was.pnHost } : {}), ...(was.pnKicks && game.online ? { pnKicks: was.pnKicks } : {}), ...(was.pnStacks && game.online ? { pnStacks: was.pnStacks } : {}), ...(was.pnHolds && game.online ? { pnHolds: was.pnHolds } : {}), ...(was.pnTaken !== undefined && game.online ? { pnTaken: was.pnTaken } : {}), ...(was.pnAsked && game.online ? { pnAsked: was.pnAsked } : {}), ...(was.stacks ? { stacks: was.stacks } : {}), ...(was.added ? { added: was.added } : {}) };
 }
 // One row for someone moved to a table they already have a row on: what they did at both, or (with
 // nothing at one) the other. Not paid out any more: the banker goes over it again.
@@ -3822,6 +3829,7 @@ function gameChanges(a, b) {
     if (bombOn(o) !== bombOn(g)) rows.push(`bomb pots ${bombOn(g) ? "on" : "off"}`);
     if (ploOn(o) !== ploOn(g)) rows.push(`PLO ${ploOn(g) ? "on" : "off"}`);
     if (sevenOn(o) !== sevenOn(g)) rows.push(`7-2 bounty ${sevenOn(g) ? "on" : "off"}`);
+    if ((o.pnMode || "") !== (g.pnMode || "")) rows.push(`PokerNow: ${{ bomb: "bomb pots", plo: "PLO" }[g.pnMode] || "hold'em"}`);
     if (pauseOn(o) !== pauseOn(g)) rows.push(pauseOn(g) ? "paused" : "resumed");
     for (const k of g.pnKicks || []) if (!(o.pnKicks || []).some((x) => x.id === k.id)) rows.push(`kicked ${kickName(k)} off PokerNow`);
     for (const x of g.pnStacks || []) if (!(o.pnStacks || []).some((y) => y.id === x.id)) rows.push(`set ${x.name || "a player"}'s PokerNow stack to ${dollars(x.cents)}`);

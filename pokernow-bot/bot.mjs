@@ -12,7 +12,7 @@
 //            counts it as a buy-in.
 //   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
 //   - plo, seven: its PLO switch (PLO with no bomb pot, or hold'em) and its 7-2 game switch, the same way.
-//   - pause: the page's Pause switch: PokerNow's own pause, or on again. Anyone can type "spause" and "upause" in the table's chat too.
+//   - pause: the page's Pause switch: PokerNow's own pause, or on again. The table's chat has commands for these too (chatCommand).
 //   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
 //            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
 //   - kick:  take someone out of their seat (remove_player). While that's under way their seat requests are turned down (reject_player),
@@ -308,7 +308,7 @@ function onSock(s, d) {
   try { [ev, payload] = JSON.parse(d.slice(2)); } catch { return; }
   // The hand as of now, for doStack: a change has only what changed, "<D>" for what's gone.
   const now = ev === "registered" ? payload?.gameState : ev === "rup" || ev === "gC" ? payload : null;
-  if (now) { if (ev !== "gC" || !s.hand) s.hand = {}; for (const k of ["status", "gT"]) if (k in now) s.hand[k] = now[k]; }
+  if (now) { if (ev !== "gC" || !s.hand) s.hand = {}; for (const k of ["status", "gT", "gN"]) if (k in now) s.hand[k] = now[k]; }
   if (ev === "registered" && payload?.gameState) { s.state = payload.gameState; s.me = payload.currentPlayer?.id || ""; acceptPending(s); maybeStart(s); }
   else if (ev === "rup" && payload) { s.state = payload; acceptPending(s); maybeStart(s); }
   else if (ev === "gC" && payload) {
@@ -319,23 +319,60 @@ function onSock(s, d) {
   } else if (ev === "newChatMessage" || ev === "cH") onChat(s, payload);
   else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
-// "spause" on its own in the table's chat, from anyone there, pauses the table, and "upause" goes on. PokerNow sends the
-// chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while the line was
-// down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
-const CHAT_PAUSE = /^\W*([su])pause\W*$/i, CHAT_OLD = 30000;
+// Commands typed in the table's chat, each a message of its own (listed on the site's Rules page):
+//   spause, upause          pause, go on: anyone in the room
+//   somaha, komaha          PLO, or back to hold'em; sbomb, kbomb: bomb pots on or off; t72: the 7-2 bounty the other way;
+//   sshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   kick NAME               off the table after this hand: the site's admins, as far as it knows who's who, and the room's owner
+// PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
+// the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
+const CHAT_OLD = 30000;
+function chatCommand(message) {
+  const raw = String(message || "").trim(), t = raw.toLowerCase().replace(/^\W+|\W+$/g, "");
+  let m;
+  if ((m = /^([su])pause$/.exec(t))) return { kind: "pause", on: m[1] === "s" };
+  if ((m = /^([sk])omaha$/.exec(t))) return { kind: "plo", on: m[1] === "s" };
+  if ((m = /^([sk])bomb$/.exec(t))) return { kind: "bomb", on: m[1] === "s" };
+  if (t === "t72") return { kind: "seven" }; // (no `on`: the other way from what it is)
+  if (t === "sshuffle") return { kind: "shuffle" };
+  if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
+  if ((m = /^kick\s+(\S.*)$/i.exec(raw))) return { kind: "kick", name: m[1] }; // (a nickname can end in "!")
+  return null;
+}
 function onChat(s, payload) {
   const lines = (Array.isArray(payload) ? payload : [payload]).map((x) => ({ ...x, at: +new Date(x?.at) })).filter((x) => x.at > 0).sort((a, b) => a.at - b.at);
   const since = s.chatAt;
   s.chatAt = Math.max(since || 0, ...lines.map((x) => x.at));
   if (since === undefined) return;
   for (const x of lines) {
-    const cmd = CHAT_PAUSE.exec(String(x.message || ""))?.[1].toLowerCase();
-    if (!cmd || x.at <= since || Date.now() - x.at > CHAT_OLD) continue;
-    startJob({ kind: "pause", gameId: s.gameId, pauseId: `chat${x.at}` }, async (job) => {
-      const on = cmd === "s", r = await setPause({ ...job, on });
-      log(`${cmd}pause`, s.gameId, x.playerName || x.playerID || "", r.ok ? (on ? "paused" : "on again") : `failed: ${r.error}`);
-    });
+    const cmd = chatCommand(x.message);
+    if (cmd && x.at > since && Date.now() - x.at <= CHAT_OLD) runChat(s, x, cmd);
   }
+}
+function runChat(s, x, cmd) {
+  const by = x.playerName || x.playerID || "", said = (...t) => log("chat", s.gameId, `${by}: ${cmd.kind}`, ...t);
+  const admin = !!x.playerID && (x.playerID === s.state?.ownerID || !!s.admins?.has(x.playerID));
+  if (cmd.kind !== "pause" && !admin && (cmd.kind === "kick" || !seated(s.state?.players?.[x.playerID]))) return said(cmd.kind === "kick" ? "not an admin" : "not at the table");
+  if (cmd.kind === "shuffle") return said(startShuffle(s) ? "after this hand" : "not now");
+  if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, x.playerID, cmd.chips)); // (a job, so new code waits for it)
+  let ids;
+  if (cmd.kind === "kick") {
+    const p = findPlayer(s, cmd.name);
+    if (!p) return said(`nobody, or more than one, called ${cmd.name.slice(0, 40)}`);
+    ids = [p.id];
+  }
+  const id = `chat${x.at}`;
+  startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, ids, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
+    const r = await ASKED[job.kind](job);
+    saveState(); // (which game was on, for kbomb)
+    said(ids ? s.state?.players?.[ids[0]]?.name || ids[0] : "", r.ok ? (r.on ?? job.on) === undefined ? "done" : (r.on ?? job.on) ? "on" : "off" : `failed: ${r.error}`);
+  });
+}
+// Somebody at the table by nickname: the whole of it, else the start of just one (three letters or more).
+function findPlayer(s, name) {
+  const want = nickKey(name), at = Object.values(s.state?.players || {}).filter(seated);
+  const whole = at.filter((p) => nickKey(p.name) === want), start = want.length >= 3 ? at.filter((p) => nickKey(p.name).startsWith(want)) : [];
+  return whole.length === 1 ? whole[0] : !whole.length && start.length === 1 ? start[0] : null;
 }
 // Being kicked on the site: by PokerNow player, by nickname (another device), or because the site knows them by name (denied).
 const nickKey = (x) => String(x || "").trim().toLowerCase();
@@ -391,12 +428,14 @@ function tablePlayers(s) {
   return Object.values(s.state?.players || {}).filter((p) => p?.id && SEAT_STATUSES.has(p.status))
     .map((p) => ({ id: p.id, name: typeof p.name === "string" ? p.name : "", status: p.status }));
 }
+// What's being dealt, for the site's card: every hand a bomb pot, plain PLO, or neither.
+const modeOf = (st) => (st.bombPot && Number(st.bombPotProbability) >= 100 ? "bomb" : st.gM === "omaha" ? "plo" : "");
 const asking = (s, id) => s.state?.players?.[id]?.status === "requestedGameIngress";
 function reportTable(s, force = false) {
   if (!s.state) return;
   const players = tablePlayers(s), now = Date.now();
-  const other = otherOwner(s), paused = !!s.state.uP; // (PokerNow keeps when it was paused; nothing while it isn't)
-  const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",") + (paused ? " paused" : "") + (other ? ` owner ${other}` : "");
+  const other = otherOwner(s), paused = !!s.state.uP, mode = modeOf(s.state); // (PokerNow keeps when it was paused; nothing while it isn't)
+  const sig = players.map((p) => `${p.id}:${p.status}`).sort().join(",") + (paused ? " paused" : "") + ` ${mode}` + (other ? ` owner ${other}` : "");
   if (s.tableBusy) { if (sig !== s.tableSig || players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id))) s.tableAgain = true; return; }
   // (somebody who left and asked again makes the same table as last time, but it's a new request)
   const fresh = players.some((p) => p.status === "requestedGameIngress" && !s.asked.has(p.id));
@@ -406,12 +445,13 @@ function reportTable(s, force = false) {
   if (wait > 0) { clearTimeout(s.tableTimer); s.tableTimer = setTimeout(() => reportTable(s), wait); return; }
   s.tableBusy = true; s.tableAt = now; s.tableSig = sig; s.tableAgain = false;
   s.asked = new Set(players.filter((p) => p.status === "requestedGameIngress").map((p) => p.id));
-  api("/api/pn/report", { method: "POST", signal: AbortSignal.timeout(6000), body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused } : {}), ...(s.me && s.state.ownerID ? { host: other } : {}) }) })
+  api("/api/pn/report", { method: "POST", signal: AbortSignal.timeout(6000), body: JSON.stringify({ kind: "table", gameId: s.gameId, roomId: s.roomId, players, ...(s.state.status ? { paused, mode } : {}), ...(s.me && s.state.ownerID ? { host: other } : {}) }) })
     .then(({ res, data }) => (res.ok && data?.ok ? data : null), () => null)
     .then((out) => {
       const waiting = tablePlayers(s).filter((p) => p.status === "requestedGameIngress");
       if (out) {
         s.denied = new Set(Array.isArray(out.deny) ? out.deny : []);
+        s.admins = new Set(Array.isArray(out.admins) ? out.admins : []); // may kick from the chat
         s.gate = { gate: !!out.gate, allow: new Set(Array.isArray(out.allow) ? out.allow : []), at: Date.now() };
         s.seats = Number.isInteger(out.seats) && out.seats > 0 ? out.seats : 0; // a smaller table deals once it's full
         maybeStart(s);
@@ -543,7 +583,8 @@ async function setGame(job) {
   const cur = await read();
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
-  const want = job.kind === "seven" ? { sevenDeuceBounty: job.on ? SEVEN : null }
+  const on = job.on ?? !cur.sevenDeuceBounty; // (t72 in the chat: the other way)
+  const want = job.kind === "seven" ? { sevenDeuceBounty: on ? SEVEN : null }
     : job.kind === "plo" ? { ...BOMB_OFF, gM: job.on ? "omaha" : "th" }
     : job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
   if (!has(cur, want)) {
@@ -552,10 +593,10 @@ async function setGame(job) {
     const now = await read(); // (can't be read back: PokerNow did say yes)
     if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
   }
-  if (job.kind === "seven") { if (job.on) delete state.noSeven[room]; else state.noSeven[room] = true; }
+  if (job.kind === "seven") { if (on) delete state.noSeven[room]; else state.noSeven[room] = true; }
   else if (job.kind === "bomb" && job.on) state.bomb[room] = was; else delete state.bomb[room];
   for (const m of [state.bomb, state.noSeven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
-  return { ok: true };
+  return { ok: true, on };
 }
 
 // The page's Pause switch: PokerNow's own pause button (UP; UR to go on), which stops the clock where it is, mid-hand too.
@@ -621,6 +662,28 @@ async function doKick(job) {
 // (gT[1], the street, is 5 while the result shows, for 3 to 6 seconds), or at once with no hand on or for someone who isn't in it.
 const HAND_OVER = 5, STACK_MS = 9.5 * 60e3;
 const newestStack = new Map(); // room:player → the last change asked for: an older one still waiting gives way to it
+// room:player → the hand their chips were last changed in: PokerNow keeps one change a player till the next hand, so another waits for it
+const changedIn = new Map(), changing = new Set(); // (changing: one is being put in right now)
+const oneIn = (key, hand) => changing.has(key) || (hand?.status === "inProgress" && hand.gN != null && changedIn.get(key) === hand.gN);
+const chipsWait = (key, p, hand) => oneIn(key, hand) || (hand.status === "inProgress" && hand.gT?.[1] !== HAND_OVER && p.status !== "waitingNextGameToEnter");
+// Adds chips to a player's stack, or takes them off (by < 0). PokerNow turns some requests down when several come at once, as they do when a
+// hand ends: asked again a few times, unless there was no answer at all (it may have gone in). With no hand on, done once the new stack shows.
+async function changeChips(job, p, by) {
+  const key = `${job.roomId}:${p.id}`, at = () => socks.get(job.gameId), hand = at()?.hand;
+  changing.add(key); changedIn.set(key, hand?.gN);
+  try {
+    let r;
+    for (let i = 0; i < 4; i++) {
+      if (i) await sleep(400 * i + Math.random() * 300);
+      r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: Math.abs(by), stackChangeMode: by > 0 ? "add" : "remove" }, job);
+      if (r.ok || !([403, 429].includes(r.status) || r.status >= 500)) break;
+    }
+    if (!r.ok && r.status) changedIn.delete(key);
+    const s = at();
+    if (r.ok && s?.hand?.status !== "inProgress") for (let i = 0; i < 30 && at()?.state?.players?.[p.id]?.stack === p.stack; i++) { if (i % 5 === 0) { s.rupAt = Date.now(); act(s, { type: "RUP" }); } await sleep(100); }
+    return r;
+  } finally { changing.delete(key); }
+}
 async function doStack(job) {
   const key = `${job.roomId}:${job.pnId}`, end = Date.now() + STACK_MS, since = Date.now();
   newestStack.set(key, job.stackId);
@@ -631,14 +694,41 @@ async function doStack(job) {
     if (!st?.players || !hand?.status || s.ws?.readyState !== 1) { if (!s && Date.now() - since > 15000) break; continue; }
     const p = st.players[job.pnId];
     if (!p || !["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status)) return { ok: false, error: "They aren't at the PokerNow table any more" };
-    if (hand.status === "inProgress" && hand.gT?.[1] !== HAND_OVER && p.status !== "waitingNextGameToEnter") continue;
+    if (chipsWait(key, p, hand)) continue;
     const by = job.cents - (p.stack || 0);
     if (!by) return { ok: true };
-    const r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: Math.abs(by), stackChangeMode: by > 0 ? "add" : "remove" }, job);
+    const r = await changeChips(job, p, by);
     log("stack", job.gameId, p.name || p.id, p.stack || 0, "→", job.cents, r.ok ? "ok" : `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     return r.ok ? { ok: true } : { ok: false, error: `PokerNow didn't change the stack${r.status ? ` (${r.status})` : ""} — try again` };
   }
   return { ok: false, error: "The hand didn't end in time — try again" };
+}
+
+// "topup2000" in the chat: chips for whoever typed it, in once the hand is over like a stack above (PokerNow's ledger has them as
+// bought in), up to TOPUP_OVER more than the deepest other stack at the table: past that, as many as fit. More asked for before
+// they're in is added on.
+const TOPUP_OVER = 10000, topping = new Map(); // room:player → { chips } waiting
+async function chatTopup({ gameId, roomId }, id, chips) {
+  const key = `${roomId}:${id}`, end = Date.now() + STACK_MS;
+  if (!(chips > 0)) return;
+  if (topping.has(key)) { topping.get(key).chips += chips; return; }
+  const ask = { chips }; topping.set(key, ask);
+  try {
+    for (; Date.now() < end && !stop; await sleep(50)) {
+      const s = socks.get(gameId), st = s?.state, hand = s?.hand;
+      if (!s || s.roomId !== roomId) return;
+      if (!st?.players || !hand?.status || s.ws?.readyState !== 1) continue;
+      const p = st.players[id];
+      if (!seated(p)) return log("topup", gameId, p?.name || id, "isn't at the table any more");
+      if (chipsWait(key, p, hand)) continue;
+      const deepest = Math.max(0, ...Object.values(st.players).filter((o) => o.id !== id && seated(o)).map((o) => o.stack || 0));
+      const by = Math.min(ask.chips, deepest + TOPUP_OVER - (p.stack || 0));
+      topping.delete(key); // (asked for from here on: a new one, with the next hand)
+      if (by <= 0) return log("topup", gameId, p.name || id, "has", p.stack, "already, the most allowed");
+      const r = await changeChips(s, p, by);
+      return log("topup", gameId, p.name || id, by, "chips from the chat", r.ok ? "added" : `not added (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    }
+  } finally { if (topping.get(key) === ask) topping.delete(key); }
 }
 
 // The page's switches, kicks and stacks, each on its own (a stack waits for its hand to end): do it, and say how it went. A job
@@ -677,7 +767,7 @@ async function runAsked(job) {
 // its own, only the host's Shuffle Seats button, and only in a stopped game, so: Stop after the hand (TSG), Shuffle Seats
 // (RS), Start Game. (A restart draws a new dealer and forgives missed blinds.) `stopping` is saved, so a bot restarted
 // halfway still deals again. A stop the host made is left alone.
-const SHUFFLE_MIN = 30;
+const SHUFFLE_MIN = 30; // (and whenever someone types "sshuffle" in the chat)
 function shuffleEvery(gameId) {
   try {
     const min = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")).shuffle?.[gameId];
@@ -709,6 +799,15 @@ async function shuffleSeats(s) {
   }
   log("shuffle", s.gameId, "SEATS DID NOT MOVE");
 }
+// Stops the game after this hand for a shuffle; shuffleTick does the rest. Not while it's stopped, stopping or paused, or with two playing.
+function startShuffle(s) {
+  const st = s.state, h = (state.shuffle[s.roomId] ||= { last: Date.now() });
+  if (h.stopping || s.ws?.readyState !== 1 || st?.status !== "inProgress" || st.sG || st.uP || Object.values(st.players || {}).filter((p) => p.status === "inGame").length < 3) return false;
+  h.stopping = Date.now(); s.shuffledAt = 0; saveState();
+  act(s, { type: "TSG", decision: true });
+  log("shuffle", s.gameId, "stopping after this hand");
+  return true;
+}
 function shuffleTick(s) {
   const st = s.state, now = Date.now();
   if (!st || s.ws?.readyState !== 1) return;
@@ -723,11 +822,8 @@ function shuffleTick(s) {
     log("shuffle", s.gameId, "every", min, "min");
   }
   if (!h.stopping) {
-    const seated = Object.values(st.players || {}).filter((p) => p.status === "inGame").length;
-    if (st.status !== "inProgress" || st.sG || st.uP || !shuffleDue(h.last, now, min) || seated < 3) return;
-    h.stopping = now; s.shuffledAt = 0; saveState();
-    act(s, { type: "TSG", decision: true });
-    return log("shuffle", s.gameId, "stopping after this hand");
+    if (shuffleDue(h.last, now, min)) startShuffle(s);
+    return;
   }
   if (now - s.rupAt > 3000) { s.rupAt = now; act(s, { type: "RUP" }); }
   if (st.status === "waiting") {
@@ -778,7 +874,11 @@ async function doTopup(job) {
     else return { ok: false, error: "PokerNow didn't let you in — try again in a moment" };
   }
   if (p.status !== "inGame" && p.status !== "waitingNextGameToEnter") return { ok: false, error: "Sit down at the PokerNow table first, then top up" };
-  const r = await pnPost(`/games/${job.roomId}/update_player`, { playerID: p.id, stackChange: job.cents, stackChangeMode: "add" }, job);
+  // one from the chat, or a stack set, is going in with the next hand: after that (the site gives this 90 seconds)
+  const key = `${job.roomId}:${p.id}`, busy = () => oneIn(key, socks.get(job.gameId)?.hand);
+  for (const end = Date.now() + 75000; busy() && Date.now() < end && !stop;) await sleep(100);
+  if (busy()) return { ok: false, error: "Your last chips go in when this hand ends — top up again after that" };
+  const r = await changeChips(job, p, job.cents);
   if (!r.ok) return { ok: false, error: `PokerNow didn't add the chips${r.status ? ` (${r.status})` : ""} — try again` };
   return { ok: true, pnId: p.id };
 }
