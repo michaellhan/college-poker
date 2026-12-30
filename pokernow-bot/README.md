@@ -45,8 +45,8 @@ at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a s
   bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.
   A change made on PokerNow itself doesn't move the switch.
 - **Pause** — the **Pause** switch (same place) pauses the table (`UP`) and starts it again (`UR`). The bot tells the site whether the table is paused, so a pause made on PokerNow shows there too. No seat shuffle while paused.
-- **Chat commands** — the table's chat runs all of these (`chatCommand` and `runChat` in `bot.mjs`): `spause`/`upause` (anyone in the room), `somaha`/`komaha`,
-  `sbomb`/`kbomb`, `t72`, `sshuffle` and `topup2000` (anyone with a seat), `kick NAME` (the site's admins, whose player ids come back from `/api/pn/report`, and the
+- **Chat commands** — the table's chat runs all of these (`chatCommand` and `runChat` in `bot.mjs`): `tpause` (anyone in the room), `tomaha`,
+  `tbomb`, `t72`, `tshuffle` and `topup2000` (anyone with a seat), `kick NAME` (the site's admins, whose player ids come back from `/api/pn/report`, and the
   room's owner). A top-up waits for the hand to end and stops at `TOPUP_OVER` (10,000) more than the deepest other stack; one still waiting when the bot
   restarts is lost, so it has to be typed again. PokerNow keeps one chip change a player per hand, so a second goes in with the next. The switches below are the site's old ones, which its pages no longer show.
 - **Set stack** — on a player's own sheet (tap their name with Admin on). PokerNow's own Set goes in its ledger as a "reset", so the bot adds or removes the difference (`update_player`), worked out once the hand is over (`gT[1]` is 5 while the result shows). It counts as bought in or cashed out, like any chips added or removed there.

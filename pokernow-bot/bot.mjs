@@ -320,9 +320,10 @@ function onSock(s, d) {
   else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
 // Commands typed in the table's chat, each a message of its own (listed on the site's Rules page):
-//   spause, upause          pause, go on: anyone in the room
-//   somaha, komaha          PLO, or back to hold'em; sbomb, kbomb: bomb pots on or off; t72: the 7-2 bounty the other way;
-//   sshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   tpause                  pause, or go on: anyone in the room
+//   tomaha, tbomb, t72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
+//   tshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   (spause/upause, somaha/komaha, sbomb/kbomb and sshuffle, from the first day, still work)
 //   kick NAME, topup2000 NAME   off the table after this hand, or chips for somebody else: the site's admins, as far as it knows who's who, and the room's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
 // the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
@@ -330,11 +331,11 @@ const CHAT_OLD = 30000;
 function chatCommand(message) {
   const raw = String(message || "").trim(), t = raw.toLowerCase().replace(/^\W+|\W+$/g, "");
   let m;
-  if ((m = /^([su])pause$/.exec(t))) return { kind: "pause", on: m[1] === "s" };
-  if ((m = /^([sk])omaha$/.exec(t))) return { kind: "plo", on: m[1] === "s" };
-  if ((m = /^([sk])bomb$/.exec(t))) return { kind: "bomb", on: m[1] === "s" };
-  if (t === "t72") return { kind: "seven" }; // (no `on`: the other way from what it is)
-  if (t === "sshuffle") return { kind: "shuffle" };
+  // (no `on`: the other way from what it is)
+  if ((m = /^([tsu])pause$/.exec(t))) return { kind: "pause", ...(m[1] === "t" ? {} : { on: m[1] === "s" }) };
+  if ((m = /^([tsk])(omaha|bomb)$/.exec(t))) return { kind: m[2] === "bomb" ? "bomb" : "plo", ...(m[1] === "t" ? {} : { on: m[1] === "s" }) };
+  if (t === "t72") return { kind: "seven" };
+  if (t === "tshuffle" || t === "sshuffle") return { kind: "shuffle" };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
   if ((m = /^kick\s+(\S.*)$/i.exec(raw))) return { kind: "kick", name: m[1] }; // (a nickname can end in "!")
@@ -359,6 +360,12 @@ function runChat(s, x, cmd) {
   const by = (x.playerName || x.playerID || "").slice(0, 30), said = (text) => { log("chat", s.gameId, `${by}: ${cmd.kind} →`, text); const now = socks.get(s.gameId); if (now) tell(now, text); };
   const admin = !!x.playerID && (x.playerID === s.state?.ownerID || !!s.admins?.has(x.playerID));
   if (cmd.kind === "kick" && !admin) return said("Only admins can kick");
+  // Two people typing the same toggle at once meant the same thing, so the second doesn't undo the first.
+  if (cmd.on === undefined && TOLD[cmd.kind]) {
+    const last = s.toggled?.[cmd.kind];
+    if (last && last.by !== x.playerID && x.at - last.at < 1500) return;
+    (s.toggled ||= {})[cmd.kind] = { by: x.playerID, at: x.at };
+  }
   let ids, name;
   if (cmd.name) {
     const p = findPlayer(s, cmd.name);
@@ -370,6 +377,7 @@ function runChat(s, x, cmd) {
   if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, ids?.[0] || x.playerID, cmd.chips, name || by, said)); // (a job, so new code waits for it)
   const id = `chat${x.at}`;
   startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, ids, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
+    if (job.kind === "pause") job.on ??= !socks.get(job.gameId)?.state?.uP;
     let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
     saveState(); // (which game was on, for kbomb)
     said(!r.ok ? `Didn't work: ${r.error}` : ids ? `${name} is out${s.state?.status === "inProgress" ? " after this hand" : ""}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1]);
@@ -590,10 +598,10 @@ async function setGame(job) {
   const cur = await read();
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
-  const on = job.on ?? !cur.sevenDeuceBounty; // (t72 in the chat: the other way)
+  const on = job.on ?? !{ seven: cur.sevenDeuceBounty, plo: cur.gM === "omaha" && !cur.bombPot, bomb: cur.bombPot }[job.kind]; // (a toggle in the chat: the other way)
   const want = job.kind === "seven" ? { sevenDeuceBounty: on ? SEVEN : null }
-    : job.kind === "plo" ? { ...BOMB_OFF, gM: job.on ? "omaha" : "th" }
-    : job.on ? BOMB_ON : { ...BOMB_OFF, gM: was };
+    : job.kind === "plo" ? { ...BOMB_OFF, gM: on ? "omaha" : "th" }
+    : on ? BOMB_ON : { ...BOMB_OFF, gM: was };
   if (!has(cur, want)) {
     const r = await pnPost(url, { ...cur, ...want }, job);
     if (!r.ok) { log(job.kind, job.gameId, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160)); return { ok: false, error: `PokerNow didn't change the game${r.status ? ` (${r.status})` : ""} — try again` }; }
@@ -601,7 +609,7 @@ async function setGame(job) {
     if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
   }
   if (job.kind === "seven") { if (on) delete state.noSeven[room]; else state.noSeven[room] = true; }
-  else if (job.kind === "bomb" && job.on) state.bomb[room] = was; else delete state.bomb[room];
+  else if (job.kind === "bomb" && on) state.bomb[room] = was; else delete state.bomb[room];
   for (const m of [state.bomb, state.noSeven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
   return { ok: true, on };
 }
