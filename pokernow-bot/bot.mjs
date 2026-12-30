@@ -320,16 +320,16 @@ function onSock(s, d) {
   else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
 // Commands typed in the table's chat, each a message of its own (listed on the site's Rules page):
-//   tpause                  pause, or go on: anyone in the room
-//   tomaha, tbomb, t72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
-//   tshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
-//   (spause/upause, somaha/komaha, sbomb/kbomb and sshuffle, from the first day, still work)
-//   kick NAME, unkick NAME, topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
+//   !pause                  pause, or go on: anyone in the room
+//   !omaha, !bomb, !72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
+//   !shuffle, !topup2000    a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   (the first day's tpause, tomaha, tbomb, t72 and tshuffle, spause/upause, somaha/komaha, sbomb/kbomb and sshuffle still work, and topup and kick without the !)
+//   !kick NAME, !unkick NAME, !topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
 // the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
 const CHAT_OLD = 30000;
 function chatCommand(message) {
-  const raw = String(message || "").trim(), t = raw.toLowerCase().replace(/^\W+|\W+$/g, "");
+  const raw = String(message || "").trim().replace(/^!\s*(?=(pause|omaha|bomb|72|shuffle)\W*$)/i, "t").replace(/^!\s*un(?=pause\W*$)/i, "u").replace(/^!\s*(?=topup|kick|unkick)/i, ""), t = raw.toLowerCase().replace(/^\W+|\W+$/g, "");
   let m;
   // (no `on`: the other way from what it is)
   if ((m = /^([tsu])pause$/.exec(t))) return { kind: "pause", ...(m[1] === "t" ? {} : { on: m[1] === "s" }) };
@@ -390,14 +390,14 @@ function runChat(s, x, cmd) {
     said(!r.ok ? `Didn't work: ${r.error}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1] + (r.each ? `: ${count(r.each)} each` : ""));
   });
 }
-// "kick ann" in the chat. PokerNow can't take a kick back once it's asked for, so it's only asked when the hand is over: until then
-// "unkick ann" calls it off.
+// "!kick ann" in the chat. PokerNow can't take a kick back once it's asked for, so it's only asked when the hand is over: until then
+// "!unkick ann" calls it off.
 const kicking = new Map(); // room:player → the kick waiting
 async function chatKick({ gameId, roomId }, id, name, said) {
   const key = `${roomId}:${id}`, me = {}, end = Date.now() + STACK_MS;
   const again = kicking.has(key); if (!again) kicking.set(key, me);
   const over = () => { const h = socks.get(gameId)?.hand; return !!h?.status && (h.status !== "inProgress" || h.gT?.[1] === HAND_OVER); };
-  if (again || !over()) said(`${name} is out after this hand. To undo: unkick ${name}`);
+  if (again || !over()) said(`${name} is out after this hand. To undo: !unkick ${name}`);
   if (again) return;
   const waited = !over();
   while (!over() && kicking.get(key) === me && Date.now() < end && !stop) await sleep(50);
@@ -759,7 +759,7 @@ async function doStack(job) {
   return { ok: false, error: "The hand didn't end in time — try again" };
 }
 
-// "topup2000" in the chat: chips for whoever typed it, in once the hand is over like a stack above (PokerNow's ledger has them as
+// "!topup2000" in the chat: chips for whoever typed it, in once the hand is over like a stack above (PokerNow's ledger has them as
 // bought in), up to TOPUP_OVER more than the deepest other stack at the table: past that, as many as fit. More asked for before
 // they're in is added on.
 const TOPUP_OVER = 10000, topping = new Map(); // room:player → { chips } waiting
