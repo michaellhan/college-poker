@@ -582,16 +582,17 @@ function sevenFor(s, bb) {
   const mid = (at[(n - 1) >> 1] + at[n >> 1]) / 2;
   return Math.min(1000, Math.max(10, Math.round((3 * bb * Math.sqrt(mid / (100 * bb))) / 10) * 10));
 }
+const bbOf = (s, cur) => cur?.bS?.[0]?.[1] || s?.state?.bigBlind; // (the settings have the blinds as bS: [[small, big, …]], the room as bigBlind)
 const farOff = (each, had) => !!each && Math.abs(each - had) >= had / 5;
 async function sizeSeven(s) {
   const room = s.roomId, h = s.hand, now = Date.now();
   if (state.setUp[room] !== SETUP_SIG || state.noSeven[room] || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sevenAt || 0)) return;
   if (!h?.status || (h.status === "inProgress" && h.gT?.[1] !== HAND_OVER)) return;
   const had = state.seven[room] ?? SEVEN;
-  if (s.bb && !farOff(sevenFor(s, s.bb), had)) return;
+  if (bbOf(s) && !farOff(sevenFor(s, bbOf(s)), had)) return;
   s.settingUp = true; s.sevenAt = now + 60e3;
   try {
-    const cur = await roomConfigs(s), each = cur && sevenFor(s, (s.bb = cur.bigBlind));
+    const cur = await roomConfigs(s), each = cur && sevenFor(s, bbOf(s, cur));
     if (!cur) return;
     if (cur.sevenDeuceBounty !== had) { s.sevenAt = now + SEVEN_EVERY; return; } // the host's own amount stays
     if (!farOff(each, had)) { s.sevenAt = 0; return; }
@@ -654,7 +655,7 @@ async function setGame(job) {
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
   const on = job.on ?? !{ seven: cur.sevenDeuceBounty, plo: cur.gM === "omaha" && !cur.bombPot, bomb: cur.bombPot }[job.kind]; // (a toggle in the chat: the other way)
-  const each = job.kind === "seven" && on ? cur.sevenDeuceBounty || sevenFor(s, cur.bigBlind) || SEVEN : null; // (on already: as it is)
+  const each = job.kind === "seven" && on ? cur.sevenDeuceBounty || sevenFor(s, bbOf(s, cur)) || SEVEN : null; // (on already: as it is)
   const want = job.kind === "seven" ? { sevenDeuceBounty: each }
     : job.kind === "plo" ? { ...BOMB_OFF, gM: on ? "omaha" : "th" }
     : on ? BOMB_ON : { ...BOMB_OFF, gM: was };
