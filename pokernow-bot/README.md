@@ -25,7 +25,7 @@ at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a s
   A game that stopped because the table thinned out starts again once 4 are seated; one the host stopped with 4 or more still
   seated stays stopped. One game never gets two rooms: a repeated job gets the room already made (`made` in `state.json`).
   A room taken off its game gets replaced by a new one. So does one PokerNow has given to another player (the bot can't run a room it doesn't own), if no hand's been dealt, up to three times a game.
-- **Settings** — once per room, the bot sets: 7-2 bounty of 60 chips from each player (needs PokerNow Plus on the
+- **Settings** — once per room, the bot sets: 7-2 bounty of 60 chips from each player, which then goes with the stacks (`sevenFor`: 3 BB at 100 BB deep, growing with the square root of the middle stack; said in the chat when it changes; an amount the host types stays) (needs PokerNow Plus on the
   signed-in account), UTG straddle, rabbit hunting, asking players to run it twice, 10s to act with a 5s time bank, double board on bomb pots only, rebuys on, and bomb pots off
   (preset to 5 BB).
   What the host changes after that stays. To change the defaults, put them all under `"game"` in `config.json`, by
@@ -39,7 +39,7 @@ at most, `?hold=1`), so a switch tapped on the page is done in a fraction of a s
 - **Top-ups** — when a player taps **Top up** on the game page, the Worker queues it; the bot adds the chips to that
   player's stack on PokerNow (`update_player`, Add) with the room's host session, and the site counts it as a buy-in
   once the bot says they're in.
-- **PLO** and **7-2 game** — two more switches there: PLO with no bomb pot (it ends bomb pots; off is hold'em), and the 7-2 bounty at 60 or off. Off stays off when the settings go on again.
+- **PLO** and **7-2 game** — two more switches there: PLO with no bomb pot (it ends bomb pots; off is hold'em), and the 7-2 bounty on, sized from the stacks, or off. Off stays off when the settings go on again.
 - **Bomb pots** — the **Bomb pots** switch under ⋯ on the game's card (Admin on) sets the room to Pot Limit Omaha Hi with bomb pots on 100% of
   hands at 5 BB (`gM`, `bombPot`, `bombPotProbability`, `bombPotBBQty` in `update_game`), from the next hand; with double board on
   bomb pots only, that's two boards every hand. Switching it off puts back the game that was on (`bomb` in `state.json`), usually hold'em.

@@ -64,9 +64,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {},
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {}, seven: s.seven && typeof s.seven === "object" ? s.seven : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {}, chatAt: s.chatAt && typeof s.chatAt === "object" ? s.chatAt : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, shuffle: {}, chatAt: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, seven: {}, shuffle: {}, chatAt: {} }; }
 }
 const state = loadState();
 let stop = false;
@@ -289,7 +289,7 @@ function roomsTick() {
     maybeStart(s); // the start's grace period ends between socket messages
     reportTable(s); // a held seat's time runs out between socket messages
     checkOwner(s);
-    if (s.state) setUpRoom(s).catch((e) => log("settings", s.gameId, "error:", e.message));
+    if (s.state) setUpRoom(s).then(() => sizeSeven(s)).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
 const ticking = setInterval(roomsTick, 1000);
@@ -387,7 +387,7 @@ function runChat(s, x, cmd) {
     if (job.kind === "pause") job.on ??= !socks.get(job.gameId)?.state?.uP;
     let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
     saveState(); // (which game was on, for kbomb)
-    said(!r.ok ? `Didn't work: ${r.error}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1]);
+    said(!r.ok ? `Didn't work: ${r.error}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1] + (r.each ? `: ${count(r.each)} each` : ""));
   });
 }
 // "kick ann" in the chat. PokerNow can't take a kick back once it's asked for, so it's only asked when the hand is over: until then
@@ -571,7 +571,37 @@ async function roomConfigs(s) {
   try { return r.ok ? JSON.parse(r.text) : null; } catch { return null; }
 }
 const has = (c, want) => !!c && Object.entries(want).every(([k, v]) => c[k] === v || (v === null && !c[k]));
-const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // the page's 7-2 switch: this, or none (null: PokerNow refuses 0)
+const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // what a room starts with (off is null: PokerNow refuses 0)
+// The 7-2 bounty goes with the stacks: 3 big blinds with 100 on the table, growing with the square root of the middle stack
+// (400 deep: 6, 1,600 deep: 12), so it's still worth something deep and not the whole game. To the nearest 10; PokerNow takes up to 1,000.
+// Looked at between hands, when every chip is in a stack, and changed when it's a fifth out or more, at most every five minutes.
+const SEVEN_EVERY = 5 * 60e3;
+function sevenFor(s, bb) {
+  const at = Object.values(s?.state?.players || {}).filter((p) => seated(p) && p.stack > 0).map((p) => p.stack).sort((a, b) => a - b), n = at.length;
+  if (!(bb > 0) || n < 2) return null;
+  const mid = (at[(n - 1) >> 1] + at[n >> 1]) / 2;
+  return Math.min(1000, Math.max(10, Math.round((3 * bb * Math.sqrt(mid / (100 * bb))) / 10) * 10));
+}
+const farOff = (each, had) => !!each && Math.abs(each - had) >= had / 5;
+async function sizeSeven(s) {
+  const room = s.roomId, h = s.hand, now = Date.now();
+  if (state.setUp[room] !== SETUP_SIG || state.noSeven[room] || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sevenAt || 0)) return;
+  if (!h?.status || (h.status === "inProgress" && h.gT?.[1] !== HAND_OVER)) return;
+  const had = state.seven[room] ?? SEVEN;
+  if (s.bb && !farOff(sevenFor(s, s.bb), had)) return;
+  s.settingUp = true; s.sevenAt = now + 60e3;
+  try {
+    const cur = await roomConfigs(s), each = cur && sevenFor(s, (s.bb = cur.bigBlind));
+    if (!cur) return;
+    if (cur.sevenDeuceBounty !== had) { s.sevenAt = now + SEVEN_EVERY; return; } // the host's own amount stays
+    if (!farOff(each, had)) { s.sevenAt = 0; return; }
+    const r = await pnPost(`/games/${room}/update_game`, { ...cur, sevenDeuceBounty: each }, s);
+    log("seven", s.gameId, had, "→", each, r.ok ? "ok" : `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    if (!r.ok) return;
+    state.seven[room] = each; s.sevenAt = now + SEVEN_EVERY; saveState();
+    const live = socks.get(s.gameId); if (live) tell(live, `72 now pays ${count(each)} each, to go with the stacks`);
+  } finally { s.settingUp = false; }
+}
 // The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
 const BOMB_ON = { gM: "omaha", bombPot: true, bombPotProbability: 100, bombPotBBQty: 5 };
 const BOMB_OFF = { gM: "th", bombPot: false, bombPotProbability: 5, bombPotBBQty: 5 };
@@ -597,7 +627,7 @@ function checkOwner(s) {
 async function setUpRoom(s) {
   if (state.setUp[s.roomId] === SETUP_SIG || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || Date.now() < s.setUpAt || s.setUpTries >= SETUP_TRIES) return;
   s.settingUp = true; s.setUpAt = Date.now() + SETUP_EVERY; s.setUpTries++;
-  const want = { ...GAME_DEFAULTS, ...(state.bomb[s.roomId] ? BOMB_ON : {}), ...(state.noSeven[s.roomId] ? { sevenDeuceBounty: null } : {}) }; // (what's been switched on the page stays)
+  const want = { ...GAME_DEFAULTS, ...(state.bomb[s.roomId] ? BOMB_ON : {}), sevenDeuceBounty: state.noSeven[s.roomId] ? null : state.seven[s.roomId] ?? SEVEN }; // (what's been switched on the page stays)
   try {
     let now = await roomConfigs(s), r = null;
     if (now && !has(now, want)) {
@@ -624,7 +654,8 @@ async function setGame(job) {
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
   const on = job.on ?? !{ seven: cur.sevenDeuceBounty, plo: cur.gM === "omaha" && !cur.bombPot, bomb: cur.bombPot }[job.kind]; // (a toggle in the chat: the other way)
-  const want = job.kind === "seven" ? { sevenDeuceBounty: on ? SEVEN : null }
+  const each = job.kind === "seven" && on ? cur.sevenDeuceBounty || sevenFor(s, cur.bigBlind) || SEVEN : null; // (on already: as it is)
+  const want = job.kind === "seven" ? { sevenDeuceBounty: each }
     : job.kind === "plo" ? { ...BOMB_OFF, gM: on ? "omaha" : "th" }
     : on ? BOMB_ON : { ...BOMB_OFF, gM: was };
   if (!has(cur, want)) {
@@ -633,10 +664,10 @@ async function setGame(job) {
     const now = await read(); // (can't be read back: PokerNow did say yes)
     if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
   }
-  if (job.kind === "seven") { if (on) delete state.noSeven[room]; else state.noSeven[room] = true; }
+  if (job.kind === "seven") { if (on) { delete state.noSeven[room]; if (!cur.sevenDeuceBounty) state.seven[room] = each; } else state.noSeven[room] = true; }
   else if (job.kind === "bomb" && on) state.bomb[room] = was; else delete state.bomb[room];
-  for (const m of [state.bomb, state.noSeven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
-  return { ok: true, on };
+  for (const m of [state.bomb, state.noSeven, state.seven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
+  return { ok: true, on, ...(each ? { each } : {}) };
 }
 
 // The page's Pause switch: PokerNow's own pause button (UP; UR to go on), which stops the clock where it is, mid-hand too.
