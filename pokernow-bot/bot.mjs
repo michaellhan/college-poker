@@ -324,7 +324,7 @@ function onSock(s, d) {
 //   tomaha, tbomb, t72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
 //   tshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
 //   (spause/upause, somaha/komaha, sbomb/kbomb and sshuffle, from the first day, still work)
-//   kick NAME, topup2000 NAME   off the table after this hand, or chips for somebody else: the site's admins, as far as it knows who's who, and the room's owner
+//   kick NAME, unkick NAME, topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
 // the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
 const CHAT_OLD = 30000;
@@ -338,7 +338,7 @@ function chatCommand(message) {
   if (t === "tshuffle" || t === "sshuffle") return { kind: "shuffle" };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
-  if ((m = /^kick\s+(\S.*)$/i.exec(raw))) return { kind: "kick", name: m[1] }; // (a nickname can end in "!")
+  if ((m = /^(un)?kick\s+(\S.*)$/i.exec(raw))) return { kind: m[1] ? "unkick" : "kick", name: m[2] }; // (a nickname can end in "!")
   return null;
 }
 function onChat(s, payload) {
@@ -358,8 +358,8 @@ const TOLD = { pause: ["Game paused", "Game unpaused"], plo: ["PLO on from the n
 // Every command gets an answer in the chat right after: what was done, or why not.
 function runChat(s, x, cmd) {
   const by = (x.playerName || x.playerID || "").slice(0, 30), said = (text) => { log("chat", s.gameId, `${by}: ${cmd.kind} →`, text); const now = socks.get(s.gameId); if (now) tell(now, text); };
-  const admin = !!x.playerID && (x.playerID === s.state?.ownerID || !!s.admins?.has(x.playerID));
-  if (cmd.kind === "kick" && !admin) return said("Only admins can kick");
+  const listed = !!x.playerID && (x.playerID === s.me || !!s.admins?.has(x.playerID)), admin = listed || (!!x.playerID && x.playerID === s.state?.ownerID); // (s.me: the site's owner, whose account the bot is signed in with)
+  if (["kick", "unkick"].includes(cmd.kind) && !listed) return said("Only admins can kick");
   // Two people typing the same toggle at once meant the same thing, so the second doesn't undo the first.
   if (cmd.on === undefined && TOLD[cmd.kind]) {
     const last = s.toggled?.[cmd.kind];
@@ -368,24 +368,48 @@ function runChat(s, x, cmd) {
   }
   let ids, name;
   if (cmd.name) {
-    const p = findPlayer(s, cmd.name);
+    const p = cmd.kind === "unkick" ? findPlayer(s, cmd.name, (o) => kicking.has(`${s.roomId}:${o.id}`)) : findPlayer(s, cmd.name);
     if (cmd.kind === "topup" && !admin && p?.id !== x.playerID) return said("Only admins can top up others");
+    if (!p && cmd.kind === "unkick") {
+      const here = Object.values(s.state?.players || {}).find((o) => seated(o) && nickKey(o.name) === nickKey(cmd.name));
+      return said(here ? `${here.name} isn't being kicked` : `${cmd.name.slice(0, 30)} can just sit back down`); // (out already, and free to come back)
+    }
     if (!p) return said(`Can't tell who "${cmd.name.slice(0, 30)}" is. Type their whole nickname`);
     ids = [p.id]; name = (p.name || p.id).slice(0, 30);
   } else if (cmd.kind !== "pause" && !seated(s.state?.players?.[x.playerID]) && (!admin || cmd.kind === "topup")) return said(`${by}, sit down first`);
+  if (cmd.kind === "unkick") { kicking.delete(`${s.roomId}:${ids[0]}`); return said(`${name} stays`); }
+  if (cmd.kind === "kick" && noKick(s, ids[0])) return said(`${name} can't be kicked`);
+  if (cmd.kind === "kick") return startJob({ kind: "kick", kickId: `chat${x.at}`, gameId: s.gameId }, () => chatKick(s, ids[0], name, said));
   if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
   if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, ids?.[0] || x.playerID, cmd.chips, name || by, said)); // (a job, so new code waits for it)
   const id = `chat${x.at}`;
-  startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, ids, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
+  startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
     if (job.kind === "pause") job.on ??= !socks.get(job.gameId)?.state?.uP;
     let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
     saveState(); // (which game was on, for kbomb)
-    said(!r.ok ? `Didn't work: ${r.error}` : ids ? `${name} is out${s.state?.status === "inProgress" ? " after this hand" : ""}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1]);
+    said(!r.ok ? `Didn't work: ${r.error}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1]);
   });
 }
+// "kick ann" in the chat. PokerNow can't take a kick back once it's asked for, so it's only asked when the hand is over: until then
+// "unkick ann" calls it off.
+const kicking = new Map(); // room:player → the kick waiting
+async function chatKick({ gameId, roomId }, id, name, said) {
+  const key = `${roomId}:${id}`, me = {}, end = Date.now() + STACK_MS;
+  const again = kicking.has(key); if (!again) kicking.set(key, me);
+  const over = () => { const h = socks.get(gameId)?.hand; return !!h?.status && (h.status !== "inProgress" || h.gT?.[1] === HAND_OVER); };
+  if (again || !over()) said(`${name} is out after this hand. To undo: unkick ${name}`);
+  if (again) return;
+  const waited = !over();
+  while (!over() && kicking.get(key) === me && Date.now() < end && !stop) await sleep(50);
+  if (kicking.get(key) !== me || stop) return;
+  const s = socks.get(gameId);
+  const r = s && over() ? await doKick({ gameId, roomId, ids: [id], npt: s.npt, apt: s.apt, socketPass: s.socketPass }) : { ok: false, error: "the hand didn't end in time" };
+  kicking.delete(key);
+  if (!r.ok) said(`Didn't work: ${r.error}`); else if (!waited) said(`${name} is out`);
+}
 // Somebody at the table by nickname: the whole of it, else the start of just one (three letters or more).
-function findPlayer(s, name) {
-  const want = nickKey(name), at = Object.values(s.state?.players || {}).filter(seated);
+function findPlayer(s, name, which = seated) {
+  const want = nickKey(name), at = Object.values(s.state?.players || {}).filter(which);
   const whole = at.filter((p) => nickKey(p.name) === want), start = want.length >= 3 ? at.filter((p) => nickKey(p.name).startsWith(want)) : [];
   return whole.length === 1 ? whole[0] : !whole.length && start.length === 1 ? start[0] : null;
 }
@@ -467,6 +491,7 @@ function reportTable(s, force = false) {
       if (out) {
         s.denied = new Set(Array.isArray(out.deny) ? out.deny : []);
         s.admins = new Set(Array.isArray(out.admins) ? out.admins : []); // may kick from the chat
+        s.owners = new Set(Array.isArray(out.owners) ? out.owners : []); // never kicked
         s.gate = { gate: !!out.gate, allow: new Set(Array.isArray(out.allow) ? out.allow : []), at: Date.now() };
         s.seats = Number.isInteger(out.seats) && out.seats > 0 ? out.seats : 0; // a smaller table deals once it's full
         maybeStart(s);
@@ -631,21 +656,9 @@ async function setPause(job) {
   return { ok: false, error: `PokerNow didn't ${job.on ? "pause" : "go on"} — try again` };
 }
 
-// The room's owner is the PokerNow account the bot is signed in with, whose player may be at the table too. PokerNow lets nobody
-// remove an owner, but the bot can tap their own Leave Seat (QNH): check/fold till the hand's end, then out and cashed out,
-// and they're still the owner, so the bot hosts on. qNH on the player says it's taken.
+// Nobody kicks the site's owner: the PokerNow account the bot is signed in with, and any player of theirs the site knows.
+const noKick = (s, id) => !!s && (id === s.me || !!s.owners?.has(id));
 const seated = (p) => !!p && ["inGame", "standingUp", "waitingNextGameToEnter"].includes(p.status);
-const canLeave = (p) => !!p && ["inGame", "standingUp"].includes(p.status) && !p.qNH; // (just sitting down: once they're in)
-async function ownerLeaves(s, id) {
-  const p = () => s.state?.players?.[id];
-  for (let i = 0; i < 120; i++) {
-    if (s.state?.status && !canLeave(p())) return true;
-    if (i % 30 === 0) act(s, { type: "QNH" });
-    if (i % 4 === 1) { s.rupAt = Date.now(); act(s, { type: "RUP" }); }
-    await sleep(50);
-  }
-  return false;
-}
 // Kicked on the page: out of their seat, after the hand if one's on (PokerNow cashes them out with what they have then). Not
 // there any more is fine too. Only the once: they can ask for a seat again after.
 async function doKick(job) {
@@ -654,13 +667,8 @@ async function doKick(job) {
   for (const p of (job.ids || []).map((id) => st?.players?.[id]).filter(Boolean)) {
     const asks = p.status === "requestedGameIngress";
     if (!asks && !seated(p)) continue; // watching, or leaving already
-    if (p.id === st.ownerID) {
-      const s = socks.get(job.gameId);
-      if (!s || s.me !== p.id || s.ws?.readyState !== 1) return { ok: false, error: "They own the PokerNow room, so PokerNow won't let them be kicked" };
-      if (!(await ownerLeaves(s, p.id))) return { ok: false, error: "PokerNow didn't take them off — try again" };
-      log("kick", job.gameId, p.name || p.id, "(owner)", st.status === "inProgress" ? "leaves after this hand" : "off the table");
-      continue;
-    }
+    if (noKick(socks.get(job.gameId), p.id)) return { ok: false, error: `${p.name || "They"} can't be kicked` };
+    if (p.id === st.ownerID) return { ok: false, error: "They own the PokerNow room, so PokerNow won't let them be kicked" };
     const r = await pnPost(`/games/${job.roomId}/${asks ? "reject_player" : "remove_player"}`, { playerID: p.id }, job);
     if (!r.ok) {
       log("kick", job.gameId, p.name || p.id, p.status, `(${r.status})`, String(r.text || "").replace(/\s+/g, " ").slice(0, 160));

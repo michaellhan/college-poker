@@ -1268,6 +1268,8 @@ export class Store extends DurableObject {
     if (t.error) return t;
     const { all, g } = t, links = g.pnSync?.links || [], l = links.find((x) => x.id === pnId), u = !l && (g.pnSync?.unmatched || []).find((x) => x.id === pnId);
     if (!l && !u) return { error: "They aren't at the PokerNow table", status: 404 };
+    const boss = l && (await this.accounts()).find((x) => x.owner);
+    if (boss && samePerson((await this.board()).people, boss.name, l.name, await this.accounts())) return { error: `${l.name} can't be kicked`, status: 403 };
     if (kicked(g).some((k) => k.ids.includes(pnId))) return { games: all };
     const them = l ? links.filter((x) => x.name === l.name) : [u];
     const nicks = [...new Set(them.map((x) => x.nick || x.name).filter((n) => !genericNick(n)))];
@@ -1333,7 +1335,7 @@ export class Store extends DurableObject {
   // next. Anyone else asking waits in PokerNow's queue meanwhile, and someone the site knows who asks while the table's
   // full goes on the waitlist here by themselves. With nobody in line, anyone may take a free seat.
   // Someone kicked (pnKick) never gets a seat or a place in line, whatever device or nickname they come back with.
-  // admins: the ids of players there who are admins here (they may kick from PokerNow's chat).
+  // admins: the ids of players there who are admins here (they may kick from PokerNow's chat); owners: the owner's, never kicked.
   // → { ok, gate: false } (let everyone in, as before) or { ok, gate: true, allow: [PokerNow player ids to let in now] }, with
   // deny: [the ones asking who were kicked] at a table that has any.
   async pnTable(r) {
@@ -1358,15 +1360,19 @@ export class Store extends DurableObject {
     const same = (a, b) => samePerson(people, a, b, accounts);
     const canon = (raw) => { const f = findPerson(people, raw, {}, accounts); return f.p ? f.p.name : (g.rsvps.find((x) => same(x.name, raw))?.name || capName(raw.trim())); };
     const who = (p) => matchPokerNow({ id: p.id, names: p.name ? [p.name] : [] }, g, people, accounts, mem, same, canon).name || null;
-    // who may kick from the table's chat: the site's admins there, by the names their PokerNow players are linked to
+    // Who may kick from the table's chat: the site's admins there; and the site's owner, whom nobody can. A nickname isn't enough, as
+    // anyone could type an admin's: it's the PokerNow player an admin linked to them here, or the first one ever known as them.
     const chiefs = its ? accounts.filter((a) => a.admin && a.status === "approved") : [];
-    const admins = chiefs.length ? players.filter((p) => { const n = who(p); return n && chiefs.some((a) => same(a.name, n)); }).map((p) => p.id) : [];
-    if (!gated && !outs.length) { if (changed) await this.#save(all); return { ok: true, gate: false, admins }; }
+    const proven = (p, name) => !!g.pnMap?.[p.id] || (mem.players[p.id] && same(mem.players[p.id].name, name) && (!mem.players[p.id].auto || Object.keys(mem.players).find((id) => same(mem.players[id].name, name)) === p.id));
+    const chief = (p) => { const n = who(p), a = n && chiefs.find((x) => same(x.name, n)); return a && proven(p, n) ? a : null; };
+    const heads = chiefs.length ? players.map((p) => [p.id, chief(p)]).filter(([, a]) => a) : [];
+    const admins = heads.map(([id]) => id), owners = heads.filter(([, a]) => a.owner).map(([id]) => id);
+    if (!gated && !outs.length) { if (changed) await this.#save(all); return { ok: true, gate: false, admins, owners }; }
     const sat = players.filter((p) => p.status === "inGame" || p.status === "waitingNextGameToEnter");
     const isOut = (name) => outs.some((k) => k.name && same(k.name, name));
     const out = keptOut(g), nicks = out.nicks.map((n) => n.toLowerCase()), requests = players.filter((p) => p.status === "requestedGameIngress");
     const deny = outs.length ? requests.filter((p) => { const n = who(p); return out.ids.includes(p.id) || nicks.includes(p.name.trim().toLowerCase()) || (n && isOut(n)); }).map((p) => p.id) : [];
-    if (!gated) { if (changed) await this.#save(all); return { ok: true, gate: false, deny, admins }; }
+    if (!gated) { if (changed) await this.#save(all); return { ok: true, gate: false, deny, admins, owners }; }
     const asking = requests.filter((p) => !deny.includes(p.id));
     const satNames = sat.map(who).filter(Boolean), seated = (name) => satNames.some((n) => same(n, name));
     const rowOf = (name) => g.rsvps.find((x) => same(x.name, name));
@@ -1440,7 +1446,7 @@ export class Store extends DurableObject {
       if (refilled.length) this.ctx.waitUntil(this.#alert(refilled.map(lc), { title: "The table filled up again", body: "The seat held for you was taken back. You keep your place on the waitlist and get the next one.", tag: "seat-" + g.id, url }).catch((e) => console.error("seat alert", e)));
       if (told.length || missed.length || moved.length || refilled.length) console.log("seat line", g.id, told.length ? `held for ${told.join(", ")}` : "", missed.length ? `missed: ${missed.join(", ")}` : "", moved.length ? `to the back: ${moved.join(", ")}` : "", refilled.length ? `seat filled again: ${refilled.join(", ")}` : "");
     }
-    return { ok: true, gate: true, allow, admins, seats: Math.min(g.seats, PN_SEATS_MAX), ...(outs.length ? { deny } : {}) };
+    return { ok: true, gate: true, allow, admins, owners, seats: Math.min(g.seats, PN_SEATS_MAX), ...(outs.length ? { deny } : {}) };
   }
   // Corrects what PokerNow's ledger says for one person in a game (g.pnSync.adj, see applyPokerNow): { gameId, name,
   // buyIn, buyOut } in cents, added to the ledger's numbers. It replaces the person's last correction, so sending it twice
