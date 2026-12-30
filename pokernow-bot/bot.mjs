@@ -12,7 +12,7 @@
 //            counts it as a buy-in.
 //   - bomb:  the page's Bomb pots switch: every hand a 5 BB PLO bomb pot, or back to the game that was on (update_game).
 //   - plo, seven: its PLO switch (PLO with no bomb pot, or hold'em) and its 7-2 game switch, the same way.
-//   - pause: the page's Pause switch: PokerNow's own pause, or on again. Anyone typing "spause" in the table's chat does the same.
+//   - pause: the page's Pause switch: PokerNow's own pause, or on again. Anyone can type "spause" and "upause" in the table's chat too.
 //   - stack: an admin sets what a player has in front of them: the difference is added or taken off once the hand is over
 //            (update_player), so PokerNow's ledger has it as bought in or cashed out and the site's sync agrees.
 //   - kick:  take someone out of their seat (remove_player). While that's under way their seat requests are turned down (reject_player),
@@ -319,21 +319,21 @@ function onSock(s, d) {
   } else if (ev === "newChatMessage" || ev === "cH") onChat(s, payload);
   else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
-// "spause" on its own in the table's chat, from anyone there: pauses the table, or if it's paused, goes on. PokerNow sends the
+// "spause" on its own in the table's chat, from anyone there, pauses the table, and "upause" goes on. PokerNow sends the
 // chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while the line was
-// down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.) Two people typing it at once meant the same thing, so it's taken once.
-const SPAUSE = /^\W*spause\W*$/i, SPAUSE_ONCE = 1500, SPAUSE_OLD = 30000;
+// down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
+const CHAT_PAUSE = /^\W*([su])pause\W*$/i, CHAT_OLD = 30000;
 function onChat(s, payload) {
   const lines = (Array.isArray(payload) ? payload : [payload]).map((x) => ({ ...x, at: +new Date(x?.at) })).filter((x) => x.at > 0).sort((a, b) => a.at - b.at);
   const since = s.chatAt;
   s.chatAt = Math.max(since || 0, ...lines.map((x) => x.at));
   if (since === undefined) return;
   for (const x of lines) {
-    if (x.at <= since || !SPAUSE.test(String(x.message || "")) || Date.now() - x.at > SPAUSE_OLD || x.at - (s.spausedAt || 0) < SPAUSE_ONCE) continue;
-    s.spausedAt = x.at;
+    const cmd = CHAT_PAUSE.exec(String(x.message || ""))?.[1].toLowerCase();
+    if (!cmd || x.at <= since || Date.now() - x.at > CHAT_OLD) continue;
     startJob({ kind: "pause", gameId: s.gameId, pauseId: `chat${x.at}` }, async (job) => {
-      const on = !s.state?.uP, r = await setPause({ ...job, on });
-      log("spause", s.gameId, x.playerName || x.playerID || "", r.ok ? (on ? "paused" : "on again") : `failed: ${r.error}`);
+      const on = cmd === "s", r = await setPause({ ...job, on });
+      log(`${cmd}pause`, s.gameId, x.playerName || x.playerID || "", r.ok ? (on ? "paused" : "on again") : `failed: ${r.error}`);
     });
   }
 }
