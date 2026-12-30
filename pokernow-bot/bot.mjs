@@ -349,23 +349,29 @@ function onChat(s, payload) {
     if (cmd && x.at > since && Date.now() - x.at <= CHAT_OLD) runChat(s, x, cmd);
   }
 }
+// Says something in the table's chat, as the room's owner (the account the bot is signed in with). PokerNow takes 100 characters.
+const tell = (s, text) => { try { s.ws.send(`42${JSON.stringify(["new-message", text.slice(0, 100)])}`); } catch {} };
+const count = (n) => n.toLocaleString("en-US");
+const TOLD = { pause: ["Game paused", "Game unpaused"], plo: ["PLO on from the next hand", "PLO off, back to Hold'em"], bomb: ["Bomb pots on from the next hand", "Bomb pots off"], seven: ["72 on", "72 off"] };
+// Every command gets an answer in the chat right after: what was done, or why not.
 function runChat(s, x, cmd) {
-  const by = x.playerName || x.playerID || "", said = (...t) => log("chat", s.gameId, `${by}: ${cmd.kind}`, ...t);
+  const by = (x.playerName || x.playerID || "").slice(0, 30), said = (text) => { log("chat", s.gameId, `${by}: ${cmd.kind} →`, text); const now = socks.get(s.gameId); if (now) tell(now, text); };
   const admin = !!x.playerID && (x.playerID === s.state?.ownerID || !!s.admins?.has(x.playerID));
-  if (cmd.kind !== "pause" && !admin && (cmd.kind === "kick" || !seated(s.state?.players?.[x.playerID]))) return said(cmd.kind === "kick" ? "not an admin" : "not at the table");
-  if (cmd.kind === "shuffle") return said(startShuffle(s) ? "after this hand" : "not now");
-  if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, x.playerID, cmd.chips)); // (a job, so new code waits for it)
-  let ids;
+  if (cmd.kind === "kick" && !admin) return said("Only admins can kick");
+  if (cmd.kind !== "pause" && !admin && !seated(s.state?.players?.[x.playerID])) return said(`${by}, sit down first`);
+  if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
+  if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, x.playerID, cmd.chips, by, said)); // (a job, so new code waits for it)
+  let ids, name;
   if (cmd.kind === "kick") {
     const p = findPlayer(s, cmd.name);
-    if (!p) return said(`nobody, or more than one, called ${cmd.name.slice(0, 40)}`);
-    ids = [p.id];
+    if (!p) return said(`Can't tell who "${cmd.name.slice(0, 30)}" is. Type their whole nickname`);
+    ids = [p.id]; name = p.name || p.id;
   }
   const id = `chat${x.at}`;
   startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, ids, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
-    const r = await ASKED[job.kind](job);
+    let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
     saveState(); // (which game was on, for kbomb)
-    said(ids ? s.state?.players?.[ids[0]]?.name || ids[0] : "", r.ok ? (r.on ?? job.on) === undefined ? "done" : (r.on ?? job.on) ? "on" : "off" : `failed: ${r.error}`);
+    said(!r.ok ? `Didn't work: ${r.error}` : ids ? `${name} is out${s.state?.status === "inProgress" ? " after this hand" : ""}` : TOLD[job.kind][(r.on ?? job.on) ? 0 : 1]);
   });
 }
 // Somebody at the table by nickname: the whole of it, else the start of just one (three letters or more).
@@ -708,10 +714,10 @@ async function doStack(job) {
 // bought in), up to TOPUP_OVER more than the deepest other stack at the table: past that, as many as fit. More asked for before
 // they're in is added on.
 const TOPUP_OVER = 10000, topping = new Map(); // room:player → { chips } waiting
-async function chatTopup({ gameId, roomId }, id, chips) {
+async function chatTopup({ gameId, roomId }, id, chips, name, said) {
   const key = `${roomId}:${id}`, end = Date.now() + STACK_MS;
   if (!(chips > 0)) return;
-  if (topping.has(key)) { topping.get(key).chips += chips; return; }
+  if (topping.has(key)) { const had = topping.get(key); had.chips += chips; had.told = had.chips; return said(`Topping ${name} up ${count(had.chips)} after this hand`); }
   const ask = { chips }; topping.set(key, ask);
   try {
     for (; Date.now() < end && !stop; await sleep(50)) {
@@ -719,15 +725,17 @@ async function chatTopup({ gameId, roomId }, id, chips) {
       if (!s || s.roomId !== roomId) return;
       if (!st?.players || !hand?.status || s.ws?.readyState !== 1) continue;
       const p = st.players[id];
-      if (!seated(p)) return log("topup", gameId, p?.name || id, "isn't at the table any more");
-      if (chipsWait(key, p, hand)) continue;
+      if (!seated(p)) return said(`${name} left, so no top-up`);
+      if (chipsWait(key, p, hand)) { if (!ask.told) { ask.told = ask.chips; said(`Topping ${name} up ${count(ask.chips)} after this hand`); } continue; }
       const deepest = Math.max(0, ...Object.values(st.players).filter((o) => o.id !== id && seated(o)).map((o) => o.stack || 0));
       const by = Math.min(ask.chips, deepest + TOPUP_OVER - (p.stack || 0));
       topping.delete(key); // (asked for from here on: a new one, with the next hand)
-      if (by <= 0) return log("topup", gameId, p.name || id, "has", p.stack, "already, the most allowed");
+      if (by <= 0) return said(`${name} can't top up: 10,000 over the next deepest stack is the most`);
       const r = await changeChips(s, p, by);
-      return log("topup", gameId, p.name || id, by, "chips from the chat", r.ok ? "added" : `not added (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+      log("topup", gameId, p.name || id, by, "chips from the chat", r.ok ? "added" : `not added (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+      return said(!r.ok ? `${name}'s top-up didn't go in. Try again` : `Topped ${name} up ${count(by)}${by < ask.chips ? ", the most allowed" : ""}`);
     }
+    if (!stop) said(`${name}'s top-up didn't go in: the hand didn't end in time`);
   } finally { if (topping.get(key) === ask) topping.delete(key); }
 }
 
