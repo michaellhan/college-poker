@@ -323,7 +323,7 @@ function onSock(s, d) {
 //   spause, upause          pause, go on: anyone in the room
 //   somaha, komaha          PLO, or back to hold'em; sbomb, kbomb: bomb pots on or off; t72: the 7-2 bounty the other way;
 //   sshuffle, topup2000     a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
-//   kick NAME               off the table after this hand: the site's admins, as far as it knows who's who, and the room's owner
+//   kick NAME, topup2000 NAME   off the table after this hand, or chips for somebody else: the site's admins, as far as it knows who's who, and the room's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
 // the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
 const CHAT_OLD = 30000;
@@ -336,6 +336,7 @@ function chatCommand(message) {
   if (t === "t72") return { kind: "seven" }; // (no `on`: the other way from what it is)
   if (t === "sshuffle") return { kind: "shuffle" };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
+  if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
   if ((m = /^kick\s+(\S.*)$/i.exec(raw))) return { kind: "kick", name: m[1] }; // (a nickname can end in "!")
   return null;
 }
@@ -358,15 +359,15 @@ function runChat(s, x, cmd) {
   const by = (x.playerName || x.playerID || "").slice(0, 30), said = (text) => { log("chat", s.gameId, `${by}: ${cmd.kind} →`, text); const now = socks.get(s.gameId); if (now) tell(now, text); };
   const admin = !!x.playerID && (x.playerID === s.state?.ownerID || !!s.admins?.has(x.playerID));
   if (cmd.kind === "kick" && !admin) return said("Only admins can kick");
-  if (cmd.kind !== "pause" && !admin && !seated(s.state?.players?.[x.playerID])) return said(`${by}, sit down first`);
-  if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
-  if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, x.playerID, cmd.chips, by, said)); // (a job, so new code waits for it)
   let ids, name;
-  if (cmd.kind === "kick") {
+  if (cmd.name) {
     const p = findPlayer(s, cmd.name);
+    if (cmd.kind === "topup" && !admin && p?.id !== x.playerID) return said("Only admins can top up others");
     if (!p) return said(`Can't tell who "${cmd.name.slice(0, 30)}" is. Type their whole nickname`);
-    ids = [p.id]; name = p.name || p.id;
-  }
+    ids = [p.id]; name = (p.name || p.id).slice(0, 30);
+  } else if (cmd.kind !== "pause" && !seated(s.state?.players?.[x.playerID]) && (!admin || cmd.kind === "topup")) return said(`${by}, sit down first`);
+  if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
+  if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, ids?.[0] || x.playerID, cmd.chips, name || by, said)); // (a job, so new code waits for it)
   const id = `chat${x.at}`;
   startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, ids, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
     let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
