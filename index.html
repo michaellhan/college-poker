@@ -3789,7 +3789,7 @@ function roomRow(g) {
     const h = pnHeld(g, me), at = !!me && sittingAt(g, me) && !waitPlace(g, me), full = !at && !h && tableFull(g);
     const join = `<a class="tsbtn${full ? "" : " hot"}" href="${esc(sitLink(g.room))}" target="_blank" rel="noopener" data-joinroom><b>${at || full ? "Open PokerNow" : "Join on PokerNow"}</b><span>${at ? "Your table" : full ? "Table's full" : "Sit down"} ↗</span></a>`;
     const held = h ? `<div class="seathold" role="alert"><b>Your seat is held</b><span>Sit down on PokerNow in <b data-holdleft="${h.at}">${holdClock(h)}</b> or it goes to the next person in line.</span></div>` : "";
-    return held + join + pnStatusLine(g) + (SITE.rules ? "" : `<p class="also tslink"><a href="/rules-online" class="link" data-rules>Chat commands ›</a></p>`);
+    return held + join + pnStatusLine(g);
   }
   const told = runs || ["in", "maybe"].includes(pnMine(g)?.status) ? pushOffer() || alertOffer() : "";
   const when = `PokerNow opens at ${fmtTime(g.start)}.${told}`;
