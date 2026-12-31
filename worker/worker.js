@@ -444,6 +444,7 @@ self.addEventListener("notificationclick", (e) => {
 });`;
 
 export class Store extends DurableObject {
+  static realStep = (p, x) => realStep(p, x); // (for the tests, and counting nights from before it)
   constructor(ctx, env) {
     super(ctx, env);
     // first run: bring the games, then the board and its history, over from KV, where they used to live
@@ -1471,6 +1472,21 @@ export class Store extends DurableObject {
     const now = Date.now();
     if (r?.kind === "table") return this.pnTable(r);
     if (r?.kind === "adjust") return this.pnAdjust(r);
+    // what "Most bought in" counts for people at a game from before the site kept that itself (see realStep), by hand
+    if (r?.kind === "real") {
+      const all = await this.list(), g = all.find((x) => x.id === r.gameId);
+      if (!g?.pnSync) return { error: "That game is gone", status: 404 };
+      const real = { ...g.pnSync.real };
+      for (const [name, c] of Object.entries(r.counts || {})) {
+        const ls = (g.pnSync.links || []).filter((l) => l.name.toLowerCase() === name.toLowerCase());
+        if (!ls.length || !Number.isInteger(c) || c < 0) return { error: `Nobody called ${name} there, or a bad amount`, status: 400 };
+        const sum = (k) => ls.reduce((t, l) => t + l[k], 0);
+        real[name.toLowerCase()] = { in: sum("buyIn"), out: sum("buyOut"), c, back: 0, over: 0 };
+      }
+      g.pnSync = { ...g.pnSync, real };
+      await this.#save(all);
+      return { ok: true, real };
+    }
     // a read-only look at one game as it's stored, for finding out why a sync went wrong
     if (r?.kind === "look") { const g = ((await this.ctx.storage.get(GAMES)) || []).find((x) => x.id === r.gameId); return g ? { ok: true, game: g } : { error: "That game is gone", status: 404 }; }
     // another table like game gameId, by hand with the bot's key (an admin's Open Table 2 on the page does the same)
@@ -2771,6 +2787,23 @@ function guessPokerNow(nicks, g, people, taken, same, canon) {
   }
   return null;
 }
+// What Stats' "Most bought in" counts for someone at an online table (g.pnSync.real, by name in lower case), so nobody gets on
+// it with chips they never needed. A buy-in counts until they have PN_REAL_OVER more than the deepest other stack (as far as a
+// top-up typed in the chat goes too), and in one bigger than PN_REAL_OVER, chips they'd cashed out and brought back don't count
+// again; an ordinary rebuy after cashing out does. One step, from ledger totals buyIn and buyOut:
+// own is what they had in front of them before it, deepest the biggest stack of anybody else. Nothing owed changes with it.
+// { in, out: the totals it's at, c: what counts, back: cashed out and free to come back, over: on the table, not counted }
+const PN_REAL_OVER = 10000;
+function realStep(p, { buyIn, buyOut, own = 0, deepest = 0 }) {
+  const n = { ...p, in: buyIn, out: buyOut }, dOut = buyOut - p.out, dIn = buyIn - p.in;
+  if (dOut > 0) { const o = Math.min(n.over, dOut); n.over -= o; n.back += dOut - o; } else n.back = Math.max(0, n.back + dOut);
+  if (dIn > 0) {
+    const back = Math.min(n.back, dIn), again = dIn > PN_REAL_OVER ? back : 0;
+    const counts = Math.min(dIn - again, Math.max(0, deepest + PN_REAL_OVER - own - again));
+    n.back -= back; n.c += counts; n.over += dIn - again - counts;
+  } else if (dIn < 0) { const o = Math.min(n.over, -dIn); n.over -= o; n.c = Math.max(0, n.c + dIn + o); } // taken back or corrected
+  return n;
+}
 // Applies PokerNow players_sessions data onto game g (mutating g unless dry: true).
 // PokerNow chip values are 1:1 with cents (2000 chips = $20.00 = 2000 cents).
 function applyPokerNow(g, data, people, accounts, mem, now, { dry = false } = {}) {
@@ -2940,9 +2973,17 @@ function applyPokerNow(g, data, people, accounts, mem, now, { dry = false } = {}
   const put = (ls, n) => ls.reduce((t, l) => t + (l.name === n ? l.buyIn - l.buyOut : 0), 0), since = (n) => (wasLinked.includes(n) ? put(links, n) - put(g.pnSync.links, n) : 0);
   const stacks = potInFlight > 0 && prevStacks && now - prevStacks.at < PN_STACK_KEEP
     ? { ...prevStacks, c: Object.fromEntries(Object.entries(prevStacks.c || {}).filter(([n]) => fresh[n] !== undefined).map(([n, c]) => [n, Math.max(0, c + since(n))])) } : { at: now, c: fresh };
+  const real = { ...g.pnSync?.real }, before = prevStacks?.c || {}, had = g.pnSync?.links || [];
+  for (const a of byPerson) {
+    const key = a.name.toLowerCase(), was = had.filter((l) => l.name === a.name).reduce((t, l) => ({ in: t.in + l.buyIn, out: t.out + l.buyOut }), { in: 0, out: 0 });
+    const deepest = Math.max(0, ...byPerson.filter((x) => x !== a).map((x) => before[x.name] ?? x.inGame + x.nitEscrow));
+    real[key] = realStep(real[key] || { ...was, c: was.in, back: 0, over: 0 }, { buyIn: a.buyIn, buyOut: a.buyOut, own: before[a.name] || 0, deepest });
+  }
+  for (const k of Object.keys(real)) if (!byPerson.some((a) => a.name.toLowerCase() === k)) delete real[k];
   const sync = {
     at: now,
     stacks,
+    real,
     inGame: Math.round((data.inGameTotal || 0) + (data.nitEscrowTotal || 0)),
     buyIn: Math.round(data.buyInTotal || 0),
     buyOut: Math.round(data.buyOutTotal || 0),
@@ -3082,6 +3123,7 @@ function hideIn(x, d) {
       ...(x.pnSync.links ? { links: x.pnSync.links.map((l) => (d.is(l.name) ? { ...l, name: DEACT } : l)) } : {}),
       ...(x.pnSync.unmatched ? { unmatched: x.pnSync.unmatched.map((u) => (d.is(u.guess) ? { ...u, guess: DEACT } : u)) } : {}),
       ...(x.pnSync.stacks ? { stacks: hideStacks(x.pnSync.stacks, d) } : {}),
+      ...(x.pnSync.real ? { real: Object.fromEntries(Object.entries(x.pnSync.real).filter(([n]) => !d.is(n))) } : {}),
     } } : {}),
     ...(x.stacks ? { stacks: hideStacks(x.stacks, d) } : {}),
     ...(x.pnTopups ? { pnTopups: x.pnTopups.map((t) => (d.is(t.name) ? { ...t, name: DEACT } : t)) } : {}),

@@ -1832,8 +1832,10 @@ function statRecords(scope = "all") {
   const lows = new Map(nights.map((n) => [n.date, Math.min(...Object.values(n.results))])); // and biggest loss
   // money in: every buy-in and rebuy at that night's tables, the banker's too (nights entered by hand have none)
   const boughtIn = new Map(), boughtBy = new Map(); // date → cents; "date|id" → cents
+  // Online, a buy-in counts only as far as the table called for it (the worker's realStep), but never less than they lost.
   for (const g of games) for (const r of g.rsvps) {
-    const c = paidIn(r) * buyin(g); if (!c) continue;
+    const all = Math.round(paidIn(r) * buyin(g)), real = g.pnSync?.real?.[lc(r.name)]?.c, lost = all - cashOf(r);
+    const c = real === undefined ? all : Math.min(all, Math.max(real, r.out === undefined ? 0 : lost)); if (!c) continue;
     boughtIn.set(g.date, (boughtIn.get(g.date) || 0) + c);
     const id = byName(r.name)?.id; if (id) boughtBy.set(g.date + "|" + id, (boughtBy.get(g.date + "|" + id) || 0) + c);
   }
@@ -1852,7 +1854,7 @@ function statRecords(scope = "all") {
     ["Single nights", [
       { label: "Biggest win", top: 20, rows: eachNight((x) => (x.c > 0 ? { v: x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
       { label: "Biggest loss", top: 20, rows: eachNight((x) => (x.c < 0 ? { v: -x.c, ...money(x.c), sub: dayShort(x.date) } : {})) },
-      { label: "Most bought in", note: "one night, rebuys and all", top: 20, rows: eachNight((x, id) => { const c = boughtBy.get(x.date + "|" + id) || 0; return c ? { v: c, val: usd(c), sub: `${dayShort(x.date)} · ${fmt(x.c)}` } : {}; }) },
+      { label: "Most bought in", note: "one night, rebuys and all, but not oversized top-ups", top: 20, rows: eachNight((x, id) => { const c = boughtBy.get(x.date + "|" + id) || 0; return c ? { v: c, val: usd(c), sub: `${dayShort(x.date)} · ${fmt(x.c)}` } : {}; }) },
     ]],
     ["Biggest nights", [
       { label: "Most money in", note: "every buy-in and rebuy that night", rows: nightRows((n) => { const c = boughtIn.get(n.date); return c ? { v: c, val: usd(c), sub: playersWord(players(n)) } : {}; }) },
