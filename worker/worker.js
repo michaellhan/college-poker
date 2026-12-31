@@ -164,7 +164,7 @@
 //   returns { kind: "tonight"|"totals", results: [{ name, amount }] } (amount in cents).
 
 import Anthropic from "@anthropic-ai/sdk";
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 // The page itself, built into the worker (wrangler.toml's Text rule), so a deploy is live at once.
 import PAGE_HTML from "../index.html";
 // The site's own menus, calendar and time picker in place of the browser's, for both pages.
@@ -3006,6 +3006,25 @@ function seating(g, now = Date.now()) {
 }
 
 const store = (env) => env.STORE.get(env.STORE.idFromName("main"));
+
+// For a player's own bankroll tracker (a service binding: nothing on the web reaches this): when one
+// person was at each table they played, for their hours. Read only, and only their own row; first and last are when the first
+// and last buy-in or cash-out of anyone there was, for a night where their own end wasn't recorded.
+// → [{ id, date, start, end, archived, online, room: the PokerNow table, buyin, in and got: cents bought in for and cashed out, here, left, out: cashed out, banker, log: [{ t, by?, out? }], first, last }]
+export function playOf(games, name) {
+  const lc = String(name).toLowerCase();
+  return games.flatMap((g) => {
+    const r = g.rsvps.find((x) => x.name.toLowerCase() === lc && x.status === "in"), banker = g.banker?.toLowerCase() === lc;
+    if (!r || !(r.buys || r.out !== undefined || r.here)) return [];
+    const ts = g.rsvps.flatMap((x) => (x.log || []).filter((e) => !e.fix).map((e) => e.t));
+    return [{ id: g.id, date: g.date, start: startMs(g), end: endMs(g), archived: g.archived || null, online: !!g.online, room: (g.room && pokerNowId(g.room)) || null, buyin: g.buyin || 2000,
+      in: Math.round((r.buys || 0) * (g.buyin || 2000)), got: cashOf(r), here: r.here || null, left: r.left || null, out: r.out !== undefined, banker, log: (r.log || []).filter((e) => !e.fix).map((e) => ({ t: e.t, ...(e.by !== undefined ? { by: e.by } : {}), ...(e.out !== undefined ? { out: e.out } : {}) })),
+      first: ts.length ? Math.min(...ts) : null, last: ts.length ? Math.max(...ts) : null }];
+  });
+}
+export class Play extends WorkerEntrypoint {
+  async of(name) { return playOf((await store(this.env).readOnly()).games, name); }
+}
 const loadGames = (env) => store(env).list();
 
 // The PIN itself, not an admin key: the owner's.
