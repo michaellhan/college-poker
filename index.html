@@ -3570,7 +3570,9 @@ const playedAt = (r) => r.status === "in" && (r.here || r.buys || r.out !== unde
 // Everyone who played has cashed out and left: the table's done on the Games list (shown as it ended, under Past
 // games once the night's other tables are too), though it isn't ended, so the banker can still sit there and cash
 // out or settle later from the table screen. Anyone sitting back down (or one buy-in not cashed out) opens it again.
-const wrapped = (g) => !g.archived && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
+// An online one with its PokerNow room up stays on till its end time (6am) even so, so anyone can still join.
+const roomStays = (g) => !!g.online && !!g.room && minutesInto(g) < endsAt(g);
+const wrapped = (g) => !g.archived && !roomStays(g) && g.rsvps.some(playedAt) && g.rsvps.every((r) => r.status !== "in" || lc(r.name) === lc(g.banker)
   || (!(r.here && !r.left) && (!r.buys || r.out !== undefined)));
 const waitPlace = (g, name) => seating(g).waiting.findIndex((r) => lc(r.name) === lc(name)) + 1; // 0: not waiting
 // (online in the bot's room: PokerNow's seats taken, as the bot last saw them, players the site can't name too)
