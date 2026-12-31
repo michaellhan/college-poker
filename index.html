@@ -109,9 +109,9 @@ li.tap, .phist li { position: relative; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 .wrap { max-width: 520px; margin: 0 auto; padding: 0 20px 120px; }
 
-header { display: flex; align-items: center; justify-content: space-between; padding: 28px 0 18px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 28px 0 18px; }
 h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
-#lock .ex i { font-style: normal; }
+#lock .ex i { display: none; } /* Exit Admin is just Exit: with Discord beside it, the whole of it ran into the title */
 .lock { height: 40px; padding: 0 14px; border-radius: 20px; background: var(--soft); font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .lock svg { width: 15px; height: 15px; }
 h1#title { white-space: nowrap; }
@@ -122,15 +122,15 @@ h1#title { white-space: nowrap; }
 #discordbtn[hidden], .hbtns #discordbtn span, #moremenu #discordbtn svg { display: none; }
 #discordbtn svg { width: 19px; height: 19px; fill: currentColor; }
 /* House rules sits beside Admin. On a phone, an admin's header (Rules, Admin, their initials) only fits with
-   the title a little smaller, Admin as just its lock and Exit Admin as Exit. */
+   the title a little smaller and Admin as just its lock. */
 @media (max-width: 420px) {
   header.crowd h1 { font-size: 24px; }
   header.crowd .hbtns { gap: 6px; }
   header.crowd .lock { padding: 0 12px; }
-  header.crowd #lock .ex i { display: none; }
 }
 /* the narrowest phones (320px): smaller again, or an admin's Rules, Exit and initials run off the side */
 @media (max-width: 350px) {
+  header.crowd { gap: 6px; }
   header.crowd h1 { font-size: 20px; }
   header.crowd .lock { padding: 0 10px; }
 }
