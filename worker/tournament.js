@@ -51,10 +51,12 @@ import { DurableObject } from "cloudflare:workers";
 
 export const TOURNEY_PAGE = /^christmas(\/(rules|clock|run(\/(players|tables|clock|setup))?))?\/?$/;
 // Account-only series. The legacy event and its email tokens stay in their original object.
-// The first one is saved as "freezeout" but its address is /tournaments/first-blood (FIRST_SLUG; index.html and tournament.html know it too). The old one redirects.
-export const SERIES_PAGE = /^tournaments(?:\/(?:results|(?:first-blood|freezeout|t-[a-f0-9]{12})(?:\/(?:rules|clock|run(?:\/(?:players|tables|clock|setup))?))?))?\/?$/;
+// A tournament's address is its name when it was made (/tournaments/<slug>, see slugOf); what it's saved as (freezeout, t-<hex>) and the first one's
+// earlier address redirect there.
+const ONE = "(?!results(?:\\/|$))[a-z0-9][a-z0-9-]{0,79}";
+export const SERIES_PAGE = new RegExp(`^tournaments(?:\\/(?:results|${ONE}(?:\\/(?:rules|clock|run(?:\\/(?:players|tables|clock|setup))?))?))?\\/?$`);
 // The schedule, the past ones and each tournament's own page are part of the main page (index.html); rules, clock and run are tournament.html.
-export const SERIES_MAIN = /^tournaments(?:\/(?:results|first-blood|freezeout|t-[a-f0-9]{12}))?\/?$/;
+export const SERIES_MAIN = new RegExp(`^tournaments(?:\\/(?:results|${ONE}))?\\/?$`);
 const REG_COOKIE = "tp_reg";
 // A school email: any address at the site's emailDomain or one of its subdomains (any address, without one).
 const reDomain = (d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -93,13 +95,19 @@ const fresh = () => ({
   rev: 0,
 });
 
-// The first one's name. Saved under its old one, it goes by this too; a name set in Setup stays.
-const FIRST_SLUG = "first-blood", FIRST_NAME = "First Blood", OLD_NAME = "Hold’em Freezeout";
-const named = (t) => (t?.id === "freezeout" && t.name === OLD_NAME ? { ...t, name: FIRST_NAME } : t);
-const turbo = (id = "freezeout") => {
+// They're a numbered series named for the site: "<Site> Classic No. 1" (without the site's "Poker"), then No. 2... A name set in Setup stays; the first
+// one's earlier default names don't.
+const classic = (n, site) => `${(site || "Poker").replace(/\s+poker$/i, "")} Classic No. ${n}`;
+const classicNo = (name) => +(/ Classic No\. (\d{1,4})$/.exec(name || "")?.[1] || 0);
+const OLD_NAMES = ["Hold’em Freezeout", "First Blood"];
+const named = (t, site) => (t?.id === "freezeout" && OLD_NAMES.includes(t.name) ? { ...t, name: classic(1, site) } : t);
+const slugify = (name) => name.toLowerCase().normalize("NFKD").replace(/\bno\.\s*(?=\d)/g, "").replace(/[\u0300-\u036f'’]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-|-$/g, "");
+const slugOf = (t, site) => t.slug || (t.id === "freezeout" ? slugify(classic(1, site)) : t.id);
+const FIRST_WAS = ["freezeout", "first-blood"];
+const turbo = (id = "freezeout", site = "") => {
   const levels = [100,200,300,500,800,1200,2000,3000,5000,8000,12000,20000]
     .map(sb => ({ sb, bb: sb * 2, min: 15, ante: 0 }));
-  return { ...fresh(), series: true, id, name: id === "freezeout" ? FIRST_NAME : OLD_NAME, start: "21:00", open: true,
+  return { ...fresh(), series: true, id, name: classic(1, site), start: "21:00", open: true,
     buyin: 4000, seats: 8, cap: 16, late: 0, levels, clock: { i: 0, run: false, at: 0, left: 900000 },
     chips: [10,8,10,1].map((n,i) => ({ ...DEFAULT_CHIPS[i], n })) };
 };
@@ -108,7 +116,7 @@ function summary(T) {
   return { id:T.id, name:T.name, date:T.date, start:T.start, place:T.place, cap:T.cap, buyin:T.buyin, open:T.open,
     count:live(T).length, wait:T.entries.filter(e => e.st === "wait").length, paid:live(T).filter(e => e.paid).length,
     started:T.started, ended:T.ended, cancelled:!!T.cancelled, alive:alive(T).length,
-    winner:T.ended ? alive(T)[0]?.name : undefined };
+    winner:T.ended ? alive(T)[0]?.name : undefined, ...(T.slug ? {slug:T.slug} : {}) };
 }
 
 // ---------- the clock ----------
@@ -286,7 +294,14 @@ export class Tourney extends DurableObject {
     else await this.ctx.storage.put("t", T);
   }
   async #event(id) {
-    return named(await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo() : null);
+    return named(await this.ctx.storage.get("event:"+id), this.sname) || (id === "freezeout" ? turbo(id, this.sname) : null);
+  }
+  // What the tournament at this address is saved as, or null.
+  async #idAt(at) {
+    if (FIRST_WAS.includes(at) || at === slugOf({id:"freezeout"}, this.sname)) return "freezeout";
+    if (/^t-[a-f0-9]{12}$/.test(at)) return at;
+    for (const t of (await this.ctx.storage.list({prefix:"summary:"})).values()) if (t.slug === at) return t.id;
+    return null;
   }
   // Serialize read-modify-write across awaits, including the last seat and a simultaneous withdrawal.
   #pending = Promise.resolve();
@@ -297,10 +312,11 @@ export class Tourney extends DurableObject {
   }
   async #series(op, body, who, id) {
     const fail = (error, status = 400) => ({ status, body:{error} });
+    this.sname = who.site?.name;
     if (op === "list") {
       const rows = await this.ctx.storage.list({prefix:"summary:"});
-      if (!rows.has("summary:freezeout")) rows.set("summary:freezeout",summary(turbo()));
-      const events = Array.from(rows.values(), ({winner,...t}) => named(who.signed ? {...t,winner} : t));
+      if (!rows.has("summary:freezeout")) rows.set("summary:freezeout",summary(turbo("freezeout", this.sname)));
+      const events = Array.from(rows.values(), ({winner,...t}) => named(who.signed ? {...t,winner} : t, this.sname));
       // What a card on the site needs for the ones still ahead: whether you can sign up, first prize, and (signed in) who's in and your own spot.
       for (const t of events) {
         if (t.ended || t.cancelled) continue;
@@ -312,26 +328,34 @@ export class Tourney extends DurableObject {
         const me = await this.#me(T, {...who, reg:""});
         if (me && me.st !== "out") t.me = {st:me.st, ...(me.st === "wait" ? {pos:W.indexOf(me)+1} : {}), ...(me.paid ? {paid:true} : {})};
       }
+      const next = Math.max(...events.map(t => classicNo(t.name))) + 1;
+      for (const t of events) { t.id = slugOf(t, this.sname); delete t.slug; } // the page knows each by its address
       events.sort((a,b) => Number(!!b.started)-Number(!!a.started) || (a.date||"9999").localeCompare(b.date||"9999") || a.start.localeCompare(b.start));
-      return {status:200,body:{events,admin:!!who.admin,signed:!!who.signed}};
+      return {status:200,body:{events,admin:!!who.admin,signed:!!who.signed,...(who.admin ? {next:classic(next, this.sname)} : {})}};
     }
     if (op === "create") {
       if (!who.admin) return fail("Only admins can schedule tournaments",403);
       if (!(body?.date === "" || validDate(body?.date)) || typeof body.key !== "string" || !/^[a-f0-9]{12}$/.test(body.key)) return fail("Choose a date");
       const key = "t-"+body.key;
-      if (!await this.#event(key)) {
-        const T = turbo(key);
+      let T = await this.#event(key);
+      if (!T) {
+        T = turbo(key, this.sname);
         const err = await this.#set(T, {date:body.date, name:body.name, place:body.place, open:body.open, start:body.start, cap:body.cap, buyin:body.buyin}, Date.now());
         if (err) return fail(err.error);
+        const base = slugify(T.name) || "tournament", taken = async (s) => s === "results" || /^t-[a-f0-9]{12}$/.test(s) || !!await this.#idAt(s);
+        T.slug = base;
+        for (let n = 2; await taken(T.slug); n++) T.slug = `${base}-${n}`;
         await this.#save(T);
       }
-      return {status:200,body:{id:key}};
+      return {status:200,body:{id:slugOf(T, this.sname)}};
     }
-    const T = await this.#event(id);
+    const at = await this.#idAt(id), T = at && await this.#event(at);
     if (!T) return fail("Tournament not found",404);
     if (!["get","join","leave","run"].includes(op)) return fail("Not found",404);
     if (op === "run" && ["test","email"].includes(body?.op)) return fail("Email is disabled");
-    return this.api(op, body, {...who, reg:"", site:{...who.site,from:""}}, T);
+    const out = await this.api(op, body, {...who, reg:"", site:{...who.site,from:""}}, T);
+    if (out.body?.t) out.body.t.id = id; // as it was asked for
+    return out;
   }
   #replyTo(T) { return T.replyTo || this.env.REPLY_TO || ""; }
   // The site's details for this call. The cron has no request to take the site's address from, so the last one seen
@@ -787,11 +811,14 @@ export class Tourney extends DurableObject {
   }
 
   // For the link preview in the group chat: what, when and how many, no names.
-  async meta(id = "") {
+  async meta(at = "", site = "") {
+    if (at) this.sname = site;
+    const id = at && await this.#idAt(at);
+    if (at && !id) return null;
     const T = id ? await this.#event(id) : await this.#load(), now = Date.now();
     if (!T) return null;
-    if (T.cancelled) return {...summary(T), name:T.name+" (cancelled)"};
-    return { name: T.name, date: T.date, start: T.start, place: T.place, cap: T.cap, buyin: T.buyin, top: T.series ? seriesPrizes(T.cap || 16, T.buyin)[0]?.cents : 0, count: T.entries.filter((e) => e.st === "in").length,
+    if (T.cancelled) return {...summary(T), name:T.name+" (cancelled)", slug:slugOf(T, site)};
+    return { slug: T.series ? slugOf(T, site) : "", name: T.name, date: T.date, start: T.start, place: T.place, cap: T.cap, buyin: T.buyin, top: T.series ? seriesPrizes(T.cap || 16, T.buyin)[0]?.cents : 0, count: T.entries.filter((e) => e.st === "in").length,
       regOpen: regOpen(T, now), started: T.started, ended: T.ended };
   }
 
@@ -826,7 +853,7 @@ export async function tourneyRoute(req, env, path, h) {
   const op = path.match(/\/api\/t(?:\/(\w+))?$/)?.[1] || "get";
   const id = new URL(req.url).searchParams.get("event");
   const series = id !== null;
-  if (series && !/^(series|freezeout|t-[a-f0-9]{12})$/.test(id)) return Response.json({error:"Bad tournament"},{status:404});
+  if (series && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) return Response.json({error:"Bad tournament"},{status:404});
   if (series && req.method === "POST" && !req.headers.get("content-type")?.startsWith("application/json")) return Response.json({error:"Expected JSON"},{status:415});
   if ((op === "get" || op === "list") ? req.method !== "GET" : req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
   if (!(series ? ["get","list","create","join","leave","run"] : ["get", "code", "verify", "join", "leave", "forget", "run"]).includes(op)) return Response.json({ error: "Not found" }, { status: 404 });
@@ -844,14 +871,13 @@ export const tourneyCron = (env, date, site) => (env.TOURNEY ? tourney(env).cron
 export async function tourneyPage(req, env, html, site) {
   const out = new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
   const path = new URL(req.url).pathname.replace(/\/$/, "");
-  const [,root,slug,section,part] = path.split("/"), series = root === "tournaments", id = series && slug === FIRST_SLUG ? "freezeout" : slug;
+  const [,root,id,section,part] = path.split("/"), series = root === "tournaments";
   const hub = series && (!id || id === "results"), sub = series ? section || "" : id || "";
-  const at = id === "freezeout" ? FIRST_SLUG : id;
-  if (series && section === "rules") return Response.redirect(new URL(`/tournaments/${at}#rules`, req.url), 302); // part of its page
-  if (series && slug && slug !== at) return Response.redirect(new URL(`/tournaments/${[at, section, part].filter(Boolean).join("/")}${new URL(req.url).search}`, req.url), 302);
   let m;
-  try { m = hub ? {name:id ? "Tournament results" : "Tournaments"} : await tourney(env,series).meta(series ? id : ""); } catch { return out; }
+  try { m = hub ? {name:id ? "Tournament results" : "Tournaments"} : await tourney(env,series).meta(series ? id : "", site.name); } catch { return out; }
   if (!m) return Response.redirect(new URL("/tournaments", req.url), 302); // an old or mistyped link: the schedule
+  if (series && !hub && section === "rules") return Response.redirect(new URL(`/tournaments/${m.slug}#rules`, req.url), 302); // part of its page
+  if (series && !hub && id !== m.slug) return Response.redirect(new URL(`/tournaments/${[m.slug, section, part].filter(Boolean).join("/")}${new URL(req.url).search}`, req.url), 302); // an earlier address
   const title = series ? `${m.name}${sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""} · ${site.name}` : `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
   const day = m.date ? new Date(m.date + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) + " · " + fmtTime(m.start) : "Date to be announced";
   const desc = hub ? "Upcoming tournaments, registration and results." : series ? [m.date ? day : "Date TBA · "+fmtTime(m.start),m.place,m.ended ? "Finished" : m.started ? "Playing now" : [`$${m.buyin / 100} buy-in`, m.top && `$${m.top / 100} to 1st`, m.cap ? `${m.count} of ${m.cap} in` : `${m.count} in`].filter(Boolean).join(" · ")].filter(Boolean).join(" · ") : [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
@@ -862,7 +888,7 @@ export async function tourneyPage(req, env, html, site) {
   return rw
     .on("title", { element: (el) => el.setInnerContent(title) })
     .on('meta[property="og:url"]', { element: (el) => el.setAttribute("content", origin + path) })
-    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/${/^first blood\b/i.test(m.name) ? "first-blood" : series ? "tournament" : "preview"}.png`) })
+    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/${series ? "tournament" : "preview"}.png`) })
     .on('meta[property="og:title"]', { element: (el) => el.setAttribute("content", title) })
     .on('meta[property="og:description"], meta[name="description"]', { element: (el) => el.setAttribute("content", desc) })
     .transform(out);

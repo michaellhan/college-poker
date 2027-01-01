@@ -937,19 +937,11 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .felt .rs button { height: 48px; border-radius: 14px; font-size: 16px; } .felt .rs button.go, .felt .primary { background: var(--gold); border-color: var(--gold); color: #1d1703; }
 .felt .rs button.on.in { background: #fbf6e6; border-color: #fbf6e6; color: #0c3526; }
 .felt .tsbtn { background: var(--soft); } .felt .tsbtn.hot { background: var(--gold); color: #1d1703; }
-/* First Blood has a look of its own (tBlood, by its name): near-black, red running down from the top, a drop for the spade */
-.felt.blood { --bg: #1c070a; --fg: #fdf1ec; --muted: #cfa9a6; --soft: rgba(255,255,255,.1); --line: rgba(255,255,255,.17); --gold: #ff5a50;
-  background: radial-gradient(120% 130% at 78% -10%, #5c0d16 0, #2b080d 52%, #150507 100%); }
-.felt.blood:not(.tbar)::before { content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: var(--drip, 64px); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='100'%3E%3Cpath fill='%23d3131f' d='M0 0H420V12H398Q390 12 390 22V44A8 8 0 0 1 374 44V22Q374 12 366 12H343Q335 12 335 22V65A5 5 0 0 1 325 65V22Q325 12 317 12H299Q291 12 291 22V38A6 6 0 0 1 279 38V22Q279 12 271 12H258Q250 12 250 22V88A10 10 0 0 1 230 88V22Q230 12 222 12H218Q210 12 210 22V23A5 5 0 0 1 200 23V22Q200 12 192 12H165Q157 12 157 22V53A7 7 0 0 1 143 53V22Q143 12 135 12H109Q101 12 101 22V29A5 5 0 0 1 91 29V22Q91 12 83 12H79Q71 12 71 22V75A9 9 0 0 1 53 75V22Q53 12 45 12H44Q36 12 36 22V42A6 6 0 0 1 24 42V22Q24 12 16 12H0Z'/%3E%3C/svg%3E") 0 0 / auto 100% repeat-x; animation: drip 1.1s cubic-bezier(.3,0,.2,1) both; transform-origin: top; }
-@keyframes drip { from { transform: scaleY(.1); } } @media (prefers-reduced-motion: reduce) { .felt.blood::before { animation: none; } }
-.felt.blood .rs button.go, .felt.blood .primary, .felt.blood .tsbtn.hot, .tbar.blood em { background: #e01e2b; border-color: #e01e2b; color: #fff; }
-.felt.blood .rs button.on.in { background: #fdf1ec; border-color: #fdf1ec; color: #7a0c14; }
-.felt.blood .tseats > .me { color: #fff; background: radial-gradient(circle, #d3131f 0 57%, transparent 59%), repeating-conic-gradient(from -11deg, #1c1c1e 0 22deg, #fbf6e6 22deg 45deg); }
-.felt.blood > .tspade { color: #ff2b36; opacity: .13; } .tbar.blood svg.tb { color: #f0333f; }
-.game.tgame.blood { --drip: 44px; padding-top: 52px; } .tpop.blood { --drip: 62px; padding-top: 70px; } .thero.blood { --drip: 62px; padding-top: 72px; }
-.ttag { margin: -4px 0 12px; font-size: 18px; font-weight: 600; } .thero.blood h1 { text-transform: uppercase; letter-spacing: -.045em; font-weight: 800; }
-.tfirst { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--down); white-space: nowrap; } .tfirst svg { width: 13px; height: 13px; }
-@media (min-width: 860px) { .thero.blood { --drip: 108px; padding-top: 104px; } .ttag { font-size: 20px; } }
+/* like a printed invitation: a thin gold line inside the edge, its name in a serif */
+.game.tgame.felt::after, .tpop::after, .thero::after { content: ""; position: absolute; inset: 8px; border: 1px solid var(--gold); border-radius: 14px; opacity: .45; pointer-events: none; }
+.game.tgame.felt { padding: 28px 24px 24px; } .tpop.felt { padding: 38px 24px 30px; }
+.felt h1, .sheet .tpop.felt h2, .felt .ghead b, .tbar.felt b { font-family: ui-serif, "New York", Georgia, "Times New Roman", serif; font-weight: 600; letter-spacing: -.015em; }
+.felt .ghead b { font-size: 25px; line-height: 1.15; } .felt .ghead { flex-direction: column; align-items: flex-start; gap: 4px; } .thero h1 span { display: block; color: var(--gold); }
 /* seats as chips: taken ones have who's in them, yours is gold, open ones are an outline */
 .tseats { display: grid; grid-template-columns: repeat(8, minmax(0, 40px)); justify-content: space-between; gap: 8px 6px; margin: 0; }
 .tseats > * { aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: -.01em; color: #1c1c1e; min-width: 0;
@@ -967,6 +959,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tbar.slim { min-height: 44px; border-radius: 12px; margin-bottom: 12px; } .tbar.slim > a { gap: 8px; padding: 6px 0 6px 12px; } .tbar.slim svg.tb { width: 18px; height: 18px; }
 .tbar.slim .tt { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; } .tbar.slim b { flex: none; font-size: 15px; } .tbar.slim small { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tbar.slim em { font-size: 13px; line-height: 32px; padding: 0 12px; } .tbar.slim button { width: 40px; } .tbar.slim .tinv { width: auto; font-size: 13px; font-weight: 700; color: inherit; } .tbar .tinv span { display: block; line-height: 30px; padding: 0 12px; border: 1px solid; border-radius: 16px; }
+@media (max-width: 480px) { .tbar.slim svg.tb { display: none; } .tbar.slim > a { gap: 6px; padding-left: 12px; } .tbar.slim b { font-size: 14px; } .tbar.slim .tt { gap: 6px; } .tbar.slim em, .tbar.slim .tinv span { padding: 0 9px; } .tbar.slim button:not(.tinv) { width: 34px; } }
 #gate .tbar { margin: 20px 0 0; text-align: left; }
 /* and its pop-up */
 .tpop { margin: 0 -4px; padding: 26px 20px 22px; text-align: center; }
@@ -979,7 +972,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 /* one tournament's page: wider than the rest of the site on a computer. The felt has what and when, prizes, sign-up and the seats; everything
    about the night is under it in two columns, one on a phone. */
 .tpage .wrap { max-width: 1080px; }
-.thero { padding: 26px 20px 22px; margin: 2px 0 0; }
+.thero { padding: 34px 26px 30px; margin: 2px 0 0; }
 .thero h1 { font-size: clamp(34px, 9.5vw, 60px); line-height: 1.02; letter-spacing: -.035em; margin: 8px 0 12px; text-wrap: balance; overflow-wrap: anywhere; }
 .thero .twhen { margin: 0; font-size: 18px; line-height: 1.4; } .thero .twhen span { display: block; color: var(--muted); }
 .thero .pnote { font-size: 16px; } .thero .also { font-size: 15px; }
@@ -1633,7 +1626,7 @@ const readRoute = () => {
   if (pid === "game" && SITE.blitz) { pid = "blitz"; history.replaceState(history.state, "", BASE + "blitz"); } // what the Blitz tab was briefly called
   const qs = new URLSearchParams(location.search);
   const tour = SITE.tournaments && /^tournaments(?:\/([a-z0-9-]+))?\/?$/.exec(pid || ""), tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
-  tpast = !!tour && tour[1] === "results"; tid = (tour && !tpast && (tour[1] === "first-blood" ? "freezeout" : tour[1])) || null;
+  tpast = !!tour && tour[1] === "results"; tid = (tour && !tpast && tour[1]) || null;
   if (tour) { view = "tour"; pid = null; }
   else if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? qs.get("night") : null; wantRec = tab === "stats" ? qs.get("r") : null; if (tab === "stats") statS = qs.get("s") || ""; if (tab === "all") season = qs.get("s") || ""; }
   else if (!pid) view = "games";
@@ -4295,7 +4288,7 @@ function tourneyLine() {
 // ones that are over, and /tournaments/<id> its own page (tid). They show signed out too, with no names (the group chat gets these links).
 // Its rules, clock and the host's console are pages of their own (tournament.html).
 let tdet = null, tdetErr = "", tskew = 0, tBusy = ""; // tdet: the tournament on its own page, as the server sends it; tBusy: the one you're signing up for right now
-const tUrl = (id) => `${BASE}tournaments/${id === "freezeout" ? "first-blood" : id}`; // what it's saved as, and its address
+const tUrl = (id) => `${BASE}tournaments/${id}`;
 const tourList = () => tourney?.events || [];
 // (one whose night went by without being started is only the host's to run, move or cancel)
 const tUp = () => tourList().filter((t) => !t.cancelled && !t.ended && (t.started || !t.date || t.date >= gameToday() || (pin && tourney.admin))), tPast = () => tourList().filter((t) => t.ended).sort((a, b) => b.ended - a.ended);
@@ -4373,17 +4366,12 @@ async function tourAnswer(id, st) {
 // A tournament as a card, on Games and on the schedule.
 const SPADE = '<path d="M12 2c1.7 3.1 8.3 6.4 8.3 11.3 0 2.7-2 4.5-4.2 4.5-1.3 0-2.4-.6-3.1-1.6.1 2.1.7 3.6 1.8 4.8H9.2c1.1-1.2 1.7-2.7 1.8-4.8-.7 1-1.8 1.6-3.1 1.6-2.2 0-4.2-1.8-4.2-4.5C3.7 8.4 10.3 5.1 12 2z" fill="currentColor"/>';
 const tSpade = (c = "tspade") => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${SPADE}</svg>`;
-// First Blood's theme goes by its name, so it leaves with it if it's renamed in Setup.
-const DROP = '<path d="M12 1.5C12 1.5 4.5 10.4 4.5 15.3a7.5 7.5 0 0 0 15 0C19.5 10.4 12 1.5 12 1.5z" fill="currentColor"/>';
-const tBlood = (t) => /^first blood\b/i.test(t?.name || "");
-const tMark = (t, c) => (tBlood(t) ? tSpade(c).replace(SPADE, DROP) : tSpade(c));
-const tFelt = (t) => `felt${tBlood(t) ? " blood" : ""}`;
 const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>';
 function tourCard(t) {
   const names = t.names || [], full = !!t.cap && t.count >= t.cap, max = 12;
   const shown = [...names].sort((a, b) => !!tMine(b) - !!tMine(a)).slice(0, names.length > max ? max - 1 : max);
   const count = t.started ? `Playing now · ${t.alive} of ${t.paid} left` : `${t.count} in${t.cap ? ` · ${t.cap} seats` : ""}${t.wait ? ` · ${t.wait} waiting` : full ? " · Full" : ""}${t.regOpen ? "" : " · Sign-up closed"}`;
-  return `<div class="game tgame ${tFelt(t)}">${tMark(t)}
+  return `<div class="game tgame felt">${tSpade()}
     <p class="teye">Tournament</p>
     <div class="ghead"><a href="${tUrl(t.id)}" data-tgo><b>${esc(t.name)}</b></a><span>${tWhen(t)}</span></div>
     <p class="count">${count}</p>
@@ -4406,7 +4394,7 @@ function tourAd() {
   return t;
 }
 const tLeft = (t) => (t.cap && t.cap - t.count <= 4 ? `${plural(t.cap - t.count, "seat")} left` : t.cap ? `${t.count} of ${t.cap} in` : `${t.count} in`);
-const tourAdLink = (t, slim) => `<a href="${tUrl(t.id)}" data-tad>${tMark(t, "tb")}<span class="tt"><b>${esc(t.name)}</b><small>${slim ? (t.date ? esc(dateLabel(t.date)) : `${tUsd(t.top)} to 1st`) : (t.date ? `${tWhen(t)} · ` : "") + `${tUsd(t.top)} to 1st · ${tLeft(t)}`.replace(/ (?!·)(?<!· )/g, "\u00a0")}</small></span><em>Sign up</em></a>`;
+const tourAdLink = (t, slim) => `<a href="${tUrl(t.id)}" data-tad>${tSpade("tb")}<span class="tt"><b>${esc(t.name)}</b><small>${slim ? (t.date ? esc(dateLabel(t.date)) : `Win ${tUsd(t.top)}`) : (t.date ? `${tWhen(t)} · ` : "") + `${tUsd(t.top)} to 1st · ${tLeft(t)}`.replace(/ (?!·)(?<!· )/g, "\u00a0")}</small></span><em>Sign up</em></a>`;
 // The banner is for everyone: the one to shout about, or else the next you're signed up for (one slim line, to pass on). On Games it's always the slim
 // line, so the game stays where it was. × goes by which of the two it is.
 const tourMineAd = () => (SITE.tournaments && tourney && !tourney.failed ? tUp().filter((x) => x.me && !x.started && (!x.date || x.date >= gameToday())).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"))[0] : null) || null;
@@ -4415,9 +4403,9 @@ function tourBar() {
   const ad = tourAd(), t = ad || tourMineAd(), el = $("tbar");
   if (tourney && !tourney.failed) adSave(AD_KEEP, ad ? JSON.stringify({ id: ad.id, name: ad.name, date: ad.date, start: ad.start, top: ad.top, cap: ad.cap, count: ad.count }) : null);
   const slim = view === "games" || !!t?.me, on = !!t && view !== "tour" && view !== "admin" && !(view === "stats" && wantRec) && adRead(AD_OFF) !== barKey(t);
-  const html = !on ? "" : `${t.me ? `<a href="${tUrl(t.id)}" data-tad>${tMark(t, "tb")}<span class="tt"><b>${esc(t.name)}</b><small>${t.me.st === "wait" ? "On the waitlist" : "You're in"}</small></span></a>${t.regOpen && !(t.cap && t.count >= t.cap) ? '<button type="button" class="tinv" data-tbinv><span>Invite</span></button>' : ""}` : tourAdLink(t, slim)}<button type="button" aria-label="Hide this" data-tadoff>×</button>`;
+  const html = !on ? "" : `${t.me ? `<a href="${tUrl(t.id)}" data-tad>${tSpade("tb")}<span class="tt"><b>${esc(t.name)}</b><small>${t.me.st === "wait" ? "On the waitlist" : "You're in"}</small></span></a>${t.regOpen && !(t.cap && t.count >= t.cap) ? '<button type="button" class="tinv" data-tbinv><span>Invite</span></button>' : ""}` : tourAdLink(t, slim)}<button type="button" aria-label="Hide this" data-tadoff>×</button>`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
-  el.hidden = !on; el.classList.toggle("blood", tBlood(t)); el.classList.toggle("slim", slim);
+  el.hidden = !on; el.classList.toggle("slim", slim);
   if ($("tmsub")) $("tmsub").textContent = ad ? `Sign-up is open · ${tLeft(ad)}` : "Sign up, and past winners";
 }
 $("tbar").onclick = (e) => {
@@ -4445,7 +4433,7 @@ function tourPop(force) {
     adSave(AD_SEEN, adKey(t)); track("t_popup_shown");
     if (adRead(AD_SEEN) !== adKey(t)) return false; // nowhere to remember it: not on every visit
   }
-  openSheet(`<div class="tpop ${tFelt(t)}">${tMark(t)}<p class="teye">${tBlood(t) ? "Our first tournament" : t.date ? "You're invited" : "New tournament"}</p><h2>${esc(t.name)}</h2><p class="twhen">${t.date ? tWhen(t) : `${fmtTime(t.start)}, date coming soon`}${t.place ? ` · ${esc(t.place)}` : ""}</p>
+  openSheet(`<div class="tpop felt">${tSpade()}<p class="teye">${t.date ? "You're invited" : "New tournament"}</p><h2>${esc(t.name)}</h2><p class="twhen">${t.date ? tWhen(t) : `${fmtTime(t.start)}, date coming soon`}${t.place ? ` · ${esc(t.place)}` : ""}</p>
     <dl><div><dt>Buy-in</dt><dd>${tUsd(t.buyin)}</dd></div><div><dt>1st place</dt><dd class="g">${tUsd(t.top)}</dd></div><div><dt>Pool</dt><dd>${tUsd((t.cap || 16) * t.buyin)}</dd></div></dl>
     ${tSeats(t.names || [], t.count, t.cap)}<p class="tcap">${t.cap ? `${t.count ? `${t.count} of ${t.cap} seats taken` : plural(t.cap, "seat")}. Prizes are for a full field.` : `${t.count} in so far. Prizes are for 16 players.`}</p>
     <button class="primary" type="button" id="tpin">I'm in</button><a class="link tmore" id="tpmore" href="${tUrl(t.id)}">Details and rules</a></div><button class="secondary" type="button" id="tplater">Not now</button>`, (root) => {
@@ -4473,7 +4461,7 @@ async function tourShare(id) {
   const T = tdet?.t.id === id ? tdet.t : null, t = T ? { ...T, count: tdet.counts.in, top: tdet.preview[0]?.cents, regOpen: tdet.regOpen } : tourList().find((x) => x.id === id);
   if (!t) return;
   const url = location.origin + tUrl(id), left = t.cap - t.count;
-  const text = t.ended || t.started || !t.regOpen ? `${t.name}: ${url}` : [tBlood(t) ? `${t.name}, our first tournament` : t.name, [t.date ? tWhen(t) : `${fmtTime(t.start)}, date TBA`, t.place].filter(Boolean).join(" · "), `${tUsd(t.buyin)} buy-in, ${tUsd(t.top)} to 1st${t.cap ? " if it fills" : ""}${t.cap ? `. ${left > 0 ? `${plural(left, "seat")} left of ${t.cap}` : "Full, waitlist open"}` : ""}`, `Sign up, blinds and rules: ${url}`].join("\n");
+  const text = t.ended || t.started || !t.regOpen ? `${t.name}: ${url}` : [t.name, [t.date ? tWhen(t) : `${fmtTime(t.start)}, date TBA`, t.place].filter(Boolean).join(" · "), `${tUsd(t.buyin)} buy-in, ${tUsd(t.top)} to 1st${t.cap ? " if it fills" : ""}${t.cap ? `. ${left > 0 ? `${plural(left, "seat")} left of ${t.cap}` : "Full, waitlist open"}` : ""}`, `Sign up, blinds and rules: ${url}`].join("\n");
   track("t_shared");
   if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { return await navigator.share({ text }); } catch (e) { if (e.name === "AbortError") return; } }
   toast((await copyText(text)) ? (t.started || t.ended ? "Link copied" : "Invite copied. Paste it in the group chat") : url);
@@ -4531,7 +4519,7 @@ function renderTour() {
   const cal = open && T.date && my?.st === "in" ? `<p class="also">Add to <a class="link" href="${tCal(T)}" target="_blank" rel="noopener">Google Calendar</a> or <button type="button" class="link" data-tics>Apple Calendar</button></p>` : "";
   const ins = E.filter((e) => e.st === "in"), wait = E.filter((e) => e.st === "wait").sort((a, b) => a.pos - b.pos), playing = ins.filter((e) => e.paid);
   const pays = new Map(S.payouts.map((p) => [p.place, p.cents]));
-  const li = (e) => `<li${e.bust && !T.ended ? ' class="idle"' : ""}><span class="rank">${e.place || ""}</span><span class="who">${T.ended && e.place === 1 ? `<span class="name marked"><span>${tName(e.name, "")}</span>${crownSvg("Winner")}</span>` : tName(e.name, "name")}${tBlood(T) && e.bust && e.place === c.field && e.place > 1 ? `<span class="tfirst"><svg viewBox="0 0 24 24" aria-hidden="true">${DROP}</svg>First blood</span>` : ""}</span>${
+  const li = (e) => `<li${e.bust && !T.ended ? ' class="idle"' : ""}><span class="rank">${e.place || ""}</span><span class="who">${T.ended && e.place === 1 ? `<span class="name marked"><span>${tName(e.name, "")}</span>${crownSvg("Winner")}</span>` : tName(e.name, "name")}</span>${
     T.ended || e.bust ? (pays.has(e.place) ? `<span class="amt up">${tUsd(pays.get(e.place))}</span>` : "") : e.tb ? `<span class="delta tag">${T.final ? "" : `Table ${e.tb} · `}Seat ${e.seat}</span>` : ""}</li>`;
   const people = !S.entries ? (c.in ? `<p class="none">${esc(SITE.name)} members can see ${T.ended ? "who finished where" : "who's in"}.</p>` : '<p class="none">No one yet.</p>')
     : T.started ? `<ol>${playing.sort((a, b) => !!a.bust - !!b.bust || (a.place || 0) - (b.place || 0) || (a.tb || 0) - (b.tb || 0) || (a.seat || 0) - (b.seat || 0)).map(li).join("")}</ol>`
@@ -4544,8 +4532,8 @@ function renderTour() {
   const clock = live ? `<a class="tclock" id="tclock" href="${tUrl(tid)}/clock"><span class="tcr"><span class="tcl"></span><span>Full screen ›</span></span><b class="tct"></b><span class="tcr"><span class="tcb"></span><span class="tcn"></span></span></a>` : "";
   const seats = open && (c.in || T.cap) ? `<div class="tseatbox"><h2><b>${T.cap ? `${c.in} of ${T.cap} seats taken` : `${c.in} in`}</b><span>${c.wait ? `${c.wait} waiting` : T.cap && !full ? `${T.cap - c.in} left` : ""}</span></h2>${tSeats(ins.map((e) => e.name), c.in, T.cap, " wide")}</div>` : "";
   const host = S.role ? `<section class="o2"><h2>Hosting</h2><a class="tsbtn" href="${tUrl(tid)}/run"><b>Run it</b><span>${before ? "Check-in, seats, clock and setup" : T.ended ? "Undo or look back" : "Busts, seats and clock"} ›</span></a>${open && S.regOpen ? '<button type="button" class="tsbtn" data-tpop><b>See the pop-up</b><span>What members get once ›</span></button>' : ""}${before ? tHost(T) : ""}</section>` : "";
-  el.innerHTML = `<div class="tgame"><div class="thero ${tFelt(T)}">${tMark(T)}
-      <div class="ttop${pay ? "" : " one"}"><div><p class="teye">${status}</p><h1>${esc(T.name)}</h1>${tBlood(T) ? `<p class="ttag">Our first tournament. ${T.ended ? "It's been drawn." : "Who bleeds first?"}</p>` : ""}
+  el.innerHTML = `<div class="tgame"><div class="thero felt">${tSpade()}
+      <div class="ttop${pay ? "" : " one"}"><div><p class="teye">${status}</p><h1>${esc(T.name).replace(/ (No\. \d+)$/, " <span>$1</span>")}</h1>
         <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}<span>${esc(T.place || "Location to be announced")}</span><span>${tUsd(T.buyin)} buy-in, ${T.late ? `late entry through level ${T.late}` : "no rebuys"}</span></p>
         ${T.note ? `<p class="pnote">${esc(T.note)}</p>` : ""}
         ${clock}
@@ -4628,7 +4616,7 @@ function tourSheet() {
   while (new Date(day + "T12:00Z").getUTCDay() !== 6 || tUp().some((t) => t.date === day)) day = shiftDate(day, 1); // the next Saturday without one
   const key = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join(""); // the same one on a second try, so it can't be made twice
   openSheet(`<h2>New tournament</h2><form class="stack" autocomplete="off" novalidate>
-    <label class="tname">Name<input class="field" name="tname" maxlength="60" value="Hold'em Freezeout"></label>
+    <label class="tname">Name<input class="field" name="tname" maxlength="60" value="${esc(tourney?.next || "")}"></label>
     ${dateField(day, true)}
     <div><div class="times">${timeField("Start", "start", "21:00")}<label>Where<input class="field" name="place" maxlength="80" placeholder="TBA"></label></div><div class="tlist" hidden></div></div>
     <div class="seats" data-row="cap"><span>Seats</span>${[8, 16, 24].map((k) => `<button type="button" class="bpick" data-v="${k}">${k}</button>`).join("")}</div>
@@ -6644,7 +6632,7 @@ function showGate(msg) {
   gated = true; account = null; myNotes = {}; $("ghost").hidden = !pinOn;
   $("app").hidden = true; $("bar").hidden = true; $("gate").hidden = false;
   drawGate(msg);
-  if (SITE.tournaments && !SITE.setup && !SITE.down) loadTours().then(() => { const t = gated && tourAd(); $("gtour").hidden = !t; if (t) { $("gtour").innerHTML = tourAdLink(t); $("gtour").classList.toggle("blood", tBlood(t)); } });
+  if (SITE.tournaments && !SITE.setup && !SITE.down) loadTours().then(() => { const t = gated && tourAd(); $("gtour").hidden = !t; if (t) { $("gtour").innerHTML = tourAdLink(t); } });
   if (showRules(onRules()) || view !== "tour") return;
   render(); askTour();
 }
