@@ -4406,7 +4406,8 @@ const tourAdLink = (t) => `<a href="${tUrl(t.id)}" data-tad>${tMark(t, "tb")}<sp
 function tourBar() {
   const t = tourAd(), el = $("tbar");
   if (tourney && !tourney.failed) adSave(AD_KEEP, t ? JSON.stringify({ id: t.id, name: t.name, date: t.date, start: t.start, top: t.top, cap: t.cap, count: t.count }) : null);
-  const on = !!t && view !== "tour" && view !== "admin" && !(view === "stats" && wantRec) && adRead(AD_OFF) !== adKey(t);
+  const on = !!t && view !== "games" && view !== "tour" && // Games has its card, and nothing above the game
+     view !== "admin" && !(view === "stats" && wantRec) && adRead(AD_OFF) !== adKey(t);
   const html = on ? `${tourAdLink(t)}<button type="button" aria-label="Hide this" data-tadoff>×</button>` : "";
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
   el.hidden = !on; el.classList.toggle("blood", tBlood(t));
@@ -4420,7 +4421,7 @@ $("tbar").onclick = (e) => {
   track("t_banner_opened"); go(tUrl(t.id));
 };
 // The pop-up: once a device for each tournament, and once more when its date is set. One pop-up a visit, this before the others. Never over another
-// sheet, a seat that's being held or a page of a tournament's own. force: an admin having a look.
+// sheet, a seat that's being held, a game's page, someone playing right now or a page of a tournament's own. force: an admin having a look.
 function maybePops(tries = 12) {
   if (gated) return;
   if (SITE.tournaments && !(loaded && tourney) && tries) return void setTimeout(maybePops, 500, tries - 1);
@@ -4431,6 +4432,7 @@ function tourPop(force) {
   if (!t || !tourney) return false;
   if (!force) {
     if (!account?.name || view === "tour" || screenMode() || onRules() || adRead(AD_SEEN) === adKey(t)) return false;
+    if (routeGame() || games.some((g) => { const r = g.date === gameToday() && !ended(g) && rsvpOf(g, account.name); return r && playedAt(r) && r.out === undefined && !r.left; })) return false;
     if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return false;
     adSave(AD_SEEN, adKey(t)); track("t_popup_shown");
     if (adRead(AD_SEEN) !== adKey(t)) return false; // nowhere to remember it: not on every visit
@@ -4673,8 +4675,8 @@ function renderGames() {
   const night = (g) => up.findLast((x) => x.date === g.date) === g ? games.filter((x) => x.date === g.date && done(x)).sort(tableOrder).map(doneLine).join("") : "";
   // Past games, newest first, as they looked at the end: a few at a time.
   const past = games.filter((g) => done(g) && !going.has(g.date) && g.rsvps.some(playedAt)).sort((a, b) => b.date.localeCompare(a.date) || tableOrder(a, b));
-  // Tournaments are pinned above the games, soonest first, one with no date yet after the others.
-  const tours = SITE.tournaments ? tUp() : [], cards = [...[...tours].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")).map(tourCard), ...[...up].sort((a, b) => a.date.localeCompare(b.date)).map((g) => gameCard(g) + night(g))];
+  // Tournaments go right under the next night's tables, so the game people came for stays on top; above them only when one is on an earlier day.
+  const tours = SITE.tournaments ? tUp() : [], next = up.reduce((d, g) => (g.date < d ? g.date : d), "9999"), cards = [...up.map((g) => [g.date, 0, gameCard(g) + night(g)]), ...[...tours].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")).map((t) => [t.date && t.date < next ? t.date : next, 1, tourCard(t)])].sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]).map((c) => c[2]);
   $("games").innerHTML = tourneyLine() + squareLines(games.filter(done)) + (cards.length ? cards.join("") : `<p class="empty" style="display:block;text-align:center">No games scheduled.${pin ? " Tap + Game to add one." : ""}</p>`) +
     (todo.length ? `<p class="plabel">Needs results</p><ol class="past">${todo.map((g) => `<li><span class="name">${esc(dateLabel(g.date))}</span>
       <button type="button" data-g="${g.id}" data-results>Enter results</button></li>`).join("")}</ol>` : "") +
