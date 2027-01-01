@@ -324,6 +324,7 @@ function onSock(s, d) {
 //   !omaha, !bomb, !72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
 //   !72 150                 the bounty on at that many chips, and kept there whatever the stacks (till it's switched off and on)
 //   !shuffle, !topup2000    a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   !topup-2000             that many off their stack, down to STACK_LEAST, so nobody has to leave and come back for a smaller one
 //   !away, !away NAME       on away after this hand, keeping seat and chips: yourself, or somebody else for the site's admins (never the site's owner)
 //   !kick NAME, !unkick NAME, !topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
@@ -332,7 +333,7 @@ const CHAT_OLD = 30000;
 function chatCommand(message) {
   const raw = /^!\s*(\S.*)$/.exec(String(message || "").trim())?.[1]; // (nothing without the !: these are words people type)
   if (!raw) return null;
-  const t = raw.toLowerCase().replace(/\W+$/, "");
+  const t = raw.toLowerCase().replace(/\W+$/, ""), amount = (sign, n) => (sign ? -1 : 1) * n.replace(/,/g, "");
   let m;
   // (no `on`: the other way from what it is)
   if (t === "pause" || t === "unpause") return { kind: "pause", ...(t === "unpause" ? { on: false } : {}) };
@@ -340,8 +341,8 @@ function chatCommand(message) {
   if (t === "72") return { kind: "seven" };
   if ((m = /^72\s+(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "seven", on: true, each: +m[1].replace(/,/g, "") };
   if (t === "shuffle") return { kind: "shuffle" };
-  if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
-  if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
+  if ((m = /^topup\s*([-–−]?)\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: amount(m[1], m[2]) };
+  if ((m = /^topup\s*([-–−]?)\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: amount(m[1], m[2]), name: m[3] };
   if ((m = /^(un)?kick\s+(\S.*)$/i.exec(raw))) return { kind: m[1] ? "unkick" : "kick", name: m[2] }; // (a nickname can end in "!")
   if ((m = /^away(?:\s+(\S.*))?$/i.exec(raw))) return { kind: "away", ...(m[1] ? { name: m[1] } : {}) };
   return null;
@@ -813,12 +814,13 @@ async function doStack(job) {
 
 // "!topup2000" in the chat: chips for whoever typed it, in once the hand is over like a stack above (PokerNow's ledger has them as
 // bought in), up to TOPUP_OVER more than the deepest other stack at the table: past that, as many as fit. More asked for before
-// they're in is added on.
-const TOPUP_OVER = 10000, topping = new Map(); // room:player → { chips } waiting
+// they're in is added on. "!topup-2000" takes chips off the same way (the ledger has them as cashed out), down to STACK_LEAST.
+const TOPUP_OVER = 10000, STACK_LEAST = 2000, topping = new Map(); // room:player → { chips } waiting
 async function chatTopup({ gameId, roomId }, id, chips, name, said) {
   const key = `${roomId}:${id}`, end = Date.now() + STACK_MS;
-  if (!(chips > 0)) return;
-  if (topping.has(key)) { const had = topping.get(key); had.chips += chips; had.told = had.chips; return said(`Topping ${name} up ${count(had.chips)} after this hand`); }
+  if (!chips) return;
+  const soon = (n) => (n > 0 ? `Topping ${name} up ${count(n)} after this hand` : n < 0 ? `Taking ${count(-n)} off ${name} after this hand` : `${name}'s stack stays as it is`);
+  if (topping.has(key)) { const had = topping.get(key); had.chips += chips; had.told = had.chips; return said(soon(had.chips)); }
   const ask = { chips }; topping.set(key, ask);
   try {
     for (; Date.now() < end && !stop; await sleep(50)) {
@@ -826,17 +828,20 @@ async function chatTopup({ gameId, roomId }, id, chips, name, said) {
       if (!s || s.roomId !== roomId) return;
       if (!st?.players || !hand?.status || s.ws?.readyState !== 1) continue;
       const p = st.players[id];
-      if (!seated(p)) return said(`${name} left, so no top-up`);
-      if (chipsWait(key, p, hand)) { if (!ask.told) { ask.told = ask.chips; said(`Topping ${name} up ${count(ask.chips)} after this hand`); } continue; }
+      if (!seated(p)) return said(`${name} left, so no ${ask.chips < 0 ? "change" : "top-up"}`);
+      if (chipsWait(key, p, hand)) { if (!ask.told) { ask.told = ask.chips; said(soon(ask.chips)); } continue; }
+      if (!ask.chips) return; // (up and down by the same)
       const deepest = Math.max(0, ...Object.values(st.players).filter((o) => o.id !== id && seated(o)).map((o) => o.stack || 0));
-      const by = Math.min(ask.chips, deepest + TOPUP_OVER - (p.stack || 0));
+      const off = ask.chips < 0, by = off ? -Math.min(-ask.chips, Math.max(0, (p.stack || 0) - STACK_LEAST)) : Math.min(ask.chips, deepest + TOPUP_OVER - (p.stack || 0));
       topping.delete(key); // (asked for from here on: a new one, with the next hand)
-      if (by <= 0) return said(`${name} can't top up: 10,000 over the next deepest stack is the most`);
+      if (off && !by) return said(`${name} can't go under ${count(STACK_LEAST)}. To cash out, leave the table`);
+      if (!off && by <= 0) return said(`${name} can't top up: 10,000 over the next deepest stack is the most`);
       const r = await changeChips(s, p, by);
-      log("topup", gameId, p.name || id, by, "chips from the chat", r.ok ? "added" : `not added (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+      log("topup", gameId, p.name || id, by, "chips from the chat", r.ok ? "in" : `not in (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+      if (off) return said(!r.ok ? `${name}'s stack didn't change. Try again` : `Took ${count(-by)} off ${name}${by > ask.chips ? `, down to ${count(STACK_LEAST)}` : ""}`);
       return said(!r.ok ? `${name}'s top-up didn't go in. Try again` : `Topped ${name} up ${count(by)}${by < ask.chips ? ", the most allowed" : ""}`);
     }
-    if (!stop) said(`${name}'s top-up didn't go in: the hand didn't end in time`);
+    if (!stop) said(`${name}'s ${ask.chips < 0 ? "stack didn't change" : "top-up didn't go in"}: the hand didn't end in time`);
   } finally { if (topping.get(key) === ask) topping.delete(key); }
 }
 
