@@ -4521,7 +4521,7 @@ function renderTour() {
   const seats = open && (c.in || T.cap) ? `<div class="tseatbox"><h2><b>${T.cap ? `${c.in} of ${T.cap} seats taken` : `${c.in} in`}</b><span>${c.wait ? `${c.wait} waiting` : T.cap && !full ? `${T.cap - c.in} left` : ""}</span></h2>${tSeats(ins.map((e) => e.name), c.in, T.cap, " wide")}</div>` : "";
   el.innerHTML = `<div class="tgame"><div class="thero felt">${tSpade()}
       <div class="ttop${pay ? "" : " one"}"><div><p class="teye">${status}</p><h1>${esc(T.name).replace(/ (No\. \d+)$/, " <span>$1</span>")}</h1>
-        <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}<span>${esc(T.place || "Location to be announced")}</span><span>${tUsd(T.buyin)} buy-in, ${T.late ? `late entry through level ${T.late}` : "no rebuys"}</span></p>
+        <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}${T.place ? `<span>${esc(T.place)}</span>` : ""}<span>${tUsd(T.buyin)} buy-in, ${T.late ? `late entry through level ${T.late}` : "no rebuys"}</span></p>
         ${T.note ? `<p class="pnote">${esc(T.note)}</p>` : ""}
         ${clock}
         ${buttons ? `<div class="tcta">${buttons}</div>` : ""}
@@ -4602,7 +4602,7 @@ function tourSheet() {
   openSheet(`<h2>New tournament</h2><form class="stack" autocomplete="off" novalidate>
     <label class="tname">Name<input class="field" name="tname" maxlength="60" value="${esc(tourney?.next || "")}"></label>
     ${dateField(day, true)}
-    <div><div class="times">${timeField("Start", "start", "21:00")}<label>Where<input class="field" name="place" maxlength="80" placeholder="TBA"></label></div><div class="tlist" hidden></div></div>
+    <div><div class="times">${timeField("Start", "start", "21:00")}</div><div class="tlist" hidden></div></div>
     <div class="seats" data-row="cap"><span>Seats</span>${[8, 16, 24].map((k) => `<button type="button" class="bpick" data-v="${k}">${k}</button>`).join("")}</div>
     <div class="seats" data-row="buyin"><span>Buy-in</span>${[2000, 4000, 5000].map((k) => `<button type="button" class="bpick" data-v="${k}">${usd(k)}</button>`).join("")}</div>
     <p class="sub tsum"></p>
@@ -4622,7 +4622,7 @@ function tourSheet() {
       if (!name) { err.textContent = "Give it a name"; return f.tname.focus(); }
       btn.disabled = true;
       try {
-        const out = await tourApi("create", "series", { key, name, date: f.date.value, start: f.start.value, place: f.place.value.trim(), open: true, ...v });
+        const out = await tourApi("create", "series", { key, name, date: f.date.value, start: f.start.value, open: true, ...v });
         closeSheet(); toast("Sign-up is open"); await loadTours(); go(tUrl(out.id));
       } catch (x) { err.textContent = x.message; btn.disabled = false; }
     };
