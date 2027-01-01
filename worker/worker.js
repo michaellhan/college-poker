@@ -172,6 +172,7 @@ import PICKERS_JS from "../pickers.js";
 // The home-screen icon and the link-preview image, built in too (wrangler.toml's Data rule).
 import ICON_PNG from "../icon.png";
 import PREVIEW_PNG from "../preview.png";
+import TOURNEY_PNG from "../tournament.png";
 // The tournament (/christmas): its own page, API and Durable Object (see tournament.js).
 import TOURNEY_HTML from "../tournament.html";
 import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE, SERIES_PAGE, SERIES_MAIN } from "./tournament.js";
@@ -4346,7 +4347,7 @@ const escAttr = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;",
 // An old address: a site that used to live at LEGACY_HOST/leaderboard/ (and still has a route there) sends those
 // links on to HOME, its own address now.
 const onOld = (url, env) => !!env.LEGACY_HOST && url.hostname.endsWith(env.LEGACY_HOST);
-const IMAGES = { "icon.png": ICON_PNG, "preview.png": PREVIEW_PNG };
+const IMAGES = { "icon.png": ICON_PNG, "preview.png": PREVIEW_PNG, "tournament.png": TOURNEY_PNG };
 const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 // <base>/jamie-lee → the board page, titled "Jamie Lee"; <base>/sat-oct-24 → a game, with a

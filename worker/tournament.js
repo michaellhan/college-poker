@@ -787,7 +787,7 @@ export class Tourney extends DurableObject {
     const T = id ? await this.#event(id) : await this.#load(), now = Date.now();
     if (!T) return null;
     if (T.cancelled) return {...summary(T), name:T.name+" (cancelled)"};
-    return { name: T.name, date: T.date, start: T.start, place: T.place, count: T.entries.filter((e) => e.st === "in").length,
+    return { name: T.name, date: T.date, start: T.start, place: T.place, cap: T.cap, buyin: T.buyin, top: T.series ? seriesPrizes(T.cap || 16, T.buyin)[0]?.cents : 0, count: T.entries.filter((e) => e.st === "in").length,
       regOpen: regOpen(T, now), started: T.started, ended: T.ended };
   }
 
@@ -842,12 +842,13 @@ export async function tourneyPage(req, env, html, site) {
   const path = new URL(req.url).pathname.replace(/\/$/, "");
   const [,root,id,section] = path.split("/"), series = root === "tournaments";
   const hub = series && (!id || id === "results"), sub = series ? section || "" : id || "";
+  if (series && section === "rules") return Response.redirect(new URL(`/tournaments/${id}#rules`, req.url), 302); // part of its page
   let m;
   try { m = hub ? {name:id ? "Tournament results" : "Tournaments"} : await tourney(env,series).meta(series ? id : ""); } catch { return out; }
   if (!m) return Response.redirect(new URL("/tournaments", req.url), 302); // an old or mistyped link: the schedule
-  const title = series ? `${m.name}${sub === "rules" ? " · Rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""} · ${site.name}` : `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
+  const title = series ? `${m.name}${sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""} · ${site.name}` : `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
   const day = m.date ? new Date(m.date + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) + " · " + fmtTime(m.start) : "Date to be announced";
-  const desc = hub ? "Upcoming tournaments, registration and results." : series ? [m.date ? day : "Date TBA · "+fmtTime(m.start),m.place,m.ended ? "Finished" : m.started ? "Playing now" : m.count+" registered"].filter(Boolean).join(" · ") : [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
+  const desc = hub ? "Upcoming tournaments, registration and results." : series ? [m.date ? day : "Date TBA · "+fmtTime(m.start),m.place,m.ended ? "Finished" : m.started ? "Playing now" : [`$${m.buyin / 100} buy-in`, m.top && `$${m.top / 100} to 1st`, m.cap ? `${m.count} of ${m.cap} in` : `${m.count} in`].filter(Boolean).join(" · ")].filter(Boolean).join(" · ") : [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
   const origin = new URL(req.url).origin;
   const rw = new HTMLRewriter();
   // the main page (which the schedule and each tournament are part of) has no description of its own
@@ -855,7 +856,7 @@ export async function tourneyPage(req, env, html, site) {
   return rw
     .on("title", { element: (el) => el.setInnerContent(title) })
     .on('meta[property="og:url"]', { element: (el) => el.setAttribute("content", origin + path) })
-    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/preview.png`) })
+    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/${series ? "tournament" : "preview"}.png`) })
     .on('meta[property="og:title"]', { element: (el) => el.setAttribute("content", title) })
     .on('meta[property="og:description"], meta[name="description"]', { element: (el) => el.setAttribute("content", desc) })
     .transform(out);
