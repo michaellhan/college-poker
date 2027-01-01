@@ -1153,7 +1153,9 @@ function runPlayers() {
       const sub = [e.email || (e.walk ? "Walk-in" : ""), e.walk && e.email ? "walk-in" : "", e.st === "wait" ? `waitlist #${e.pos}` : "", e.paid && !e.here ? "paid, not here" : "", !e.paid && e.here ? "here, not paid" : ""].filter(Boolean).join(" · ");
       return `<li class="prow" data-id="${e.id}"><span class="who"><span class="name">${esc(e.name)}</span><span class="delta">${esc(sub)}</span></span>${st}</li>`;
     }).join("") || `<li class="empty" style="justify-content:center;border:0">${q ? "Nobody by that name" : "Nobody here yet"}</li>`}</ol>
-    ${SERIES && T.started ? `<div class="stack" style="margin-top:18px">${S.chopped ? '<button id="undoSplit" class="secondary">Undo split</button>' : !T.ended ? '<button id="finish" class="secondary">Split by chips</button>' : ""}${T.ended ? resultsHTML() : ""}</div>` : ""}`;
+    ${SERIES && T.started ? `<div class="stack" style="margin-top:18px">${S.chopped ? '<button id="undoSplit" class="secondary">Undo split</button>' : !T.ended ? '<button id="finish" class="secondary">Split by chips</button>' : ""}${T.ended ? resultsHTML() : ""}</div>` : ""}
+    ${SERIES && !T.started ? `<p class="fine" style="margin-top:22px">Bring two decks and a button per table, and put the clock on a screen.${T.cap ? ` Chips for ${T.cap}: ${T.chips.filter((x) => x.n).map((x) => `${(x.n * T.cap).toLocaleString("en-US")} ${esc(x.c)}`).join(", ")}.` : ""}</p>
+    <p class="fine" style="margin-top:8px">Mark payments here, draw seats in Tables, then start the clock. Log busts as they happen, the smaller stack first when two go at once. For a timed finish, use Split by chips here.</p>` : ""}`;
   if ($("finish")) $("finish").onclick = splitSheet;
   if ($("undoSplit")) twice($("undoSplit"),"Reopen tournament?",()=>act("undoChop"));
   $("pq").oninput = (e) => { pquery = e.target.value; const pos = e.target.selectionStart; runPlayers(); $("pq").focus(); $("pq").setSelectionRange(pos, pos); };

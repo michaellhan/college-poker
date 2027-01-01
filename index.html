@@ -946,7 +946,6 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tseats { display: grid; grid-template-columns: repeat(8, minmax(0, 40px)); justify-content: space-between; gap: 8px 6px; margin: 0; }
 .tseats > * { aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: -.01em; color: #1c1c1e; min-width: 0;
   background: radial-gradient(circle, #fbf6e6 0 57%, transparent 59%), repeating-conic-gradient(from -11deg, #c9302c 0 22deg, #fbf6e6 22deg 45deg); }
-.tseats > .me { background: radial-gradient(circle, #f2c661 0 57%, transparent 59%), repeating-conic-gradient(from -11deg, #1c1c1e 0 22deg, #f2c661 22deg 45deg); }
 .tseats > .open { background: none; border: 1.5px dashed rgba(255,255,255,.34); }
 .tfill { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; } .tfill i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
 /* its banner, over the tabs on every one of them: an invitation; one line once it's been made smaller */
@@ -980,7 +979,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .thero .twhen { margin: 0; font-size: 18px; line-height: 1.4; } .thero .twhen span { display: block; color: var(--muted); }
 .thero .pnote { font-size: 16px; } .thero .also { font-size: 15px; }
 .tcta { display: flex; gap: 8px; margin-top: 20px; } .tcta .rs, .tcta .primary { flex: 1; margin: 0; } .tcta .primary { height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
-.tshare { flex: none; height: 48px; padding: 0 18px; border-radius: 14px; background: var(--soft); font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .tshare svg { width: 18px; height: 18px; } .tshare:only-child { flex: 1; }
+
 .tpay { margin-top: 24px; } .tpay h2, .tseatbox h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 .tpay > b { display: block; font-size: 60px; line-height: 1.05; letter-spacing: -.045em; color: var(--gold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tpay ol { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; padding: 0; list-style: none; } .tpay ol li { all: unset; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; } .tpay ol span { color: var(--muted); font-weight: 500; margin-right: 6px; }
@@ -988,7 +987,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tseatbox { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); } .tseatbox h2 { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; } .tseatbox h2 b { color: var(--fg); }
 .thero .tclock { background: rgba(0,0,0,.22); max-width: 460px; } .thero .tct { font-size: 64px; } .thero .rstats { margin: 20px 0 0; } .thero .rstat { background: rgba(0,0,0,.22); }
 .tjump { display: flex; gap: 22px; margin: 14px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; } .tjump::-webkit-scrollbar { display: none; }
-.tjump a, .tjump button { flex: none; line-height: 46px; font-size: 15px; font-weight: 600; color: var(--muted); } .tjump button { margin-left: auto; color: var(--fg); }
+.tjump a { flex: none; line-height: 46px; font-size: 15px; font-weight: 600; color: var(--muted); } .tjump .thost { margin-left: auto; color: var(--fg); }
 .tbody h2 { font-size: 24px; letter-spacing: -.02em; line-height: 1.15; margin: 0 0 14px; } .tbody section { padding-top: 34px; scroll-margin-top: 4px; }
 .tbody h2 small { font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
 .tbody p { margin: 0; } .tbody .also { margin: 14px 0 0; } .tbody .also + .also { margin-top: 8px; } .tbody .tsub { margin: -8px 0 14px; color: var(--muted); font-size: 15px; } .tbody .count { margin: 16px 0 8px; } .tbody .tsbtn { margin-top: 8px; }
@@ -2625,7 +2624,6 @@ async function submitting(form, fn) {
   catch (e) { err.textContent = e.message; btn.disabled = false; }
 }
 
-
 function addPerson() {
   openSheet(moneyForm({ title: "Add person", sub: "Amount goes on tonight (0 if they came out even). Leave it empty for no games yet.", showName: true, cta: "Add" }), (root) => {
     const st = wireSegs(root), f = root.querySelector("form");
@@ -2816,7 +2814,6 @@ function renderPerson() {
   const tap = $("page").querySelector(".ptitle [data-mark]");
   if (tap) tap.onclick = () => toggleVerified(p.id, tap);
 }
-
 
 // Someone's running total, night by night (oldest first, from $0), drawn to fit its box: green above $0, red
 // below. One step per night they played, like a poker tracker's graph; a break of more than a week between nights
@@ -3562,7 +3559,6 @@ function editResult(p, date = tonight(), want = "") {
   });
 }
 
-
 // ---------- games ----------
 // Anyone can RSVP (no PIN) and sign up to bank (playing or not).
 // Adding, editing and deleting games, and entering results, need the PIN.
@@ -4299,7 +4295,7 @@ const tDay = (t) => (t.date ? dateLabel(t.date) : "Date TBA"), tWhen = (t) => `$
 const tUsd = (c) => usd(c);
 const tMins = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), p = (x) => String(x).padStart(2, "0"); return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`; };
 const tName = (name, c = "pill", inner = escName(name)) => { const p = account && personOf(name); return p ? `<a href="${personUrl(p)}" class="${c}" data-tperson="${p.id}">${inner}</a>` : `<span class="${c}">${inner}</span>`; };
-const tMine = (name) => (account?.name && lc(name) === lc(account.name) ? " me" : "");
+
 async function tourApi(op, id, body) {
   const t0 = Date.now();
   const r = await fetch(`${API}/t${op ? "/" + op : ""}?event=${id}`, body ? { method: "POST", headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) }, body: JSON.stringify(body) } : noStore());
@@ -4369,16 +4365,15 @@ async function tourAnswer(id, st) {
 // A tournament as a card, on Games and on the schedule.
 const SPADE = '<path d="M12 2c1.7 3.1 8.3 6.4 8.3 11.3 0 2.7-2 4.5-4.2 4.5-1.3 0-2.4-.6-3.1-1.6.1 2.1.7 3.6 1.8 4.8H9.2c1.1-1.2 1.7-2.7 1.8-4.8-.7 1-1.8 1.6-3.1 1.6-2.2 0-4.2-1.8-4.2-4.5C3.7 8.4 10.3 5.1 12 2z" fill="currentColor"/>';
 const tSpade = (c = "tspade") => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${SPADE}</svg>`;
-const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>';
 function tourCard(t) {
   const names = t.names || [], full = !!t.cap && t.count >= t.cap, max = 12;
-  const shown = [...names].sort((a, b) => !!tMine(b) - !!tMine(a)).slice(0, names.length > max ? max - 1 : max);
+  const shown = names.slice(0, names.length > max ? max - 1 : max);
   const count = t.started ? `Playing now · ${t.alive} of ${t.paid} left` : `${t.count} in${t.cap ? ` · ${t.cap} seats` : ""}${t.wait ? ` · ${t.wait} waiting` : full ? " · Full" : ""}${t.regOpen ? "" : " · Sign-up closed"}`;
   return `<div class="game tgame">
     <p class="tkind">${tSpade("")}Tournament</p>
     <div class="ghead"><a href="${tUrl(t.id)}" data-tgo><b>${esc(t.name)}</b></a><span>${tWhen(t)}</span></div>
     <p class="count">${count}</p>
-    ${shown.length && !t.started ? `<div class="pills">${shown.map((x) => tName(x, `pill${tMine(x)}`)).join("")}${names.length > shown.length ? `<a href="${tUrl(t.id)}" class="pill wait" data-tgo>+${names.length - shown.length} more</a>` : ""}</div>` : ""}
+    ${shown.length && !t.started ? `<div class="pills">${shown.map((x) => tName(x, "pill")).join("")}${names.length > shown.length ? `<a href="${tUrl(t.id)}" class="pill wait" data-tgo>+${names.length - shown.length} more</a>` : ""}</div>` : ""}
     ${t.started ? `<a href="${tUrl(t.id)}" class="tsbtn hot" data-tgo><b>Follow along</b><span>Clock, seats and who's left ›</span></a>` : `
     <p class="also">${tUsd(t.buyin)} buy-in · ${tUsd(t.top)} to 1st${full || !t.cap || !t.regOpen ? "" : " if it fills"}${t.place ? ` · ${esc(t.place)}` : ""}</p>
     <p class="also"><a href="${tUrl(t.id)}" class="link" data-tgo>Details and rules</a>${tourney.admin && pin ? ` · <a href="${tUrl(t.id)}/run" class="link">Run it</a>` : ""}</p>
@@ -4428,27 +4423,25 @@ $("tbar").onclick = (e) => {
   track("t_banner_opened"); go(tUrl(t.id));
 };
 // The pop-up: once a device for each tournament, and once more when its date is set. One pop-up a visit, this before the others. Never over another
-// sheet, a seat that's being held, a game's page, someone playing right now or a page of a tournament's own. force: an admin having a look.
+// sheet, a seat that's being held, a game's page, someone playing right now or a page of a tournament's own.
 function maybePops(tries = 12) {
   if (gated) return;
   if (SITE.tournaments && !(loaded && tourney) && tries) return void setTimeout(maybePops, 500, tries - 1);
   if (!tourPop()) { maybeGift(); maybeHomeScreen(); }
 }
-function tourPop(force) {
-  const t = force || tourAd();
+function tourPop() {
+  const t = tourAd();
   if (!t || !tourney) return false;
-  if (!force) {
-    if (!account?.name || view === "tour" || screenMode() || onRules() || adRead(AD_SEEN) === adKey(t)) return false;
-    if (routeGame() || games.some((g) => { const r = g.date === gameToday() && !ended(g) && rsvpOf(g, account.name); return r && playedAt(r) && r.out === undefined && !r.left; })) return false;
-    if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return false;
-    adSave(AD_SEEN, adKey(t)); track("t_popup_shown");
-    if (adRead(AD_SEEN) !== adKey(t)) return false; // nowhere to remember it: not on every visit
-  }
+  if (!account?.name || view === "tour" || screenMode() || onRules() || adRead(AD_SEEN) === adKey(t)) return false;
+  if (routeGame() || games.some((g) => { const r = g.date === gameToday() && !ended(g) && rsvpOf(g, account.name); return r && playedAt(r) && r.out === undefined && !r.left; })) return false;
+  if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return false;
+  adSave(AD_SEEN, adKey(t)); track("t_popup_shown");
+  if (adRead(AD_SEEN) !== adKey(t)) return false; // nowhere to remember it: not on every visit
   openSheet(`<div class="tpop felt">${tSpade()}<p class="teye">${t.date ? "You're invited" : "New tournament"}</p><h2>${esc(t.name)}</h2><p class="twhen">${t.date ? tWhen(t) : `${fmtTime(t.start)}, date coming soon`}${t.place ? ` · ${esc(t.place)}` : ""}</p>
     <dl><div><dt>Buy-in</dt><dd>${tUsd(t.buyin)}</dd></div><div><dt>1st place</dt><dd class="g">${tUsd(t.top)}</dd></div><div><dt>Pool</dt><dd>${tUsd((t.cap || 16) * t.buyin)}</dd></div></dl>
     ${tSeats(t.names || [], t.count, t.cap)}<p class="tcap">${t.cap ? `${t.count ? `${t.count} of ${t.cap} seats taken` : plural(t.cap, "seat")}. Prizes are for a full field.` : `${t.count} in so far. Prizes are for 16 players.`}</p>
     <button class="primary" type="button" id="tpin">I'm in</button><a class="link tmore" id="tpmore" href="${tUrl(t.id)}">Details and rules</a></div><button class="secondary" type="button" id="tplater">Not now</button>`, (root) => {
-    root.querySelector("#tpin").onclick = () => { closeSheet(); if (force) return toast("Just a preview"); track("t_popup_joined"); tourAnswer(t.id, "in"); };
+    root.querySelector("#tpin").onclick = () => { closeSheet(); track("t_popup_joined"); tourAnswer(t.id, "in"); };
     root.querySelector("#tpmore").onclick = (e) => { if (!inPage(e)) return; e.preventDefault(); closeSheet(); track("t_popup_opened"); if (tid !== t.id) go(tUrl(t.id)); };
     root.querySelector("#tplater").onclick = closeSheet;
   });
@@ -4459,23 +4452,7 @@ function tSeats(names, count, cap, wide = "") {
   const n = Math.max(cap, count);
   if (!n) return "";
   if (n > 32) return cap ? `<div class="tfill"><i style="width:${Math.min(100, (count / cap) * 100).toFixed(1)}%"></i></div>` : "";
-  const who = [...names].sort((a, b) => !!tMine(b) - !!tMine(a));
-  return `<div class="tseats${wide}" role="img" aria-label="${count}${cap ? ` of ${cap}` : ""} seats taken">${Array.from({ length: n }, (_, i) => (i < count ? `<span class="${who[i] ? tMine(who[i]).trim() : ""}">${who[i] ? esc(initials(personOf(who[i])?.name || who[i])) : ""}</span>` : '<span class="open"></span>')).join("")}</div>`;
-}
-// The invite: everything someone needs, written out, with the link. The phone's share sheet, or copied on a computer.
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch {}
-  const t = Object.assign(document.createElement("textarea"), { value: text }); document.body.append(t); t.select();
-  let ok = false; try { ok = document.execCommand("copy"); } catch {} t.remove(); return ok;
-}
-async function tourShare(id) {
-  const T = tdet?.t.id === id ? tdet.t : null, t = T ? { ...T, count: tdet.counts.in, top: tdet.preview[0]?.cents, regOpen: tdet.regOpen } : tourList().find((x) => x.id === id);
-  if (!t) return;
-  const url = location.origin + tUrl(id), left = t.cap - t.count;
-  const text = t.ended || t.started || !t.regOpen ? `${t.name}: ${url}` : [t.name, [t.date ? tWhen(t) : `${fmtTime(t.start)}, date TBA`, t.place].filter(Boolean).join(" · "), `${tUsd(t.buyin)} buy-in, ${tUsd(t.top)} to 1st${t.cap ? " if it fills" : ""}${t.cap ? `. ${left > 0 ? `${plural(left, "seat")} left of ${t.cap}` : "Full, waitlist open"}` : ""}`, `Sign up, blinds and rules: ${url}`].join("\n");
-  track("t_shared");
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { return await navigator.share({ text }); } catch (e) { if (e.name === "AbortError") return; } }
-  toast((await copyText(text)) ? (t.started || t.ended ? "Link copied" : "Invite copied. Paste it in the group chat") : url);
+  return `<div class="tseats${wide}" role="img" aria-label="${count}${cap ? ` of ${cap}` : ""} seats taken">${Array.from({ length: n }, (_, i) => (i < count ? `<span>${names[i] ? esc(initials(personOf(names[i])?.name || names[i])) : ""}</span>` : '<span class="open"></span>')).join("")}</div>`;
 }
 // Right after one, who won it is a line atop Games for three days.
 function tourWon() {
@@ -4534,29 +4511,27 @@ function renderTour() {
     T.ended || e.bust ? (pays.has(e.place) ? `<span class="amt up">${tUsd(pays.get(e.place))}</span>` : "") : e.tb ? `<span class="delta tag">${T.final ? "" : `Table ${e.tb} · `}Seat ${e.seat}</span>` : ""}</li>`;
   const people = !S.entries ? (c.in ? `<p class="none">${esc(SITE.name)} members can see ${T.ended ? "who finished where" : "who's in"}.</p>` : '<p class="none">No one yet.</p>')
     : T.started ? `<ol>${playing.sort((a, b) => !!a.bust - !!b.bust || (a.place || 0) - (b.place || 0) || (a.tb || 0) - (b.tb || 0) || (a.seat || 0) - (b.seat || 0)).map(li).join("")}</ol>`
-    : (ins.length ? `<div class="pills">${ins.map((e) => tName(e.name, `pill${tMine(e.name)}`, escName(e.name) + (e.tb ? `<i>T${e.tb} · S${e.seat}</i>` : ""))).join("")}</div>` : '<p class="none">No one yet.</p>')
-      + (wait.length ? `<p class="count">Waitlist</p><div class="pills">${wait.map((e) => tName(e.name, `pill wait${tMine(e.name)}`, `<i class="n">${e.pos}</i>${escName(e.name)}`)).join("")}</div>` : "");
+    : (ins.length ? `<div class="pills">${ins.map((e) => tName(e.name, "pill", escName(e.name) + (e.tb ? `<i>T${e.tb} · S${e.seat}</i>` : ""))).join("")}</div>` : '<p class="none">No one yet.</p>')
+      + (wait.length ? `<p class="count">Waitlist</p><div class="pills">${wait.map((e) => tName(e.name, "pill wait", `<i class="n">${e.pos}</i>${escName(e.name)}`)).join("")}</div>` : "");
   const buttons = S.cancelled || T.ended || (T.started && my?.st === "wait" && !S.lateOpen) ? "" : tourButtons({ id: tid, me: my, regOpen: S.regOpen, full, started: T.started });
   const status = S.cancelled ? "Cancelled" : T.ended ? `Finished · ${plural(c.field, "player")}${S.chopped ? " · Split by chips" : ""}` : live ? `Playing now · ${c.alive} of ${c.field} left` : !S.regOpen ? "Sign-up closed" : full ? "Full · Waitlist open" : "Sign-up is open";
   const pay = S.cancelled || !prizes.length ? "" : `<div class="tpay"><h2>${champ ? `${crownSvg("")} ${escName(champ.name)} won` : "1st place"}</h2><b>${tUsd(prizes[0].cents)}</b>
       <ol>${prizes.slice(1).map((p) => `<li><span>${ordinal(p.place)}</span>${tUsd(p.cents)}</li>`).join("")}</ol><p>${tUsd(n * T.buyin)} prize pool${before ? ` if ${n} play` : ""}</p></div>`;
   const clock = live ? `<a class="tclock" id="tclock" href="${tUrl(tid)}/clock"><span class="tcr"><span class="tcl"></span><span>Full screen ›</span></span><b class="tct"></b><span class="tcr"><span class="tcb"></span><span class="tcn"></span></span></a>` : "";
   const seats = open && (c.in || T.cap) ? `<div class="tseatbox"><h2><b>${T.cap ? `${c.in} of ${T.cap} seats taken` : `${c.in} in`}</b><span>${c.wait ? `${c.wait} waiting` : T.cap && !full ? `${T.cap - c.in} left` : ""}</span></h2>${tSeats(ins.map((e) => e.name), c.in, T.cap, " wide")}</div>` : "";
-  const host = S.role ? `<section class="o2"><h2>Hosting</h2><a class="tsbtn" href="${tUrl(tid)}/run"><b>Run it</b><span>${before ? "Check-in, seats, clock and setup" : T.ended ? "Undo or look back" : "Busts, seats and clock"} ›</span></a>${open && S.regOpen ? '<button type="button" class="tsbtn" data-tpop><b>See the pop-up</b><span>What members get once ›</span></button>' : ""}${before ? tHost(T) : ""}</section>` : "";
   el.innerHTML = `<div class="tgame"><div class="thero felt">${tSpade()}
       <div class="ttop${pay ? "" : " one"}"><div><p class="teye">${status}</p><h1>${esc(T.name).replace(/ (No\. \d+)$/, " <span>$1</span>")}</h1>
         <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}<span>${esc(T.place || "Location to be announced")}</span><span>${tUsd(T.buyin)} buy-in, ${T.late ? `late entry through level ${T.late}` : "no rebuys"}</span></p>
         ${T.note ? `<p class="pnote">${esc(T.note)}</p>` : ""}
         ${clock}
-        <div class="tcta">${buttons}<button type="button" class="tshare" data-tshare="${tid}">${SHARE}${open && S.regOpen ? "Invite" : "Share"}</button></div>
+        ${buttons ? `<div class="tcta">${buttons}</div>` : ""}
         ${hint ? `<p class="also">${hint}</p>` : ""}${cal}${seat}</div>${pay}</div>
       ${seats}</div>
-    <nav class="tjump" aria-label="On this page">${[["players", T.ended ? "Results" : "Players"], ["night", "The night"], ["blinds", "Blinds"], ["rules", "Rules"]].map(([k, l]) => `<a href="${tUrl(tid)}#${k}" data-tjump="${k}">${l}</a>`).join("")}</nav>
+    <nav class="tjump" aria-label="On this page">${[["players", T.ended ? "Results" : "Players"], ["night", "The night"], ["blinds", "Blinds"], ["rules", "Rules"]].map(([k, l]) => `<a href="${tUrl(tid)}#${k}" data-tjump="${k}">${l}</a>`).join("")}${S.role ? `<a class="thost" href="${tUrl(tid)}/run">Host ›</a>` : ""}</nav>
     <div class="tbody"><div class="tcol">
       <section id="players" class="o1"><h2>${T.ended ? "Results" : T.started ? "Players" : "Who's in"}</h2>${people}</section>
-      ${host}
       <section id="night" class="o3"><h2>The night</h2>${tPlan(T)}</section>
-      <section id="rules" class="o6"><h2>Rules</h2>${tRules(T)}<p class="also"><button type="button" class="link" data-tlink="rules">Copy a link to the rules</button></p></section>
+      <section id="rules" class="o6"><h2>Rules</h2>${tRules(T)}</section>
     </div><div class="tcol">
       <section id="blinds" class="o4"><h2>Blinds <small>${T.levels.find((l) => !l.brk).min}-minute levels</small></h2>${tBlindTable(T, live)}</section>
       <section class="o5"><h2>Starting stack <small>${T.stack.toLocaleString("en-US")}</small></h2><div class="tstack">${T.chips.filter((x) => x.n > 0).map((x) => `<div><span class="tchip ${esc(x.c)}">${x.v >= 1000 ? `${x.v / 1000}K` : x.v}</span><b>× ${x.n}</b></div>`).join("")}</div></section>
@@ -4604,8 +4579,6 @@ function tPayTable(T) {
   const at = [4, 8, 12, 16, 24, 32].filter((k) => !T.cap || k < T.cap).concat(T.cap || []), rows = at.map((k) => [k, tPrizes(k, T.buyin)]), most = Math.max(...rows.map(([, p]) => p.length));
   return `<table class="ttab pay"><thead><tr><th>Players</th>${Array.from({ length: most }, (_, i) => `<th>${ordinal(i + 1)}</th>`).join("")}</tr></thead><tbody>${rows.map(([k, p]) => `<tr><td>${k}</td>${Array.from({ length: most }, (_, i) => (p[i] ? `<td>${tUsd(p[i])}</td>` : '<td class="z">–</td>')).join("")}</tr>`).join("")}</tbody></table><p class="also">Every buy-in goes to the prizes.</p>`;
 }
-const tHost = (T) => `<p class="also">Bring two decks and a button per table, and put the <a class="link" href="${tUrl(T.id)}/clock">clock</a> on a screen.${T.cap ? ` Chips for ${T.cap}: ${T.chips.filter((x) => x.n).map((x) => `${(x.n * T.cap).toLocaleString("en-US")} ${esc(x.c)}`).join(", ")}.` : ""}</p>
-  <p class="also">Mark payments in Players, draw seats in Tables, then start the clock. Log busts as they happen, the smaller stack first when two go at once. For a timed finish, Players has Split by chips.</p>`;
 // Its night in a calendar: Google's page, or a file the iPhone and Mac calendar opens.
 function tSpan(T) {
   const d = T.date.replace(/-/g, ""), [h, m] = T.start.split(":").map(Number), p = (x) => String(x).padStart(2, "0");
@@ -4660,9 +4633,6 @@ function tourClick(e) {
   if (b) { e.stopPropagation(); return tourAnswer(b.dataset.tour, b.dataset.tst); }
   if (e.target.closest("[data-tretry]")) { tdetErr = ""; tourney = tourney?.failed ? null : tourney; render(); return tid ? loadTour() : loadTours(); }
   if (e.target.closest("[data-tics]")) return tIcs(tdet.t);
-  const sh = e.target.closest("[data-tshare]"); if (sh) return tourShare(sh.dataset.tshare);
-  const ln = e.target.closest("[data-tlink]"); if (ln) { const url = `${location.origin}${tUrl(tid)}#${ln.dataset.tlink}`; return void copyText(url).then((ok) => toast(ok ? "Link copied" : url)); }
-  if (e.target.closest("[data-tpop]")) { const T = tdet.t; return void tourPop({ ...T, count: tdet.counts.in, top: tdet.preview[0]?.cents, names: (tdet.entries || []).filter((x) => x.st === "in").map((x) => x.name) }); }
   const jump = e.target.closest("[data-tjump]");
   if (jump) { if (!inPage(e)) return; e.preventDefault(); history.replaceState(history.state, "", jump.getAttribute("href")); return $(jump.dataset.tjump).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
   const a = e.target.closest("a[data-tgo], a[data-ttab], a[data-tperson]");

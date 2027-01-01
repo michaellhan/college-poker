@@ -100,7 +100,8 @@ const fresh = () => ({
 const classic = (n, site) => `${(site || "Poker").replace(/\s+poker$/i, "")} Classic No. ${n}`;
 const classicNo = (name) => +(/ Classic No\. (\d{1,4})$/.exec(name || "")?.[1] || 0);
 const OLD_NAMES = ["Hold’em Freezeout", "First Blood"];
-const named = (t, site) => (t?.id === "freezeout" && OLD_NAMES.includes(t.name) ? { ...t, name: classic(1, site) } : t);
+// Until the first one's date is set in Setup, it's the site's SERIES_FIRST_DATE (worker/wrangler.toml), if there is one.
+const named = (t, site, date = "") => (t?.id === "freezeout" ? { ...t, name: OLD_NAMES.includes(t.name) ? classic(1, site) : t.name, date: t.date || date || "" } : t);
 const slugify = (name) => name.toLowerCase().normalize("NFKD").replace(/\bno\.\s*(?=\d)/g, "").replace(/[\u0300-\u036f'’]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-|-$/g, "");
 const slugOf = (t, site) => t.slug || (t.id === "freezeout" ? slugify(classic(1, site)) : t.id);
 const FIRST_WAS = ["freezeout", "first-blood"];
@@ -294,7 +295,7 @@ export class Tourney extends DurableObject {
     else await this.ctx.storage.put("t", T);
   }
   async #event(id) {
-    return named(await this.ctx.storage.get("event:"+id), this.sname) || (id === "freezeout" ? turbo(id, this.sname) : null);
+    return named((await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo(id, this.sname) : null), this.sname, this.env.SERIES_FIRST_DATE);
   }
   // What the tournament at this address is saved as, or null.
   async #idAt(at) {
@@ -316,7 +317,7 @@ export class Tourney extends DurableObject {
     if (op === "list") {
       const rows = await this.ctx.storage.list({prefix:"summary:"});
       if (!rows.has("summary:freezeout")) rows.set("summary:freezeout",summary(turbo("freezeout", this.sname)));
-      const events = Array.from(rows.values(), ({winner,...t}) => named(who.signed ? {...t,winner} : t, this.sname));
+      const events = Array.from(rows.values(), ({winner,...t}) => named(who.signed ? {...t,winner} : t, this.sname, this.env.SERIES_FIRST_DATE));
       // What a card on the site needs for the ones still ahead: whether you can sign up, first prize, and (signed in) who's in and your own spot.
       for (const t of events) {
         if (t.ended || t.cancelled) continue;
