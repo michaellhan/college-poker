@@ -319,28 +319,29 @@ function onSock(s, d) {
   } else if (ev === "newChatMessage" || ev === "cH") onChat(s, payload);
   else if (ev === "failed") log("socket", s.gameId, "failed:", JSON.stringify(payload).slice(0, 120)), closeSock(s), s.retryAt = Date.now() + 10000;
 }
-// Commands typed in the table's chat, each a message of its own (listed on the site's Rules page):
+// Commands typed in the table's chat, each a message of its own that starts with ! (listed on the site's Rules page):
 //   !pause                  pause, or go on: anyone in the room
 //   !omaha, !bomb, !72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
 //   !shuffle, !topup2000    a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
 //   !away, !away NAME       on away after this hand, keeping seat and chips: yourself, or somebody else for the site's admins (never the site's owner)
-//   (the first day's tpause, tomaha, tbomb, t72 and tshuffle, spause/upause, somaha/komaha, sbomb/kbomb and sshuffle still work, and topup and kick without the !)
 //   !kick NAME, !unkick NAME, !topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
 // the line was down for a moment. (Each new line comes twice, with its time as text; the chat so far has it as a number.)
 const CHAT_OLD = 30000;
 function chatCommand(message) {
-  const raw = String(message || "").trim().replace(/^!\s*(?=(pause|omaha|bomb|72|shuffle)\W*$)/i, "t").replace(/^!\s*un(?=pause\W*$)/i, "u").replace(/^!\s*(?=topup|kick|unkick)/i, ""), t = raw.toLowerCase().replace(/^\W+|\W+$/g, "");
+  const raw = /^!\s*(\S.*)$/.exec(String(message || "").trim())?.[1]; // (nothing without the !: these are words people type)
+  if (!raw) return null;
+  const t = raw.toLowerCase().replace(/\W+$/, "");
   let m;
   // (no `on`: the other way from what it is)
-  if ((m = /^([tsu])pause$/.exec(t))) return { kind: "pause", ...(m[1] === "t" ? {} : { on: m[1] === "s" }) };
-  if ((m = /^([tsk])(omaha|bomb)$/.exec(t))) return { kind: m[2] === "bomb" ? "bomb" : "plo", ...(m[1] === "t" ? {} : { on: m[1] === "s" }) };
-  if (t === "t72") return { kind: "seven" };
-  if (t === "tshuffle" || t === "sshuffle") return { kind: "shuffle" };
+  if (t === "pause" || t === "unpause") return { kind: "pause", ...(t === "unpause" ? { on: false } : {}) };
+  if (t === "omaha" || t === "bomb") return { kind: t === "bomb" ? "bomb" : "plo" };
+  if (t === "72") return { kind: "seven" };
+  if (t === "shuffle") return { kind: "shuffle" };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
   if ((m = /^(un)?kick\s+(\S.*)$/i.exec(raw))) return { kind: m[1] ? "unkick" : "kick", name: m[2] }; // (a nickname can end in "!")
-  if ((m = /^!\s*away(?:\s+(\S.*))?$/i.exec(String(message || "").trim()))) return { kind: "away", ...(m[1] ? { name: m[1] } : {}) }; // (only with the !: "away" is a word people type)
+  if ((m = /^away(?:\s+(\S.*))?$/i.exec(raw))) return { kind: "away", ...(m[1] ? { name: m[1] } : {}) };
   return null;
 }
 function onChat(s, payload) {

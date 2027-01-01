@@ -5708,7 +5708,7 @@ function pnStackForm(box, g, name, seat) {
     e.preventDefault();
     const c = parse(f.amt.value.trim());
     if (c === null) return say("Enter chips in dollars, like 55", true);
-    if (c < 1 || c > 1e6) return say("Enter a stack between $0.01 and $10,000. To take them off the table, type kick and their name in PokerNow's chat.", true);
+    if (c < 1 || c > 1e6) return say("Enter a stack between $0.01 and $10,000. To take them off the table, type !kick and their name in PokerNow's chat.", true);
     const btn = f.querySelector("button"); btn.disabled = true;
     try {
       const out = await pnPost({ id: g.id, pnStack: { pnId: seat.id, cents: c } }), id = stackAsk(out.games.find((x) => x.id === g.id), name)?.id;
