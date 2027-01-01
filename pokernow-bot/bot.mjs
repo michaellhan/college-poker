@@ -323,6 +323,7 @@ function onSock(s, d) {
 //   !pause                  pause, or go on: anyone in the room
 //   !omaha, !bomb, !72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
 //   !shuffle, !topup2000    a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
+//   !away, !away NAME       on away after this hand, keeping seat and chips: yourself, or somebody else for the site's admins (never the site's owner)
 //   (the first day's tpause, tomaha, tbomb, t72 and tshuffle, spause/upause, somaha/komaha, sbomb/kbomb and sshuffle still work, and topup and kick without the !)
 //   !kick NAME, !unkick NAME, !topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
 // PokerNow sends the chat so far on connecting (cH): what was said before the bot came is left alone, but not what was said while
@@ -339,6 +340,7 @@ function chatCommand(message) {
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
   if ((m = /^(un)?kick\s+(\S.*)$/i.exec(raw))) return { kind: m[1] ? "unkick" : "kick", name: m[2] }; // (a nickname can end in "!")
+  if ((m = /^!\s*away(?:\s+(\S.*))?$/i.exec(String(message || "").trim()))) return { kind: "away", ...(m[1] ? { name: m[1] } : {}) }; // (only with the !: "away" is a word people type)
   return null;
 }
 function onChat(s, payload) {
@@ -370,16 +372,22 @@ function runChat(s, x, cmd) {
   if (cmd.name) {
     const p = cmd.kind === "unkick" ? findPlayer(s, cmd.name, (o) => kicking.has(`${s.roomId}:${o.id}`)) : findPlayer(s, cmd.name);
     if (cmd.kind === "topup" && !admin && p?.id !== x.playerID) return said("Only admins can top up others");
+    if (cmd.kind === "away" && !listed && p?.id !== x.playerID) return said("Only admins can put others on away");
     if (!p && cmd.kind === "unkick") {
       const here = Object.values(s.state?.players || {}).find((o) => seated(o) && nickKey(o.name) === nickKey(cmd.name));
       return said(here ? `${here.name} isn't being kicked` : `${cmd.name.slice(0, 30)} can just sit back down`); // (out already, and free to come back)
     }
     if (!p) return said(`Can't tell who "${cmd.name.slice(0, 30)}" is. Type their whole nickname`);
     ids = [p.id]; name = (p.name || p.id).slice(0, 30);
-  } else if (cmd.kind !== "pause" && !seated(s.state?.players?.[x.playerID]) && (!admin || cmd.kind === "topup")) return said(`${by}, sit down first`);
+  } else if (cmd.kind !== "pause" && !seated(s.state?.players?.[x.playerID]) && (!admin || ["topup", "away"].includes(cmd.kind))) return said(`${by}, sit down first`);
   if (cmd.kind === "unkick") { kicking.delete(`${s.roomId}:${ids[0]}`); return said(`${name} stays`); }
   if (cmd.kind === "kick" && noKick(s, ids[0])) return said(`${name} can't be kicked`);
   if (cmd.kind === "kick") return startJob({ kind: "kick", kickId: `chat${x.at}`, gameId: s.gameId }, () => chatKick(s, ids[0], name, said));
+  if (cmd.kind === "away") {
+    const id = ids?.[0] || x.playerID;
+    if (id !== x.playerID && noKick(s, id)) return said(`${name} can't be put on away`);
+    return startJob({ kind: "away", awayId: `chat${x.at}`, gameId: s.gameId }, () => chatAway(s, id, name || by, said));
+  }
   if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
   if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, ids?.[0] || x.playerID, cmd.chips, name || by, said)); // (a job, so new code waits for it)
   const id = `chat${x.at}`;
@@ -406,6 +414,29 @@ async function chatKick({ gameId, roomId }, id, name, said) {
   const r = s && over() ? await doKick({ gameId, roomId, ids: [id], npt: s.npt, apt: s.apt, socketPass: s.socketPass }) : { ok: false, error: "the hand didn't end in time" };
   kicking.delete(key);
   if (!r.ok) said(`Didn't work: ${r.error}`); else if (!waited) said(`${name} is out`);
+}
+// "!away ann" in the chat: PokerNow's own Put in away mode, once the hand is over so nobody's cards are touched. They keep their
+// seat and chips, and come back themselves with PokerNow's own button.
+const goingAway = new Set(); // room:player waiting
+async function chatAway({ gameId, roomId }, id, name, said) {
+  const key = `${roomId}:${id}`, end = Date.now() + STACK_MS; let told = false;
+  if (goingAway.has(key)) return said(`${name} is away after this hand`);
+  goingAway.add(key);
+  try {
+    for (; Date.now() < end && !stop; await sleep(50)) {
+      const s = socks.get(gameId), h = s?.hand, p = s?.state?.players?.[id];
+      if (!s || s.roomId !== roomId) return;
+      if (!s.state?.players || !h?.status) continue;
+      if (!seated(p)) return said(`${name} isn't at the table any more`);
+      if (p.status === "standingUp") return said(`${name} is already away`);
+      if ((h.status === "inProgress" && h.gT?.[1] !== HAND_OVER) || p.status !== "inGame") { if (!told) { told = true; said(`${name} is away after this hand`); } continue; }
+      const r = await pnPost(`/games/${roomId}/put_in_away_mode`, { playerID: id }, s);
+      log("away", gameId, p.name || id, r.ok ? "on away" : `not put on away (${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+      if (!r.ok) return said(`Didn't work: PokerNow didn't put ${name} on away${r.status ? ` (${r.status})` : ""}`);
+      return told ? undefined : said(`${name} is away`);
+    }
+    if (!stop) said("Didn't work: the hand didn't end in time");
+  } finally { goingAway.delete(key); }
 }
 // Somebody at the table by nickname: the whole of it, else the start of just one (three letters or more).
 function findPlayer(s, name, which = seated) {
