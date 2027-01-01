@@ -92,10 +92,13 @@ const fresh = () => ({
   rev: 0,
 });
 
+// The first one's name. Saved under its old one, it goes by this too; a name set in Setup stays.
+const FIRST_NAME = "First Blood", OLD_NAME = "Hold’em Freezeout";
+const named = (t) => (t?.id === "freezeout" && t.name === OLD_NAME ? { ...t, name: FIRST_NAME } : t);
 const turbo = (id = "freezeout") => {
   const levels = [100,200,300,500,800,1200,2000,3000,5000,8000,12000,20000]
     .map(sb => ({ sb, bb: sb * 2, min: 15, ante: 0 }));
-  return { ...fresh(), series: true, id, name: "Hold’em Freezeout", start: "21:00", open: true,
+  return { ...fresh(), series: true, id, name: id === "freezeout" ? FIRST_NAME : OLD_NAME, start: "21:00", open: true,
     buyin: 4000, seats: 8, cap: 16, late: 0, levels, clock: { i: 0, run: false, at: 0, left: 900000 },
     chips: [10,8,10,1].map((n,i) => ({ ...DEFAULT_CHIPS[i], n })) };
 };
@@ -282,7 +285,7 @@ export class Tourney extends DurableObject {
     else await this.ctx.storage.put("t", T);
   }
   async #event(id) {
-    return (await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo() : null);
+    return named(await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo() : null);
   }
   // Serialize read-modify-write across awaits, including the last seat and a simultaneous withdrawal.
   #pending = Promise.resolve();
@@ -296,7 +299,7 @@ export class Tourney extends DurableObject {
     if (op === "list") {
       const rows = await this.ctx.storage.list({prefix:"summary:"});
       if (!rows.has("summary:freezeout")) rows.set("summary:freezeout",summary(turbo()));
-      const events = Array.from(rows.values(), ({winner,...t}) => who.signed ? {...t,winner} : t);
+      const events = Array.from(rows.values(), ({winner,...t}) => named(who.signed ? {...t,winner} : t));
       // What a card on the site needs for the ones still ahead: whether you can sign up, first prize, and (signed in) who's in and your own spot.
       for (const t of events) {
         if (t.ended || t.cancelled) continue;
