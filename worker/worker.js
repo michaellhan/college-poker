@@ -174,10 +174,11 @@ import ICON_PNG from "../icon.png";
 import PREVIEW_PNG from "../preview.png";
 // The tournament (/christmas): its own page, API and Durable Object (see tournament.js).
 import TOURNEY_HTML from "../tournament.html";
-import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE } from "./tournament.js";
+import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE, SERIES_PAGE, SERIES_MAIN } from "./tournament.js";
 export { Tourney };
 // The tournament (/christmas, its API, the link atop Games and its reminders): off unless wrangler.toml's [vars] has
 // TOURNEY_ON = true. (Off, a site's tournament data stays.)
+const seriesOn = env => env.SERIES_ON === true || env.SERIES_ON === "true";
 const tourneyOn = (env) => env.TOURNEY_ON === true || env.TOURNEY_ON === "true";
 
 const KEY = "board";
@@ -260,6 +261,7 @@ function cleanSite(b, env) {
 // What the page gets as window.SITE, on every page, signed in or not: nothing in it is private. setup: nobody owns the
 // site yet (its first visit shows the setup form). The rest are extras a site turns on in wrangler.toml (see README).
 const pageSite = (s, env) => ({
+  ...(seriesOn(env) ? { tournaments:true } : {}),
   name: s.name, school: s.school, emailDomain: s.emailDomain, tz: s.tz, rules: s.rules || "", ...(s.online ? { online: s.online } : {}),
   ...(s.owner || s.unknown ? {} : { setup: true }), ...(s.unknown && !s.owner ? { down: true } : {}),
   ...(env.ANTHROPIC_API_KEY ? { import: true } : {}),
@@ -3648,6 +3650,17 @@ async function games(req, env, path, v) {
   return json({ error: "Method not allowed" }, 405);
 }
 
+// A deactivated person's name (see DEACT) in what the tournaments send: admins and that tournament's host still see it.
+async function hideTour(env, res) {
+  if (!res.ok) return res;
+  const x = await res.clone().json(), d = x.admin || x.role ? null : await store(env).dead();
+  if (!d?.any) return res;
+  const nm = (n) => (n && d.is(n) ? DEACT : n), one = (e) => (e && d.is(e.name) ? { ...e, name: DEACT } : e);
+  const out = { ...x, ...(x.entries ? { entries: x.entries.map(one) } : {}), ...(x.champ ? { champ: one(x.champ) } : {}),
+    ...(x.events ? { events: x.events.map((t) => ({ ...t, ...(t.names ? { names: t.names.map(nm) } : {}), ...(t.winner ? { winner: nm(t.winner) } : {}) })) } : {}) };
+  return new Response(JSON.stringify(out), { status: res.status, headers: res.headers });
+}
+
 const routes = {
   async fetch(req, env, ctx) {
     const path = new URL(req.url).pathname.replace(/\/+$/, "");
@@ -3714,13 +3727,13 @@ const routes = {
       return json({ ok });
     }
     // The tournament's API takes anyone (people outside the group register there); it decides what each one sees.
-    if (/\/api\/t(\/\w+)?$/.test(path) && !tourneyOn(env)) return new Response("Not found", { status: 404 });
-    if (/\/api\/t(\/\w+)?$/.test(path)) return tourneyRoute(req, env, path, async (r) => {
+    if (/\/api\/t(\/\w+)?$/.test(path) && !(new URL(req.url).searchParams.has("event") ? seriesOn(env) : tourneyOn(env))) return new Response("Not found", { status: 404 });
+    if (/\/api\/t(\/\w+)?$/.test(path)) return hideTour(env, await tourneyRoute(req, env, path, async (r) => {
       // admins direct it: Admin on (the PIN or an admin key), or simply signed in to an admin's (or the owner's) account
       const st = store(env), s = await st.session(tokenOf(r));
       const admin = !(await pinRefusal(r, env)) || (!!s?.name && ((await st.isAdmin(s.name)) || (await st.isOwner(s.name))));
       return { acct: s?.name || null, signed: !!s || admin, admin, site: tourneySite(await siteOf(env), env, new URL(r.url)) };
-    });
+    }));
     if (/\/api\/(me|login|signup|reset|logout|accounts|profiles)$/.test(path)) return accountRoutes(req, env, path);
     if (path.endsWith("/api/cal") && req.method === "GET") return calRoute(req, env);
     if (path.endsWith("/api/discord") && req.method === "GET") return discordRoute(req, env);
@@ -4358,7 +4371,7 @@ async function page(req, env) {
     id: dir, start_url: dir, scope: dir, display: "standalone", icons: [{ src: dir + "icon.png", sizes: "180x180", type: "image/png" }] }),
     { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } });
   if (TOURNEY_PAGE.test(rest) && !tourneyOn(env)) return Response.redirect(new URL(dir, url), 302);
-  if (TOURNEY_PAGE.test(rest)) return branded(await tourneyPage(req, env, TOURNEY_HTML, tourneySite(site, env, url)), site, env); // anyone, signed in or not
+  if (TOURNEY_PAGE.test(rest) || (seriesOn(env) && SERIES_PAGE.test(rest))) return branded(await tourneyPage(req, env, SERIES_MAIN.test(rest) ? PAGE_HTML : TOURNEY_HTML, tourneySite(site, env, url)), site, env); // anyone, signed in or not
   const m = rest.match(/^([a-z0-9-]*)(\/?)$/);
   if (!m) return notFound();
   const [, s, slash] = m;

@@ -50,6 +50,10 @@
 import { DurableObject } from "cloudflare:workers";
 
 export const TOURNEY_PAGE = /^christmas(\/(rules|clock|run(\/(players|tables|clock|setup))?))?\/?$/;
+// Account-only series. The legacy event and its email tokens stay in their original object.
+export const SERIES_PAGE = /^tournaments(?:\/(?:results|(?:freezeout|t-[a-f0-9]{12})(?:\/(?:rules|clock|run(?:\/(?:players|tables|clock|setup))?))?))?\/?$/;
+// The schedule, the past ones and each tournament's own page are part of the main page (index.html); rules, clock and run are tournament.html.
+export const SERIES_MAIN = /^tournaments(?:\/(?:results|freezeout|t-[a-f0-9]{12}))?\/?$/;
 const REG_COOKIE = "tp_reg";
 // A school email: any address at the site's emailDomain or one of its subdomains (any address, without one).
 const reDomain = (d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -88,6 +92,21 @@ const fresh = () => ({
   rev: 0,
 });
 
+const turbo = (id = "freezeout") => {
+  const levels = [100,200,300,500,800,1200,2000,3000,5000,8000,12000,20000]
+    .map(sb => ({ sb, bb: sb * 2, min: 15, ante: 0 }));
+  return { ...fresh(), series: true, id, name: "Hold’em Freezeout", start: "21:00", open: true,
+    buyin: 4000, seats: 8, cap: 16, late: 0, levels, clock: { i: 0, run: false, at: 0, left: 900000 },
+    chips: [10,8,10,1].map((n,i) => ({ ...DEFAULT_CHIPS[i], n })) };
+};
+const validDate = d => typeof d === "string" && DATE.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+function summary(T) {
+  return { id:T.id, name:T.name, date:T.date, start:T.start, place:T.place, cap:T.cap, buyin:T.buyin, open:T.open,
+    count:live(T).length, wait:T.entries.filter(e => e.st === "wait").length, paid:live(T).filter(e => e.paid).length,
+    started:T.started, ended:T.ended, cancelled:!!T.cancelled, alive:alive(T).length,
+    winner:T.ended ? alive(T)[0]?.name : undefined };
+}
+
 // ---------- the clock ----------
 // → { i, left, run } at time now: a running clock moves on through the levels (and stops at 0:00 on the last).
 export function clockAt(T, now) {
@@ -109,7 +128,7 @@ function lateIdx(T) {
   for (let i = 0; i < T.levels.length; i++) if (!T.levels[i].brk && ++n === T.late) return i;
   return T.late > 0 ? T.levels.length - 1 : -1;
 }
-const lateOpen = (T, now) => !T.ended && (!T.started || clockAt(T, now).i <= lateIdx(T));
+const lateOpen = (T, now) => !T.cancelled && !T.ended && (!T.started || clockAt(T, now).i <= lateIdx(T));
 const regOpen = (T, now) => T.open && lateOpen(T, now);
 
 // ---------- payouts ----------
@@ -125,6 +144,33 @@ export function payouts(n, buyin) {
   const list = PCT[k].map((pct, i) => ({ place: i + 1, pct, cents: Math.round((pool * pct) / 100 / step) * step }));
   list[0].cents += pool - list.reduce((a, x) => a + x.cents, 0);
   return list;
+}
+
+// Pay a full table twice and two full tables four places. Round to $10 at the usual buy-in.
+export function seriesPrizes(n, buyin) {
+  if (!n || !buyin) return [];
+  const pool = n * buyin, step = pool >= 40000 ? 1000 : pool >= 10000 ? 500 : 1;
+  const shares = n <= 4 ? [100] : n <= 8 ? [70,30] : n < 16 ? [50,30,20] : [40,30,20,10];
+  const prizes = shares.map((pct,i) => ({ place:i+1, pct, cents:Math.round(pool * pct / 100 / step) * step }));
+  prizes[0].cents += pool - prizes.reduce((a,p) => a + p.cents, 0);
+  return prizes;
+}
+
+// Conditional finish probabilities for the remaining prizes, rounded by largest remainder.
+export function chop(stacks, prizes) {
+  if (!prizes.length) return stacks.map(() => 0);
+  const amounts = stacks.map(() => 0), pool = prizes.reduce((x,y) => x+y, 0);
+  function visit(ids, total, depth, probability) {
+    for (const i of ids) {
+      const p = probability * stacks[i] / total;
+      amounts[i] += p * prizes[depth];
+      if (depth+1 < prizes.length) visit(ids.filter(j => j !== i), total-stacks[i], depth+1, p);
+    }
+  }
+  visit(stacks.map((_,i) => i), stacks.reduce((a,b) => a+b), 0, 1);
+  const rounded = amounts.map(Math.floor), left = pool - rounded.reduce((a,b) => a+b,0);
+  amounts.map((x,i) => ({i,rem:x-rounded[i]})).sort((a,b) => b.rem-a.rem).slice(0,left).forEach(({i}) => rounded[i]++);
+  return rounded;
 }
 
 // ---------- seats ----------
@@ -230,7 +276,59 @@ const details = (T) => [
 // ---------- the Durable Object ----------
 export class Tourney extends DurableObject {
   async #load() { return (await this.ctx.storage.get("t")) || fresh(); }
-  async #save(T) { T.rev = (T.rev || 0) + 1; await this.ctx.storage.put("t", T); }
+  async #save(T) {
+    T.rev = (T.rev || 0) + 1;
+    if (T.series) await this.ctx.storage.put({ ["event:"+T.id]:T, ["summary:"+T.id]:summary(T) });
+    else await this.ctx.storage.put("t", T);
+  }
+  async #event(id) {
+    return (await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo() : null);
+  }
+  // Serialize read-modify-write across awaits, including the last seat and a simultaneous withdrawal.
+  #pending = Promise.resolve();
+  series(op, body, who, id) {
+    const task = this.#pending.then(() => this.#series(op, body, who, id));
+    this.#pending = task.catch(() => {});
+    return task;
+  }
+  async #series(op, body, who, id) {
+    const fail = (error, status = 400) => ({ status, body:{error} });
+    if (op === "list") {
+      const rows = await this.ctx.storage.list({prefix:"summary:"});
+      if (!rows.has("summary:freezeout")) rows.set("summary:freezeout",summary(turbo()));
+      const events = Array.from(rows.values(), ({winner,...t}) => who.signed ? {...t,winner} : t);
+      // What a card on the site needs for the ones still ahead: whether you can sign up, first prize, and (signed in) who's in and your own spot.
+      for (const t of events) {
+        if (t.ended || t.cancelled) continue;
+        const T = await this.#event(t.id), L = live(T), W = T.entries.filter(e => e.st === "wait").sort((a,b) => a.at - b.at);
+        t.regOpen = regOpen(T, Date.now());
+        t.top = seriesPrizes(T.started ? L.filter(e => e.paid).length : T.cap || 16, T.buyin)[0]?.cents || 0;
+        if (!who.signed) continue;
+        t.names = L.map(e => e.name);
+        const me = await this.#me(T, {...who, reg:""});
+        if (me && me.st !== "out") t.me = {st:me.st, ...(me.st === "wait" ? {pos:W.indexOf(me)+1} : {}), ...(me.paid ? {paid:true} : {})};
+      }
+      events.sort((a,b) => Number(!!b.started)-Number(!!a.started) || (a.date||"9999").localeCompare(b.date||"9999") || a.start.localeCompare(b.start));
+      return {status:200,body:{events,admin:!!who.admin,signed:!!who.signed}};
+    }
+    if (op === "create") {
+      if (!who.admin) return fail("Only admins can schedule tournaments",403);
+      if (!(body?.date === "" || validDate(body?.date)) || typeof body.key !== "string" || !/^[a-f0-9]{12}$/.test(body.key)) return fail("Choose a date");
+      const key = "t-"+body.key;
+      if (!await this.#event(key)) {
+        const T = turbo(key);
+        const err = await this.#set(T, {date:body.date, name:body.name, place:body.place, open:body.open, start:body.start, cap:body.cap, buyin:body.buyin}, Date.now());
+        if (err) return fail(err.error);
+        await this.#save(T);
+      }
+      return {status:200,body:{id:key}};
+    }
+    const T = await this.#event(id);
+    if (!T) return fail("Tournament not found",404);
+    if (!["get","join","leave","run"].includes(op)) return fail("Not found",404);
+    if (op === "run" && ["test","email"].includes(body?.op)) return fail("Email is disabled");
+    return this.api(op, body, {...who, reg:"", site:{...who.site,from:""}}, T);
+  }
   #replyTo(T) { return T.replyTo || this.env.REPLY_TO || ""; }
   // The site's details for this call. The cron has no request to take the site's address from, so the last one seen
   // is kept for it.
@@ -270,9 +368,9 @@ export class Tourney extends DurableObject {
   // Whoever's first on the waitlist gets any spot that's opened (fewer in than the cap), and an email.
   async #promote(T) {
     const out = [];
-    while (T.cap) {
+    while ((T.cap || T.series) && (!T.series || !T.started || lateOpen(T,Date.now()))) {
       const n = live(T).length, next = T.entries.filter((e) => e.st === "wait").sort((a, b) => a.at - b.at)[0];
-      if (!next || n >= T.cap) break;
+      if (!next || (T.cap && n >= T.cap)) break;
       next.st = "in";
       out.push(next);
     }
@@ -287,9 +385,9 @@ export class Tourney extends DurableObject {
   // { acct: a signed-in account's name, signed: signed in to the site at all, admin: Admin on (and whose), reg: tp_reg, ip,
   //   site: the site's details (see the top) }.
   // → { status, body, reg?: a new tp_reg token, or "" to clear it }
-  async api(op, body, who) {
+  async api(op, body, who, event = null) {
     await this.#siteIs(who.site);
-    const T = await this.#load(), now = Date.now();
+    const T = event || await this.#load(), now = Date.now();
     const me = await this.#me(T, who);
     const dir = !!who.admin || (!!who.acct && T.directors.some((d) => d.toLowerCase() === who.acct.toLowerCase()));
     const ok = (extra = {}) => ({ status: 200, body: this.#view(T, who, me, dir, now), ...extra });
@@ -367,6 +465,7 @@ export class Tourney extends DurableObject {
       if (!regOpen(T, now)) return no(T.open ? "Online registration has closed. Ask the director at the door" : "Registration isn't open yet");
       const lc = who.acct.toLowerCase(), full = T.cap && live(T).length >= T.cap;
       let e = T.entries.find((x) => x.acct?.toLowerCase() === lc);
+      if (T.series && T.entries.some(x => x !== e && x.st !== "out" && x.name.toLowerCase() === lc)) return no("Already on the list. See the host.");
       if (e) Object.assign(e, { st: full ? "wait" : "in", at: now, name: who.acct });
       else T.entries.push((e = { id: crypto.randomUUID().slice(0, 8), name: who.acct, email: "", acct: who.acct, at: now, st: full ? "wait" : "in" }));
       await this.#save(T);
@@ -374,6 +473,7 @@ export class Tourney extends DurableObject {
     }
 
     if (op === "leave") {
+      if (T.series && T.ended) return no("This tournament is over");
       if (!me || me.st === "out") return no("You're not registered");
       if (T.started && me.st === "in") return no("The tournament's started. Tell the director");
       if (me.paid) return no("You've paid already. See the director");
@@ -400,6 +500,47 @@ export class Tourney extends DurableObject {
   async #run(T, b, who, now) {
     const find = (id) => T.entries.find((e) => e.id === id);
     const e = typeof b.id === "string" ? find(b.id) : null;
+    if (T.series) {
+      if (T.ended && !(T.chopped ? b.op === "undoChop" : b.op === "unbust")) return {error:"Results are final. Undo the finish first."};
+      if (T.cancelled && b.op !== "cancel") return {error:"This tournament is cancelled"};
+      if (T.started && ["restore","remove","checkin","walkin"].includes(b.op) && !lateOpen(T,now)) return {error:"The field is locked"};
+      if (T.started && b.op === "set" && b.late !== undefined && b.late !== T.late) return {error:"Registration is locked"};
+      if (b.op === "cancel") {
+        if (T.started || alive(T).length || typeof b.cancel !== "boolean") return {error:"Refund checked-in players before cancelling"};
+        T.cancelled = b.cancel;
+        return;
+      }
+      if (b.op === "chop") {
+        const players = alive(T), paid = live(T).filter(x => x.paid).length;
+        if (!T.started || players.length < 2 || players.length > 16) return {error:"Split requires 2–16 players still in"};
+        const stacks = players.map(x => b.stacks?.[x.id]);
+        if (!stacks.every(x => Number.isSafeInteger(x) && x > 0) || stacks.reduce((a,b) => a+b,0) !== paid*T.stack)
+          return {error:"Count all the chips in play again"};
+        const pots = seriesPrizes(paid,T.buyin), shares = chop(stacks,pots.slice(0,players.length).map(x=>x.cents));
+        players.forEach((x,i) => { x.finishChips=stacks[i]; x.share=shares[i]; });
+        players.sort((a,b) => b.finishChips-a.finishChips);
+        const last = Math.max(now,...T.entries.map(x=>x.bust||0));
+        players.slice(1).forEach((x,i) => { x.bust = last+players.length-i; });
+        T.chopped = true; T.ended = now;
+        T.clock = {...clockAt(T,now),at:now,run:false};
+        return {note:"Split saved"};
+      }
+      if (b.op === "undoChop" && T.chopped) {
+        for (const x of T.entries) if (x.finishChips) { delete x.bust; delete x.finishChips; delete x.share; }
+        T.ended = 0; delete T.chopped;
+        return;
+      }
+      if (b.op === "bust" && !T.started) return {error:"Start the clock first"};
+      if (b.op === "clock" && b.act === "start" && !T.started && (alive(T).length < 2 || seated(T).length !== alive(T).length))
+        return {error:"Check in at least two players and draw seats first"};
+      if (b.op === "checkin" && e?.st === "wait") return {error:"Release a seat first. The waitlist moves automatically."};
+      if (b.op === "walkin") {
+        if (T.cap && live(T).length >= T.cap) return {error:"Full. Release a seat first."};
+        if (T.entries.some(x => x.st !== "out" && x.name.toLowerCase() === String(b.name).trim().replace(/\s+/g," ").toLowerCase()))
+          return {error:"Already on the list. Check them in instead."};
+        b.email = "";
+      }
+    }
     switch (b.op) {
       case "set": return this.#set(T, b, now);
       case "directors": {
@@ -438,7 +579,7 @@ export class Tourney extends DurableObject {
       }
       case "restore": {
         if (!e || e.st !== "out") return { error: "They're registered already" };
-        e.st = T.cap && live(T).length >= T.cap ? "wait" : "in";
+        e.at = now; e.st = T.cap && live(T).length >= T.cap ? "wait" : "in";
         return;
       }
       case "draw": {
@@ -529,7 +670,7 @@ export class Tourney extends DurableObject {
     switch (b.act) {
       case "start":
         if (T.ended) return { error: "The tournament's over" };
-        if (!T.started) T.started = now;
+        if (!T.started) { T.started = now; if (T.series && T.tables.length === 1) T.final = true; }
         T.clock = { i: c.i, run: true, at: now, left: c.left > 0 ? c.left : full(c.i) };
         return;
       case "pause": T.clock = { i: c.i, run: false, at: now, left: c.left }; return;
@@ -552,8 +693,8 @@ export class Tourney extends DurableObject {
     const name = s("name", 60), place = s("place", 80);
     const note = typeof b.note === "string" ? b.note.trim().slice(0, 400) : undefined;
     if (name !== undefined) { if (!name) return { error: "Give it a name" }; T.name = name; }
-    if (b.date !== undefined) { if (b.date !== "" && !DATE.test(b.date)) return { error: "Bad date" }; T.date = b.date; }
-    if (b.start !== undefined) { if (!TIME.test(b.start)) return { error: "Bad start time" }; T.start = b.start; }
+    if (b.date !== undefined) { if (b.date !== "" && !validDate(b.date)) return { error: "Bad date" }; T.date = b.date; }
+    if (b.start !== undefined) { if (typeof b.start !== "string" || !TIME.test(b.start)) return { error: "Bad start time" }; T.start = b.start; }
     if (place !== undefined) T.place = place;
     if (note !== undefined) T.note = note;
     if (b.open !== undefined) { if (typeof b.open !== "boolean") return { error: "Bad value" }; T.open = b.open; }
@@ -585,6 +726,7 @@ export class Tourney extends DurableObject {
       if (!Array.isArray(C) || C.length > 8 || !C.every((x) => x && typeof x.c === "string" && x.c.trim() && x.c.length <= 12 && Number.isInteger(x.v) && x.v > 0 && Number.isInteger(x.n) && x.n >= 0 && x.n <= 200)) return { error: "The chips don't look right" };
       T.chips = C.map((x) => ({ c: x.c.trim().toLowerCase(), v: x.v, n: x.n }));
     }
+    if (T.series && T.cap && T.cap < live(T).length) return {error:"The cap is below the number registered"};
     if (b.cap !== undefined) await this.#promote(T);
   }
 
@@ -615,6 +757,11 @@ export class Tourney extends DurableObject {
       ...(pl.has(e.id) ? { place: pl.get(e.id) } : {}), ...(e.paid ? { paid: e.paid } : {}), ...(e.here ? { here: e.here } : {}),
       ...(e.st === "wait" ? { pos: waits.indexOf(e) + 1 } : {}) });
     const champ = T.ended && a.length === 1 ? a[0] : null;
+    const prizes = T.series ? seriesPrizes(field, T.buyin) : payouts(field, T.buyin);
+    if (T.chopped) for (const e of paid.filter(x => x.finishChips)) {
+      const place = pl.get(e.id);
+      prizes[place-1] = {place,cents:e.share};
+    }
     return {
       now,
       t: { id: T.id, name: T.name, date: T.date, start: T.start, place: T.place, note: T.note, open: T.open, buyin: T.buyin, cap: T.cap,
@@ -622,7 +769,9 @@ export class Tourney extends DurableObject {
         started: T.started, ended: T.ended, clock: T.clock, rev: T.rev },
       regOpen: regOpen(T, now), lateOpen: lateOpen(T, now),
       counts: { in: ins.length, wait: waits.length, paid: paid.length, here: L.filter((e) => e.here).length, alive: a.length, field },
-      payouts: payouts(field, T.buyin), projected: !T.started && !paid.length,
+      ...(T.series ? {preview:seriesPrizes(T.cap || 16,T.buyin),cancelled:!!T.cancelled,chopped:!!T.chopped,
+        ...(dir ? {defaults:turbo().levels} : {})} : {}),
+      payouts: prizes, projected: !T.started && !paid.length,
       ...(me ? { me: { ...pub(me), email: me.email, ...(me.walk ? { walk: true } : {}) } } : {}),
       ...(names ? { entries: T.entries.filter((e) => e.st !== "out" || dir).map((e) => (dir ? { ...pub(e), email: e.email, at: e.at, ...(e.walk ? { walk: true } : {}), ...(e.acct ? { acct: e.acct } : {}) } : pub(e))) } : {}),
       ...(names && champ ? { champ: { name: champ.name, ...(champ.acct ? { acct: champ.acct } : {}) } } : {}),
@@ -634,8 +783,10 @@ export class Tourney extends DurableObject {
   }
 
   // For the link preview in the group chat: what, when and how many, no names.
-  async meta() {
-    const T = await this.#load(), now = Date.now();
+  async meta(id = "") {
+    const T = id ? await this.#event(id) : await this.#load(), now = Date.now();
+    if (!T) return null;
+    if (T.cancelled) return {...summary(T), name:T.name+" (cancelled)"};
     return { name: T.name, date: T.date, start: T.start, place: T.place, count: T.entries.filter((e) => e.st === "in").length,
       regOpen: regOpen(T, now), started: T.started, ended: T.ended };
   }
@@ -663,19 +814,23 @@ export class Tourney extends DurableObject {
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 
 // ---------- the worker's side ----------
-const tourney = (env) => env.TOURNEY.get(env.TOURNEY.idFromName("christmas"));
+const tourney = (env, series = false) => env.TOURNEY.get(env.TOURNEY.idFromName(series ? "series" : "christmas"));
 const regCookie = (token, url) =>
   `${REG_COOKIE}=${token || ""}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 31536000 : 0}${new URL(url).protocol === "https:" ? "; Secure" : ""}`;
 // h: what the worker knows about whoever's asking: { acct, signed, admin } (see api).
 export async function tourneyRoute(req, env, path, h) {
   const op = path.match(/\/api\/t(?:\/(\w+))?$/)?.[1] || "get";
-  if (op === "get" ? req.method !== "GET" : req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
-  if (!["get", "code", "verify", "join", "leave", "forget", "run"].includes(op)) return Response.json({ error: "Not found" }, { status: 404 });
+  const id = new URL(req.url).searchParams.get("event");
+  const series = id !== null;
+  if (series && !/^(series|freezeout|t-[a-f0-9]{12})$/.test(id)) return Response.json({error:"Bad tournament"},{status:404});
+  if (series && req.method === "POST" && !req.headers.get("content-type")?.startsWith("application/json")) return Response.json({error:"Expected JSON"},{status:415});
+  if ((op === "get" || op === "list") ? req.method !== "GET" : req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (!(series ? ["get","list","create","join","leave","run"] : ["get", "code", "verify", "join", "leave", "forget", "run"]).includes(op)) return Response.json({ error: "Not found" }, { status: 404 });
   let body = {};
   if (req.method === "POST") { try { body = await req.json(); } catch { return Response.json({ error: "Bad JSON" }, { status: 400 }); } }
   const reg = (req.headers.get("cookie") || "").match(new RegExp(`(?:^|;\\s*)${REG_COOKIE}=([0-9a-f]+)`))?.[1] || "";
   const who = { ...(await h(req)), reg, ip: req.headers.get("cf-connecting-ip") || "" };
-  const out = await tourney(env).api(op, body, who);
+  const out = series ? await tourney(env,true).series(op,body,who,id) : await tourney(env).api(op, body, who);
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
   if (out.reg !== undefined) headers["set-cookie"] = regCookie(out.reg, req.url);
   return new Response(JSON.stringify(out.body), { status: out.status, headers });
@@ -684,16 +839,22 @@ export const tourneyCron = (env, date, site) => (env.TOURNEY ? tourney(env).cron
 // The page itself, with a link preview that says when it is and how many are in (never who).
 export async function tourneyPage(req, env, html, site) {
   const out = new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+  const path = new URL(req.url).pathname.replace(/\/$/, "");
+  const [,root,id,section] = path.split("/"), series = root === "tournaments";
+  const hub = series && (!id || id === "results"), sub = series ? section || "" : id || "";
   let m;
-  try { m = await tourney(env).meta(); } catch { return out; }
-  const sub = new URL(req.url).pathname.replace(/^.*christmas\/?/, "").replace(/\/$/, "");
-  const title = `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
+  try { m = hub ? {name:id ? "Tournament results" : "Tournaments"} : await tourney(env,series).meta(series ? id : ""); } catch { return out; }
+  if (!m) return Response.redirect(new URL("/tournaments", req.url), 302); // an old or mistyped link: the schedule
+  const title = series ? `${m.name}${sub === "rules" ? " · Rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""} · ${site.name}` : `${site.name} ${m.name}${sub === "rules" ? " · Official rules" : sub === "clock" ? " · Clock" : /^run/.test(sub) ? " · Run" : ""}`;
   const day = m.date ? new Date(m.date + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) + " · " + fmtTime(m.start) : "Date to be announced";
-  const desc = [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
+  const desc = hub ? "Upcoming tournaments, registration and results." : series ? [m.date ? day : "Date TBA · "+fmtTime(m.start),m.place,m.ended ? "Finished" : m.started ? "Playing now" : m.count+" registered"].filter(Boolean).join(" · ") : [day, m.place, m.ended ? "Finished" : m.started ? "Playing now" : `${m.count} registered`, !m.started && !m.ended ? (m.regOpen ? (site.emailDomain && env.EMAIL && site.from ? `Register with your ${site.school || site.emailDomain} email` : "Registration is open") : "Registration opens soon") : ""].filter(Boolean).join(" · ");
   const origin = new URL(req.url).origin;
-  return new HTMLRewriter()
+  const rw = new HTMLRewriter();
+  // the main page (which the schedule and each tournament are part of) has no description of its own
+  if (!html.includes('name="description"')) rw.on("head", { element: (el) => el.append(`<meta name="description" content="${esc(desc)}"><meta property="og:description" content="${esc(desc)}">`, { html: true }) });
+  return rw
     .on("title", { element: (el) => el.setInnerContent(title) })
-    .on('meta[property="og:url"]', { element: (el) => el.setAttribute("content", `${origin}/christmas${sub ? "/" + sub : ""}`) })
+    .on('meta[property="og:url"]', { element: (el) => el.setAttribute("content", origin + path) })
     .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/preview.png`) })
     .on('meta[property="og:title"]', { element: (el) => el.setAttribute("content", title) })
     .on('meta[property="og:description"], meta[name="description"]', { element: (el) => el.setAttribute("content", desc) })

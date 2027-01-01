@@ -25,7 +25,7 @@ if (window.SITE && SITE.posthog) {
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog&&window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister identify reset alias set_config get_distinct_id get_property setPersonProperties opt_in_capturing opt_out_capturing has_opted_out_capturing onFeatureFlags isFeatureEnabled getFeatureFlag".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
 (() => {
   const GAME = /^(mon|tue|wed|thu|fri|sat|sun)-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-\d{1,2}(-|$)/;
-  const page = (seg) => (seg === "" || seg === "index.html" ? "games" : ["leaderboard", "results", "stats", "game", "blitz", "admin", "rules", "rules-online"].includes(seg) ? seg : GAME.test(seg) ? "game" : "person");
+  const page = (seg) => (seg === "" || seg === "index.html" ? "games" : ["leaderboard", "results", "stats", "game", "blitz", "admin", "rules", "rules-online", "tournaments"].includes(seg) ? seg : GAME.test(seg) ? "game" : "person");
   // a person's page (/jamie-lee, or #p=<id>) → /person; games, tabs and ?night= stay
   const scrub = (v) => {
     if (!/^(https?:\/\/|\/)/.test(v)) return v; // "$direct" and the like
@@ -80,11 +80,11 @@ if (window.SITE && SITE.posthog) {
 }
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23111'/%3E%3Ctext x='50' y='73' font-size='66' font-family='-apple-system,sans-serif' text-anchor='middle' fill='%23fff'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
-<link rel="apple-touch-icon" href="icon.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <style>
 :root {
-  --bg: #ffffff; --fg: #111111; --muted: #8a8a8e; --line: #ececee;
+  --bg: #ffffff; --fg: #111111; --muted: #6e6e73; --line: #ececee;
   --soft: #f4f4f5; --up: #16a34a; --down: #dc2626; --scrim: rgba(0,0,0,.35); --gold: #d29a00;
   color-scheme: light; /* the browser's own parts (scrollbars, autofill) follow the theme */
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; /* a graph's lines, one person each */
@@ -219,7 +219,7 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
   button:not(:disabled):hover, a[data-g]:hover, .seg.tabs a:not(.on):hover, li.tap:hover, .phist li:hover, .hist li:hover, .dmid:hover { opacity: .75; }
   .seg button.on:hover, .bar button:hover, .primary:not(:disabled):hover { opacity: .88; }
 }
-.sheet h2 { font-size: 20px; margin: 0 0 4px; }
+.sheet h2 { font-size: 20px; margin: 0 0 4px; } .sheet h2 + form { margin-top: 12px; }
 .qhelp { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 0 0 8px; padding: 0; vertical-align: 3px; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
 .rfh { margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .rsteps { list-style: none; margin: 0 0 20px; padding: 0; counter-reset: rs; }
@@ -271,7 +271,7 @@ textarea.field { height: 120px; padding: 14px 16px; resize: none; font-size: 16p
 .thumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; cursor: pointer; }
 .review { list-style: none; margin: 0; padding: 0; }
 .ntabs { overflow-x: auto; scrollbar-width: none; } .ntabs[hidden] { display: none; }
-.ntabs button { height: 36px; font-size: 14px; white-space: nowrap; }
+.ntabs button { height: 44px; margin: -4px 0; min-width: 30px; text-align: left; font-size: 14px; white-space: nowrap; }
 .nmerge { text-align: center; margin: 4px 0 0; } .nmerge[hidden] { display: none; }
 li.total { border-bottom: 0; min-height: 52px; }
 li.addto { min-height: 0; border: 0; padding: 4px 0; }
@@ -307,7 +307,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .rhead { margin: 4px 0 10px; }
 .rhead p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 .rank-list li { gap: 12px; }
-.lbrt i { font-style: normal; opacity: .7; }
+.lbrt i { font-style: normal; }
 .lbrt b { font-weight: 500; color: var(--fg); opacity: .8; }
 .rchart { height: 200px; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; cursor: crosshair; }
 .rchart svg { display: block; overflow: visible; }
@@ -354,6 +354,7 @@ li.idle .name, li.idle .amt { color: var(--muted); }
 .ptabrow .seg { margin: 0; }
 .ptabs::after { content: ""; flex: none; width: 1px; margin-left: -8px; } /* room past the last season, so it clears the fade */
 .ptabs { flex: 1; min-width: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); } /* more seasons than fit scroll, fading out at the bar */
+@media (max-width: 480px) { .ptabrow .ptabs { gap: 14px; } .ptabrow .ptabs::after { margin-left: 0; } .ptabrow .pmode.pmode { gap: 14px; margin-left: 0; padding-left: 13px; } }
 .ptabrow .pmode { flex: none; position: relative; gap: 18px; margin-left: 4px; padding-left: 17px; }
 .pmode::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--muted); opacity: .3; } /* the faint bar between the two */
 .ptotal span { display: block; font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--muted); letter-spacing: 0; }
@@ -376,7 +377,8 @@ button.akab { padding: 6px 0; margin: -6px 0; display: inline; font: inherit; co
 .owe .spost { color: var(--muted); font-weight: 600; }
 .owe .link { font-size: 13px; margin-top: 2px; }
 .link:focus:not(:focus-visible) { outline: none; }
-.akalist .x { width: 32px; height: 40px; color: var(--muted); font-size: 22px; }
+.akalist .empty { padding: 12px 0; min-height: 0; }
+.akalist .x { width: 40px; margin-right: -4px; height: 40px; color: var(--muted); font-size: 22px; }
 .buys .steps { display: flex; align-items: center; gap: 6px; }
 .buys .steps button { width: 40px; height: 40px; border-radius: 12px; background: var(--soft); font-size: 20px; }
 .buys .steps button:disabled { opacity: .3; }
@@ -473,7 +475,7 @@ button.pill { text-align: left; }
 .also { color: var(--muted); font-size: 14px; margin: 10px 0 0; line-height: 1.4; }
 .rolesline { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 12px 0 0; font-size: 14px; color: var(--muted); }
 .rolesline b { color: var(--fg); font-weight: 500; }
-.rolesline .need { height: 32px; padding: 0 12px; border-radius: 16px; border: 1px dashed var(--muted); color: var(--fg); font-size: 14px; font-weight: 600; }
+.rolesline .need { height: 38px; padding: 0 14px; border-radius: 19px; border: 1px dashed var(--muted); color: var(--fg); font-size: 14px; font-weight: 600; }
 .warn { color: var(--down); font-size: 14px; margin: 0; }
 .blog { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 .blog summary { cursor: pointer; padding: 4px 0; }
@@ -487,7 +489,7 @@ button.pill { text-align: left; }
 .rs { display: flex; gap: 6px; margin: 16px 0 0; }
 .rs button { flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-weight: 600; font-size: 15px; }
 .rs button.on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
-.rs button.on.in { background: var(--up); border-color: var(--up); color: #fff; }
+.rs button.on.in { background: #15803d; border-color: #15803d; color: #fff; }
 /* Coming at: label, then one row of times that scrolls sideways and fades at the edge */
 .arrive { display: flex; align-items: center; margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 .arrive span { flex: none; }
@@ -495,6 +497,7 @@ button.pill { text-align: left; }
   position: relative; flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
   padding: 0 24px 0 10px; -webkit-mask-image: var(--fade); mask-image: var(--fade); }
 .arrive .opts::-webkit-scrollbar { display: none; }
+.arrive button { height: 38px !important; border-radius: 19px !important; }
 .arrive button, .whos button { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); color: var(--muted); font-weight: 600; font-size: 14px; white-space: nowrap; }
 .arrive button.on, .whos button.on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
 /* Activity: whose changes, one tap each */
@@ -626,14 +629,14 @@ button.pnote { display: block; width: 100%; text-align: left; }
 /* each season's games start under its name and how they did that season */
 .phist li.pseason { min-height: 0; padding: 22px 0 6px; cursor: default; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .phist li.pseason:active { opacity: 1; }
-.phist li.pseason .name { font-weight: 600; }
+.phist li.pseason .name { font-weight: 600; white-space: normal; }
 .phist li.pseason .amt { font-size: 14px; letter-spacing: 0; text-transform: none; }
 .review .empty { padding: 20px 0; }
-.review li { min-height: 56px; gap: 10px; }
+.review li { min-height: 56px; gap: 6px; }
 .review .tag { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 2px 6px; }
 .review input { width: 96px; height: 40px; border-radius: 10px; border: 0; background: var(--soft); text-align: right;
   padding: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; outline: none; font-size: 16px; }
-.review .x { width: 32px; height: 40px; color: var(--muted); font-size: 22px; }
+.review .x { width: 40px; margin-right: -4px; height: 40px; color: var(--muted); font-size: 22px; }
 /* Fix amounts: each name with how they come out under it, then what they were in for and cashed out with */
 .fxhead { display: flex; gap: 10px; margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .fxhead span:first-child { flex: 1; }
@@ -703,18 +706,19 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .seats { display: flex; align-items: center; gap: 8px; }
 .seats span { flex: 1; font-size: 15px; color: var(--muted); }
 .seats b { min-width: 84px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
-.seats .sstep { width: 44px; height: 44px; border-radius: 12px; background: var(--soft); font-size: 20px; }
+.seats .sstep { flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--soft); font-size: 20px; }
 .buyins { gap: 6px; }
 .buyins span { white-space: nowrap; }
 .buyins b { min-width: 52px; }
 .seats .bpick { height: 44px; padding: 0 12px; border-radius: 12px; background: var(--soft); font-size: 15px; font-weight: 600; }
+@media (max-width: 359px) { .buyins { flex-wrap: wrap; } .buyins span { flex-basis: 100%; } .buyins b { flex: 1; } }
 .seats .bpick.on { background: var(--fg); color: var(--bg); }
 .paywhen, .rbrow { gap: 6px; }
 /* people have bought in: the buy-in is set, so just the amount */
 .dnote { font-size: 13px; color: var(--muted); margin: 6px 2px 0; min-height: 0; }
 .addrow { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .addrow .field { height: 46px; font-size: 16px; }
-.addrow [name=who] { flex: 1; min-width: 0; }
+.addrow [name=who], .addrow [name=add] { flex: 1; min-width: 0; }
 .addrow [name=amt] { width: 90px; text-align: right; }
 .addrow button { height: 46px; padding: 0 16px; border-radius: 14px; background: var(--fg); color: var(--bg); font-weight: 600; }
 .secondary.danger { color: var(--down); }
@@ -748,12 +752,13 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .gswitch[hidden] { display: none; }
 .gswitch button { color: var(--muted); font-size: 14px; font-weight: 500; padding: 6px 2px; }
 .gswitch button:active { color: var(--fg); }
+.gswitch button, .sheet button.link { position: relative; } .gswitch button::after, .sheet button.link::after { content: ""; position: absolute; inset: -7px 0; } /* a taller tap */
 #gate .err:empty, .net + .err:empty { display: none; }
 #gate .err button { color: var(--fg); font-weight: 600; text-decoration: underline; font-size: 14px; }
 .gdone { background: var(--soft); border-radius: 16px; padding: 18px; font-size: 15px; line-height: 1.45; }
 .gdone b { display: block; font-size: 17px; margin-bottom: 4px; }
 .gdone button { margin-top: 14px; background: var(--bg); }
-.gpin { margin: auto auto 0; padding: 28px 8px 8px; color: var(--muted); font-size: 13px; font-weight: 500; opacity: .7; }
+.gpin { margin: auto auto 0; padding: 28px 8px 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
 @media (min-width: 600px) { #gate { justify-content: center; padding-top: 40px; } .gpin { margin-top: 40px; } }
 .lock[hidden] { display: none; }
 /* The admin panel's Accounts: people waiting are cards with big Deny / Approve under the name (long names have room,
@@ -902,6 +907,26 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tsbtn.tline small { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tsbtn.tline i { color: var(--muted); font-style: normal; }
 @media (min-width: 520px) { .tsbtn.tline .tl { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; } }
+/* Tournaments (renderTours, renderTour): game cards, and what only they have */
+.tmsg { display: block; text-align: center; }
+.ntabs a { white-space: nowrap; } #tour .ntabs { margin: -8px 0 4px; } #tour .ntabs a { height: 36px; font-size: 14px; }
+.tgame .rs button:disabled { opacity: 1; cursor: default; } .tgame .rs button:disabled:not(.on) { opacity: .5; }
+.tgame .rs button.on:not(.in) { background: var(--soft); border-color: transparent; color: var(--fg); }
+.tgame > .primary, #tour > .primary { margin-top: 16px; height: 50px; }
+.tgame .rstats { margin: 14px 0 0; }
+.tgame > ol li { min-height: 52px; }
+.tsbtn.tline .crown { color: var(--gold); width: 18px; height: 18px; }
+.twin { display: flex; align-items: center; gap: 5px; max-width: 45%; font-weight: 600; text-align: right; } .twin .crown { flex: none; }
+.twon { overflow-wrap: anywhere; } .twon .crown { margin: 0 4px 0 0; }
+.tph { display: flex; justify-content: space-between; margin-bottom: 8px; } .tph span { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.tgame .ghead a, .tgame .ghead b { min-width: 0; overflow-wrap: anywhere; }
+.tprizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 10px 8px; border-block: 1px solid var(--line); padding: 12px 0; }
+.tprizes span { display: block; color: var(--muted); font-size: 13px; }
+.tprizes b { font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tlinks { margin-top: 22px; } .tlinks .tsbtn { margin-top: 8px; }
+.tclock { display: block; margin-top: 16px; padding: 14px 16px; border-radius: 16px; background: var(--soft); font-variant-numeric: tabular-nums; }
+.tcr { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 14px; font-weight: 500; } .tcb { color: var(--fg); font-weight: 600; font-size: 17px; }
+.tct { display: block; font-size: 56px; line-height: 1.1; letter-spacing: -.03em; } .tclock.paused .tct { color: var(--muted); }
 .orn { flex: none; width: .95em; height: .95em; margin-left: 5px; vertical-align: -.1em; }
 .tsbtn .orn { width: 18px; height: 18px; margin: 0; }
 .tchamp { white-space: nowrap; }
@@ -1120,11 +1145,12 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
   </header>
   <section id="page" hidden></section>
   <div id="boardview">
-  <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
-  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="exticon" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i><small>Go over your online hands</small></a><button type="button" id="morebtn" aria-label="More" title="More" aria-expanded="false" aria-controls="moremenu" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg></button><a data-v="admin" id="admintab" hidden>Admin</a></div>
+  <div class="hsbar" id="hsbar" hidden><button type="button" id="hsgo"><img src="/icon.png" alt="" width="40" height="40"><span><b>Put <span data-site-name>Poker</span> on your home screen</b><small>Opens like an app. Tap to see how.</small></span></button><button type="button" id="hsx" aria-label="Hide this">×</button></div>
+  <div class="seg tabs" id="tabs"><a data-v="games">Games</a><a data-v="all">Leaderboard</a><a data-v="nights">Results</a><a data-v="stats">Stats</a><a data-v="tour">Tournaments</a><a data-v="blitz">Blitz</a><a id="punttab" title="Opens Punt, a page of its own" hidden>Punt<svg class="exticon" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 8.5l7-7M3 1.5h5.5V7"/></svg><i hidden>New</i><small>Go over your online hands</small></a><button type="button" id="morebtn" aria-label="More" title="More" aria-expanded="false" aria-controls="moremenu" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg></button><a data-v="admin" id="admintab" hidden>Admin</a></div>
   <div class="moreat"><nav id="moremenu" aria-label="More" hidden></nav></div>
   <div id="games" hidden></div>
   <div id="stats" hidden></div>
+  <div id="tour" hidden></div>
   <div id="blitz" hidden></div>
   <div id="admin" hidden></div>
   <div class="nav" id="nav" hidden>
@@ -1238,7 +1264,8 @@ select.field { appearance: none; -webkit-appearance: none; padding: 0 16px; font
 // This site's own settings, from the worker (pageSite in worker.js): its name, school, time zone, House rules, whether
 // it still needs setting up, and the extras it has turned on (import, blitz, roster, posthog, homeTip).
 const SITE = Object.assign({ name: "Poker Night", school: "", emailDomain: "", tz: "America/New_York", rules: "" }, window.SITE);
-const API = "api";
+const BASE = location.pathname.replace(/(?:tournaments(?:\/.*)?|[^/]*)$/, ""); // where the site starts ("/"), from any of its addresses
+const API = BASE + "api";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -1252,8 +1279,9 @@ let loaded = false, loadFailed = false;
 // games = [{ id, date, table?, start, end, rsvps: [{ name, status: in|maybe|out, at?, t?, here?, left?, buys?, ok?, out? }],
 //   banker, chips, seats?, buyin? }], soonest first (see the worker for what each means)
 // at: when someone coming late gets there, "HH:MM" or "later"; missing means at the start.
-let games = [];
-// The Christmas tournament (/christmas, its own page): what /api/t says, for the link atop Games
+let games = [], gamesIn = false; // gamesIn: they've come from the server at least once
+// Tournaments: what /api/t/list says ({ events, admin, signed }: see tourCard). On a site with only the Christmas one (/christmas, its own
+// page), what /api/t says, for the link atop Games
 // and the champion's ornament by their name.
 let tourney = null, tourneyAt = 0;
 // account: { name } or { admin: true } once signed in; accounts: everyone's, for the host (see accounts below)
@@ -1467,21 +1495,25 @@ document.addEventListener("visibilitychange", () => document.hidden && keepPlace
 // /jamie-lee shows that person's page (the worker serves this page at any such
 // path); the phone's back gesture returns to the board. Old names (aka) and old #p=<id>
 // links still find the person, and the address is corrected to their current name.
-const BASE = location.pathname.replace(/[^/]*$/, "");
 const slug = (name) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let pid = null; // pid: the slug (or old-style id) in the address
+let tid = null, tpast = false; // the tournament in the address (/tournaments/<id>), and whether it's the past ones (/tournaments/results)
 // The tabs have addresses too: / is Games, /leaderboard, /results (/results?night=2026-10-20 for an earlier
 // night), /stats, so each can be shared or opened in a tab of its own. Opening the site at / (the home-screen app too) always shows Games.
-const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats", ...(SITE.blitz ? { blitz: "blitz" } : {}), admin: "admin" };
+const TABS = { games: "", all: "leaderboard", nights: "results", stats: "stats", ...(SITE.tournaments ? { tour: "tournaments" } : {}), ...(SITE.blitz ? { blitz: "blitz" } : {}), admin: "admin" };
 // Few people play Blitz now, so with Punt in the tabs it's under ⋯ after it. A site without Punt keeps it as a tab.
 { const t = document.querySelector('#tabs [data-v="blitz"]');
   if (!SITE.blitz) t.remove();
   else if (SITE.punt) { t.insertAdjacentHTML("beforeend", "<small>60-second preflop game</small>"); $("moremenu").append(t, $("admintab")); $("morebtn").hidden = false; } }
+// Tournaments come around now and then, and an open one is a card on Games: under ⋯ too, first (at the end of the strip on a site without ⋯).
+{ const t = document.querySelector('#tabs [data-v="tour"]');
+  if (!SITE.tournaments) t.remove();
+  else if (SITE.punt && SITE.blitz) { t.insertAdjacentHTML("beforeend", "<small>Sign up, and past winners</small>"); $("moremenu").prepend(t); } }
 // On a phone Punt goes under ⋯ with it, so the strip is four words with room between them; on a computer it's in the strip.
 const wideTabs = matchMedia("(min-width: 760px)");
 function placePunt() {
   if (!SITE.punt || !SITE.blitz) return;
-  if (wideTabs.matches) $("morebtn").before($("punttab")); else $("moremenu").prepend($("punttab"));
+  if (wideTabs.matches) $("morebtn").before($("punttab")); else { const t = $("moremenu").querySelector('[data-v="tour"]'); t ? t.after($("punttab")) : $("moremenu").prepend($("punttab")); }
   $("morebtn").classList.toggle("new", !wideTabs.matches && !$("punttab").querySelector("i").hidden);
 }
 wideTabs.addEventListener("change", placePunt);
@@ -1505,8 +1537,10 @@ const readRoute = () => {
   pid = m ? m[1] : decodeURIComponent(location.pathname.slice(BASE.length)).replace(/^index\.html$/, "") || null;
   if (pid === "game" && SITE.blitz) { pid = "blitz"; history.replaceState(history.state, "", BASE + "blitz"); } // what the Blitz tab was briefly called
   const qs = new URLSearchParams(location.search);
-  const tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
-  if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? qs.get("night") : null; wantRec = tab === "stats" ? qs.get("r") : null; if (tab === "stats") statS = qs.get("s") || ""; }
+  const tour = SITE.tournaments && /^tournaments(?:\/([a-z0-9-]+))?\/?$/.exec(pid || ""), tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
+  tpast = !!tour && tour[1] === "results"; tid = (tour && !tpast && tour[1]) || null;
+  if (tour) { view = "tour"; pid = null; }
+  else if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? qs.get("night") : null; wantRec = tab === "stats" ? qs.get("r") : null; if (tab === "stats") statS = qs.get("s") || ""; if (tab === "all") season = qs.get("s") || ""; }
   else if (!pid) view = "games";
   wantRoom = !!pid && qs.has("room");
   wantStacks = !!pid && qs.has("stacks");
@@ -1525,9 +1559,9 @@ const deadIds = () => {
 // The Christmas tournament's champion: a red ornament by their name (the Leaderboard, their page). Cash totals don't
 // count the tournament; this is the only place it shows outside /christmas.
 const ornSvg = (title) => `<svg class="orn" viewBox="0 0 24 24" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}<rect x="9.6" y="1.6" width="4.8" height="3.4" rx="1" fill="#d29a00"/><circle cx="12" cy="14" r="8.4" fill="#c8102e"/><path d="M4.4 12.4c4.9 1.8 10.3 1.8 15.2 0" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" fill="none"/><circle cx="8.7" cy="10.6" r="1.7" fill="#fff" fill-opacity=".38"/></svg>`;
-const tChamp = () => { const c = tourney?.champ; return c ? byName(c.acct || c.name) || byName(c.name) : null; };
+const tChamp = () => { if (SITE.tournaments) return null; const c = tourney?.champ; return c ? byName(c.acct || c.name) || byName(c.name) : null; };
 const tChampMark = (p) => (tChamp()?.id === p.id ? ornSvg(`${tourney.t.name} champion`) : "");
-const personUrl = (p) => BASE + (["", "leaderboard", "results", "stats", "game", "blitz", "admin", "api", "rules", "rules-online", "deactivated", "christmas", "punt"].includes(slug(p.name)) || deadIds().has(p.id) ? p.id : slug(p.name));
+const personUrl = (p) => BASE + (["", "leaderboard", "results", "stats", "game", "blitz", "admin", "api", "rules", "rules-online", "deactivated", "christmas", "tournaments", "punt"].includes(slug(p.name)) || deadIds().has(p.id) ? p.id : slug(p.name));
 const gameUrl = (g) => BASE + gameSlug(g);
 // A plain click on one of the page's own links stays in the page; cmd/ctrl/shift-click (or a middle click,
 // or Open in New Tab) opens it on its own like any link. → false when the browser should take it.
@@ -1595,14 +1629,15 @@ const track = (event, props) => { try { window.posthog?.capture?.(event, props);
 const push = (path) => { history.replaceState({ ...history.state, y: lockY ?? scrollY }, ""); history.pushState({ d: (history.state?.d || 0) + 1 }, "", path); };
 const go = (path, replace) => {
   if (replace) history.replaceState(history.state, "", path); else push(path);
-  readRoute(); render();
+  readRoute(); render(); askTour();
   if (!replace) { window.scrollTo(0, 0); countView(); }
 };
-window.addEventListener("popstate", () => { readRoute(); render(); window.scrollTo(0, history.state?.y || 0); countView(); });
+const askTour = () => { if (view === "tour") { tdetErr = ""; tid ? loadTour() : loadTours(); } }; // what a tournament page shows is asked for when it opens
+window.addEventListener("popstate", () => { readRoute(); render(); askTour(); window.scrollTo(0, history.state?.y || 0); countView(); });
 const routeGame = () => pid && games.filter((g) => gameSlug(g) === pid).pop();
 const openGame = (g) => go(BASE + gameSlug(g));
 const openPerson = (id) => go(personUrl(person(id)));
-const closePerson = () => (history.state?.d ? history.back() : go(viewUrl(view)));
+const closePerson = () => (history.state?.d ? history.back() : go(tid && gated ? BASE : viewUrl(view)));
 $("pback").onclick = closePerson;
 
 // New Year's on the days in SITE.festive (FESTIVE, "2026-12-30..2027-01-03"): gold lights along the top with the year that ends in,
@@ -1631,13 +1666,14 @@ function render() {
   decorate();
   if (loaded) askPunt();
   if (showRules(onRules())) return;
-  $("gate").hidden = !gated;
-  const rp = loaded && routePerson(), rg = loaded && !rp && routeGame(), onPage = !!(rp || rg);
+  const pub = gated && view === "tour"; // tournaments show signed out too
+  $("gate").hidden = !gated || pub;
+  const rp = loaded && routePerson(), rg = loaded && !rp && routeGame(), onPage = !!(rp || rg || tid);
   if (rp && location.pathname + location.hash !== personUrl(rp)) { history.replaceState(history.state, "", personUrl(rp)); readRoute(); } // the page now goes by that address (see deadIds)
-  else if (loaded && pid && !onPage) return go(BASE, true); // nobody / no game by that name: just the board
+  else if (loaded && pid && !onPage) { if (gamesIn) toast("There's no one and no game at that address"); return go(BASE, true); } // nobody / no game by that name: just the board
   if (rg) view = "games"; // Back from a game's page lands on the Games list
   const sc = !!rg && screenMode();
-  $("screen").hidden = !sc; $("app").hidden = gated || sc;
+  $("screen").hidden = !sc; $("app").hidden = (gated && !pub) || sc;
   if (sc) try { localStorage.setItem("tp.screen", rg.id); } catch {}
   if (sc) { document.title = `${tableName(rg)} · ${SITE.name}`; $("bar").hidden = true; return renderScreen(rg); }
   if (wake) { wake.release().catch(() => {}); wake = null; }
@@ -1646,16 +1682,16 @@ function render() {
   placeDiscord();
   $("mebtn").innerHTML = account?.name ? esc(initials(account.name)) : PERSON;
   $("mebtn").setAttribute("aria-label", account?.name ? `${account.name}: profile and sign out` : "Admin: sign out");
-  document.title = (rp ? `${rp.name} · ` : rg ? `Poker ${dateLabel(rg.date)} · ` : ({ all: "Leaderboard · ", nights: "Results · ", stats: "Stats · ", blitz: "Blitz · ", admin: "Admin · " })[view] || "") + SITE.name;
+  document.title = (rp ? `${rp.name} · ` : rg ? `Poker ${dateLabel(rg.date)} · ` : ({ all: "Leaderboard · ", nights: "Results · ", stats: "Stats · ", blitz: "Blitz · ", admin: "Admin · ", tour: tid ? (tdet?.t.id === tid ? `${tdet.t.name} · ` : "") : "Tournaments · " })[view] || "") + SITE.name;
   $("page").hidden = !onPage; $("boardview").hidden = onPage;
   const recPage = !onPage && view === "stats" && !!wantRec; // one record's whole ranking (renderStats)
-  $("title").hidden = onPage || recPage; $("pback").hidden = !(onPage || recPage); $("tabs").hidden = recPage;
+  $("title").hidden = onPage || recPage; $("pback").hidden = !(onPage || recPage); $("tabs").hidden = recPage || pub;
   // one run of text, so the space is a space (a span of its own is a flex item: the icon's gap instead)
   $("lock").innerHTML = pin ? '<span class="ex">Exit<i> Admin</i></span>' : LOCK + "<span>Admin</span>";
   $("lock").setAttribute("aria-label", pin ? "Exit Admin" : "Admin");
   $("lock").hidden = !(pin || savedPin || account?.isAdmin || pinOn); // only admins have anything to do with it
   document.querySelector("header").classList.toggle("crowd", !$("lock").hidden); // Rules, Admin and you: tighter on phones
-  if (onPage) { $("bar").hidden = true; return rp ? renderPerson() : renderGamePage(rg); }
+  if (onPage) { $("bar").hidden = true; return rp ? renderPerson() : rg ? renderGamePage(rg) : renderTour(); }
   tabLinks().forEach((b) => b.classList.toggle("on", b.dataset.v === view));
   $("morebtn").classList.toggle("on", !!$("moremenu").querySelector(".on"));
   // Admin: under ⋯, whose dots carry the waiting count (a site without ⋯: a lock at the end of the tabs), only in Admin mode or while someone's waiting on an admin, so the tabs
@@ -1668,13 +1704,14 @@ function render() {
   $("admintab").setAttribute("aria-label", waiting ? `Admin, ${waiting} waiting` : "Admin");
   $("admintab").title = "Admin";
   $("nav").hidden = view !== "nights";
-  $("bar").hidden = !pin || view === "admin" || view === "stats" || view === "blitz";
-  $("add").textContent = view === "games" ? "+ Game" : view === "all" ? "+ Add person" : "Edit night";
+  $("bar").hidden = !pin || (view === "tour" && (tpast || !tourney?.admin)) || view === "admin" || view === "stats" || view === "blitz";
+  $("add").textContent = view === "games" ? "+ Game" : view === "tour" ? "+ Tournament" : view === "all" ? "+ Add person" : "Edit night";
   $("add").hidden = view === "nights" && !board.nights.length;
   $("newnight").hidden = view !== "nights";
-  $("import").hidden = view === "games" || !SITE.import;
+  $("import").hidden = view === "games" || view === "tour" || !SITE.import;
   $("games").hidden = view !== "games" || !loaded;
   $("stats").hidden = view !== "stats" || !loaded;
+  $("tour").hidden = view !== "tour";
   $("admin").hidden = view !== "admin" || !loaded;
   $("blitz").hidden = view !== "blitz";
   // the Results tab's table / month switcher and merge button: off before Blitz returns early, or they stay up under it
@@ -1682,6 +1719,7 @@ function render() {
   if (!loaded || view !== "nights") $("ntabs").hidden = true;
   if (view === "blitz") { $("list").innerHTML = ""; $("meta").textContent = ""; return renderBlitz(); }
   if (view !== "admin") adminDrawn = null;
+  if (view === "tour") { $("list").innerHTML = ""; $("meta").textContent = ""; return renderTours(); }
   if (!loaded) {
     $("list").innerHTML = loadFailed
       ? '<li class="empty">Couldn\'t load the board. <button class="retry" id="retry">Try again</button></li>'
@@ -1720,13 +1758,13 @@ function render() {
     const won = [...champs.keys()].filter((k) => champs.get(k).includes(id));
     return won.length ? crownSvg(champTitle(won)) : "";
   };
-  let place = 0;
+  let place = 0, seen = 0, lastT = null; // (the same total is the same place, as on Stats)
   const short = pin ? board.people.filter(oneName).length : 0;
   // their rating under the name, and how it moved on their latest night (green up, red down)
   const lbRate = (x) => `<span class="delta lbrt"><b>${x.r}</b><i> rating</i>${Math.round(x.last) ? ` <span class="${cls(Math.round(x.last))}">${moved(x.last)}</span>` : ""}</span>`;
   const row = (p) => {
     const line = !ever.has(p.id) ? '<span class="delta">No games yet</span>' : rt.has(p.id) ? lbRate(rt.get(p.id)) : "";
-    if (played.has(p.id)) place++; // only who's played this season (on All time, ever) gets a place
+    if (played.has(p.id)) { seen++; if (t.get(p.id) !== lastT) place = seen; lastT = t.get(p.id); } // only who's played this season (on All time, ever) gets a place
     const marks = (p.harvard ? VERIFIED : "") + crown(p.id) + tChampMark(p) + (hot.has(p.id) ? hotSvg(hot.get(p.id)) : "");
     return `<li class="tap${played.has(p.id) ? "" : " idle"}" data-id="${p.id}"><a class="cover" href="${personUrl(p)}" aria-label="${esc(p.name)}"></a>
       <span class="rank">${played.has(p.id) ? place : ""}</span>
@@ -2176,7 +2214,7 @@ function setView(v, night = 0) {
   const url = viewUrl(v, v === "nights" && night ? sortedNights()[night]?.date : "");
   const moved = location.pathname + location.search !== url;
   if (moved) push(url);
-  readRoute(); view = v; render();
+  readRoute(); view = v; render(); askTour();
   if (moved) { window.scrollTo(0, 0); countView(); }
 }
 tabLinks().forEach((a) => (a.href = viewUrl(a.dataset.v)));
@@ -2192,7 +2230,7 @@ $("morebtn").onclick = (e) => { const open = $("moremenu").hidden; moreMenu(open
 document.addEventListener("click", (e) => { if (!e.target.closest("#morebtn")) moreMenu(false); });
 document.addEventListener("keydown", (e) => { if (e.key !== "Escape" || $("moremenu").hidden) return; moreMenu(false); $("morebtn").focus(); });
 window.addEventListener("resize", () => moreMenu(false));
-$("ntabs").onclick = (e) => { const m = e.target.closest("[data-m]"); if (m) { season = m.dataset.m; return render(); } const b = e.target.closest("[data-p]"); if (b) { part = { date: sortedNights()[ni].date, key: b.dataset.p }; render(); } };
+$("ntabs").onclick = (e) => { const m = e.target.closest("[data-m]"); if (m) { const k = m.dataset.m; return go(viewUrl("all") + (k === thisSeason() ? "" : `?s=${k}`), true); } const b = e.target.closest("[data-p]"); if (b) { part = { date: sortedNights()[ni].date, key: b.dataset.p }; render(); } };
 $("older").onclick = () => { ni++; render(); };
 $("newer").onclick = () => { ni--; render(); };
 // swipe left/right on the list to move between nights
@@ -2235,14 +2273,15 @@ async function load(quiet) {
   try {
     const [r, g, pr] = await Promise.all([fetch(API, noStore()), fetch(API + "/games", noStore()).catch(() => null),
       fetch(API + "/profiles", { cache: "no-store" }).catch(() => null)]);
-    if (!quiet || Date.now() - tourneyAt > 60e3) tourneyAt = Date.now(), fetch(API + "/t", noStore()).then((x) => (x.ok ? x.json() : null)).then((t) => { if (t && JSON.stringify(t.t) + t.champ?.name !== JSON.stringify(tourney?.t) + tourney?.champ?.name) { tourney = t; if (loaded) render(); } }).catch(() => {});
+    if (SITE.tournaments) { if (!quiet || (view !== "tour" && Date.now() - tourneyAt > 60e3)) loadTours(); if (!quiet) loadTour(); }
+    else if (!quiet || Date.now() - tourneyAt > 60e3) tourneyAt = Date.now(), fetch(API + "/t", noStore()).then((x) => (x.ok ? x.json() : null)).then((t) => { if (t && JSON.stringify(t.t) + t.champ?.name !== JSON.stringify(tourney?.t) + tourney?.champ?.name) { tourney = t; if (loaded) render(); } }).catch(() => {});
     if (r.status === 401) return showGate();
     if (!r.ok) throw new Error();
     if (pr?.ok) profiles = await pr.json();
     if (pin) { loadAccounts(); loadNotes(); }
     loadMyNotes();
     board = await r.json();
-    if (g?.ok) { const fresh = await g.json(); if (!rsvpPending && rev === gamesRev) games = fresh; }
+    if (g?.ok) { const fresh = await g.json(); gamesIn = true; if (!rsvpPending && rev === gamesRev) games = fresh; }
     settlePn();
     seatWatch();
     // The address says which night (see readRoute); after a reload, the table you were looking at that night
@@ -2295,6 +2334,7 @@ function setEditing(on) {
   try { localStorage.setItem("lb.editing", on ? "1" : "0"); } catch {}
   if (ownName()) { me = ownName(); try { localStorage.setItem("tp.me", me); } catch {} } // out of Admin: back to answering as yourself
   load(true); // deactivated people's names come back with Admin on, and go with it off
+  if (SITE.tournaments) { loadTours(); loadTour(); } // what an admin may do there is the server's to say
   if (!on && view === "admin") return setView("games");
   render();
 }
@@ -2327,7 +2367,7 @@ async function pushOn() {
     const k = await fetch(API + "/push", noStore()).then((r) => (r.ok ? r.json() : null));
     if (!k?.key) { localStorage.setItem("lb.push", "no"); return render(); }
     if ((await Notification.requestPermission()) !== "granted") return toast("Notifications are off for this site in your settings");
-    const reg = await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.register(BASE + "sw.js");
     await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(k.key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
@@ -2620,7 +2660,8 @@ function renderPerson() {
   const bio = prof?.bio?.trim() || "";
   // A season's champion says so first, for good (see champTitle).
   const champ = won.length && crownSvg() + champTitle(won);
-  const tc = tChamp()?.id === id && `<span class="tchamp">${ornSvg(`${tourney.t.name} champion`)}${esc(tourney.t.name)} champion</span>`;
+  const tw = SITE.tournaments ? tPast().filter((t) => t.winner && personOf(t.winner)?.id === id) : [];
+  const tc = tw.length ? tw.map((t) => `<a class="twon" href="${tUrl(t.id)}" data-tgo>${crownSvg("")}Won ${esc(t.name)}</a>`).join(" · ") : tChamp()?.id === id && `<span class="tchamp">${ornSvg(`${tourney.t.name} champion`)}${esc(tourney.t.name)} champion</span>`;
   const runK = hotRuns().get(id), run = runK && hotSvg(runK) + `Up ${runK} nights running`;
   const sub = [dead && "Deactivated", champ, tc, run, role, aka.length && `${role || dead || champ ? "also" : "Also"} goes by ${esc(aka.join(", "))}`].filter(Boolean).join(" · ");
   // A one-line public note joins that line after a dot; a longer one keeps its own paragraph.
@@ -4145,12 +4186,246 @@ function hideSquare(id) {
   renderGames();
 }
 function tourneyLine() {
+  if (SITE.tournaments) return tourWon();
   const t = tourney?.t, c = tourney?.counts;
   if (!t || !(t.date || t.open) || (t.ended && Date.now() - t.ended > 7 * 864e5)) return "";
   const day = t.date ? new Date(t.date + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "";
   const what = t.ended ? (tourney.champ ? `${tourney.champ.name} won` : "Results") : t.started ? `Playing now · ${c.alive} left` : tourney.me && tourney.me.st !== "out" ? "You're registered" : tourney.regOpen ? `Register · ${c.in} in` : `${c.in} registered`;
   return `<a href="/christmas" class="tsbtn tline${tourney.regOpen && !tourney.me ? " xmas" : ""}">${ornSvg("")}<span class="tl"><b>${esc(t.name)}</b><small>${[day, what].filter(Boolean).join(" · ")}</small></span><i>›</i></a>`;
 }
+// ---------- Tournaments (SERIES_ON) ----------
+// Part of the site like any tab: an upcoming one is a card among the games, /tournaments is the schedule, /tournaments/results the
+// ones that are over, and /tournaments/<id> its own page (tid). They show signed out too, with no names (the group chat gets these links).
+// Its rules, clock and the host's console are pages of their own (tournament.html).
+let tdet = null, tdetErr = "", tskew = 0, tBusy = ""; // tdet: the tournament on its own page, as the server sends it; tBusy: the one you're signing up for right now
+const tUrl = (id) => `${BASE}tournaments/${id}`;
+const tourList = () => tourney?.events || [];
+// (one whose night went by without being started is only the host's to run, move or cancel)
+const tUp = () => tourList().filter((t) => !t.cancelled && !t.ended && (t.started || !t.date || t.date >= gameToday() || (pin && tourney.admin))), tPast = () => tourList().filter((t) => t.ended).sort((a, b) => b.ended - a.ended);
+const tDay = (t) => (t.date ? dateLabel(t.date) : "Date TBA"), tWhen = (t) => `${tDay(t)} · ${fmtTime(t.start)}`;
+const tUsd = (c) => usd(c);
+const tMins = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), p = (x) => String(x).padStart(2, "0"); return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`; };
+const tName = (name, c = "pill", inner = escName(name)) => { const p = account && personOf(name); return p ? `<a href="${personUrl(p)}" class="${c}" data-tperson="${p.id}">${inner}</a>` : `<span class="${c}">${inner}</span>`; };
+const tMine = (name) => (account?.name && lc(name) === lc(account.name) ? " me" : "");
+async function tourApi(op, id, body) {
+  const t0 = Date.now();
+  const r = await fetch(`${API}/t${op ? "/" + op : ""}?event=${id}`, body ? { method: "POST", headers: { "content-type": "application/json", ...(pin ? { "x-pin": pin } : {}) }, body: JSON.stringify(body) } : noStore());
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || "Couldn't reach the server"), { status: r.status });
+  if (j.now) tskew = j.now - (t0 + Date.now()) / 2;
+  return j;
+}
+let tSeq = 0;
+async function loadTours() {
+  tourneyAt = Date.now();
+  try {
+    const t = await tourApi("list", "series");
+    if (JSON.stringify(t) === JSON.stringify(tourney)) return;
+    tourney = t; if (loaded || view === "tour") render();
+  } catch { if (!tourney && view === "tour") { tourney = { events: [], failed: true }; render(); } }
+}
+async function loadTour() {
+  const id = tid, seq = ++tSeq;
+  if (!id) return;
+  try {
+    const j = await tourApi("", id);
+    if (seq !== tSeq || id !== tid) return;
+    const same = tdet?.t.id === id && !tdetErr && JSON.stringify({ ...j, now: 0 }) === JSON.stringify({ ...tdet, now: 0 });
+    tdet = j; tdetErr = "";
+    if (!same) render();
+  } catch (e) {
+    if (seq !== tSeq || id !== tid || tdet?.t.id === id) return; // what's showing stays until the next try
+    tdetErr = e.status === 404 ? "There's no tournament here." : "Couldn't load the tournament."; render();
+  }
+}
+// Fresh every 5 seconds while it's being played, else every 15 (Games asks once a minute, with everything else).
+let tTick = 0;
+setInterval(() => {
+  if (view !== "tour" || document.hidden || onRules()) return;
+  const live = tid && tdet?.t.id === tid && tdet.t.started && !tdet.t.ended;
+  if (++tTick % 3 && !live) return;
+  if (tid) loadTour(); else loadTours();
+}, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && view === "tour") tid ? loadTour() : loadTours(); });
+
+// Signing up, or giving the spot back: the same two words as a game. Your account is who's in, so signed out it's a way to sign in.
+const tourSignIn = (label = "Sign in to sign up") => `<a class="primary" href="${BASE}?returnTo=${encodeURIComponent(location.pathname.startsWith(BASE + "tournaments") ? location.pathname : BASE + "tournaments")}">${label}</a>`;
+function tourButtons({ id, me: my, regOpen, full, started, name }) {
+  const busy = tBusy === id ? " disabled" : "", b = (st, label, c = "") => `<button type="button" data-tour="${id}" data-tst="${st}" class="${c}"${busy}>${label}</button>`;
+  if (my && !(started && my.st === "in")) return `<div class="rs"><button type="button" class="on${my.st === "in" ? " in" : ""}" aria-pressed="true" disabled>${my.st === "in" ? "I'm in" : `Waitlist · #${my.pos}`}</button>${my.paid ? "" : b("out", my.st === "in" ? "I'm out" : "Leave it")}</div>`;
+  if (!regOpen || my) return "";
+  if (!account?.name) return account ? "" : tourSignIn();
+  return `<div class="rs">${b("in", full ? "Join waitlist" : "I'm in", "go")}</div>`;
+}
+async function tourAnswer(id, st) {
+  if (tBusy) return;
+  const t = tdet?.t.id === id ? tdet : null, row = tourList().find((x) => x.id === id), name = t?.t.name || row?.name || "the tournament";
+  const my = t ? t.me : row?.me, line = t ? t.counts.wait : row?.wait;
+  if (st === "out" && !(await ask({ title: my?.st === "wait" ? "Leave the waitlist?" : `Out of ${name}?`, lines: [my?.st === "wait" ? "You'd lose your place in line." : line ? "Your seat goes to whoever's first on the waitlist." : ""], ok: my?.st === "wait" ? "Leave" : "I'm out", danger: true }))) return;
+  tBusy = id; render();
+  try {
+    const j = await tourApi(st === "in" ? "join" : "leave", id, {});
+    if (tid === id) { tSeq++; tdet = j; }
+    track(st === "in" ? "t_registered" : "t_withdrew", { join: true });
+    toast(st === "out" ? "You're out" : j.me?.st === "wait" ? `You're #${j.me.pos} on the waitlist` : `You're in for ${name}`);
+  } catch (e) { toast(e.message); }
+  tBusy = "";
+  await loadTours(); render();
+}
+
+// A tournament as a card, on Games and on the schedule.
+function tourCard(t) {
+  const names = t.names || [], full = !!t.cap && t.count >= t.cap, max = 12;
+  const shown = [...names].sort((a, b) => !!tMine(b) - !!tMine(a)).slice(0, names.length > max ? max - 1 : max);
+  const count = t.started ? `Playing now · ${t.alive} of ${t.paid} left` : `${t.count} in${t.cap ? ` · ${t.cap} seats` : ""}${t.wait ? ` · ${t.wait} waiting` : full ? " · Full" : ""}${t.regOpen ? "" : " · Sign-up closed"}`;
+  return `<div class="game tgame">
+    <div class="ghead"><a href="${tUrl(t.id)}" data-tgo><b>${esc(t.name)}</b></a><span>${tWhen(t)}</span></div>
+    <p class="count">Tournament · ${count}</p>
+    ${shown.length && !t.started ? `<div class="pills">${shown.map((x) => tName(x, `pill${tMine(x)}`)).join("")}${names.length > shown.length ? `<a href="${tUrl(t.id)}" class="pill wait" data-tgo>+${names.length - shown.length} more</a>` : ""}</div>` : ""}
+    ${t.started ? `<a href="${tUrl(t.id)}" class="tsbtn hot" data-tgo><b>Follow along</b><span>Clock, seats and who's left ›</span></a>` : `
+    <p class="also">${tUsd(t.buyin)} buy-in · ${tUsd(t.top)} to 1st${full || !t.cap || !t.regOpen ? "" : " if it fills"}${t.place ? ` · ${esc(t.place)}` : ""} · <a href="${tUrl(t.id)}" class="link" data-tgo>Details</a>${tourney.admin && pin ? ` · <a href="${tUrl(t.id)}/run" class="link">Run it</a>` : ""}</p>
+    ${tourButtons({ ...t, full })}`}</div>`;
+}
+// Right after one, who won it is a line atop Games for three days.
+function tourWon() {
+  const t = tPast()[0];
+  return t && t.winner && Date.now() - t.ended < 3 * 864e5 ? `<a href="${tUrl(t.id)}" class="tsbtn tline tgame" data-tgo>${crownSvg("")}<span class="tl"><b>${escName(t.winner)} won</b><small>${esc(t.name)}</small></span><i>›</i></a>` : "";
+}
+function renderTours() {
+  const up = tUp(), past = tPast(), off = pin && tourney?.admin ? tourList().filter((t) => t.cancelled) : [];
+  const el = $("tour");
+  if (!tourney) return void (el.innerHTML = '<p class="empty tmsg">Loading…</p>');
+  if (tourney.failed) return void (el.innerHTML = '<p class="empty tmsg">Couldn\'t load the tournaments. <button type="button" class="retry" data-tretry>Try again</button></p>');
+  const tabs = past.length || tpast ? `<nav class="seg tabs ntabs" aria-label="Tournaments">${[["", "Upcoming"], ["/results", "Past"]].map(([p, l]) => `<a href="${BASE}tournaments${p}" data-ttab class="${!!p === tpast ? "on" : ""}"${!!p === tpast ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>` : "";
+  const row = (t) => `<li class="tap"><a class="cover" href="${tUrl(t.id)}" data-tgo aria-label="${esc(t.name)}"></a><span class="who"><span class="name">${esc(t.name)}</span><span class="delta">${t.date ? dateLabel(t.date, { month: "short", day: "numeric" }) : tDay(t)} · ${t.cancelled ? "Cancelled" : `${t.paid} players · ${tUsd(t.paid * t.buyin)}`}</span></span>${t.winner ? `<span class="twin">${crownSvg("Winner")}${escName(t.winner)}</span>` : ""}</li>`;
+  el.innerHTML = tabs + (tpast ? (past.length ? `<ol>${past.map(row).join("")}</ol>` : '<p class="empty tmsg">No tournaments have finished yet.</p>') + (gated ? tourSignIn("Sign in") : "")
+    : (up.length ? up.map(tourCard).join("") : `<p class="empty tmsg">No tournaments coming up.${pin ? " Tap + Tournament to set one up." : ""}</p>`)
+      + (gated && !up.some((t) => t.regOpen) ? tourSignIn("Sign in") : "")
+      + (off.length ? `<p class="plabel">Cancelled</p><ol>${off.map(row).join("")}</ol>` : ""));
+}
+
+// ---- one tournament's page ----
+function tClock() {
+  const T = tdet.t, L = T.levels; let { i, run, at, left } = T.clock;
+  i = Math.min(i, L.length - 1);
+  if (run) { let rem = left - (Date.now() + tskew - at); while (rem <= 0 && i < L.length - 1) { i++; rem += L[i].min * 60e3; } left = Math.max(0, rem); }
+  return { i, left, run, l: L[i], no: L.slice(0, i + 1).filter((l) => !l.brk).length, next: L.slice(i + 1).find((l) => !l.brk) };
+}
+const tBlinds = (l) => `${l.sb.toLocaleString("en-US")} / ${l.bb.toLocaleString("en-US")}`;
+function paintTourClock() {
+  const el = $("tclock");
+  if (!el || !tdet) return;
+  const c = tClock(), put = (k, v) => { const x = el.querySelector(k); if (x.textContent !== v) x.textContent = v; };
+  el.classList.toggle("paused", !c.run);
+  put(".tcl", `${c.l.brk ? "Break" : `Level ${c.no}`}${c.run ? "" : " · Paused"}`); put(".tct", tMins(c.left));
+  put(".tcb", c.l.brk ? c.l.note || "Back soon" : tBlinds(c.l) + (c.l.ante ? ` · ante ${c.l.ante.toLocaleString("en-US")}` : "")); put(".tcn", c.next ? `Next ${tBlinds(c.next)}` : "Last level");
+}
+setInterval(paintTourClock, 250);
+const tEnd = (T) => { const [h, m] = T.start.split(":").map(Number), t = (h * 60 + m + T.levels.reduce((a, l) => a + l.min, 0)) % 1440; return t ? fmtTime(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`) : "midnight"; };
+function renderTour() {
+  const el = $("page");
+  if (tdet?.t.id !== tid) {
+    el.innerHTML = `<p class="empty tmsg">${tdetErr ? `${esc(tdetErr)} <button type="button" class="retry" data-tretry>Try again</button>` : "Loading…"}</p>`;
+    return;
+  }
+  const S = tdet, T = S.t, c = S.counts, my = S.me && S.me.st !== "out" ? S.me : null, E = S.entries || [];
+  const full = !!T.cap && c.in >= T.cap, before = !T.started, lv = T.levels.find((l) => !l.brk), prizes = before ? S.preview : S.payouts, n = before ? T.cap || 16 : c.field;
+  const where = S.cancelled ? "Cancelled" : T.ended ? `Finished · ${c.field} players · ${tUsd(c.field * T.buyin)} pool${S.chopped ? " · Split by chips" : ""}` : T.started ? `Playing now · ${c.alive} of ${c.field} left`
+    : `${c.in} in${T.cap ? ` · ${T.cap} seats` : ""}${c.wait ? ` · ${c.wait} waiting` : full ? " · Full" : ""}${S.regOpen ? "" : " · Sign-up closed"}`;
+  const won = my?.place && S.payouts.find((p) => p.place === my.place)?.cents;
+  const seat = S.cancelled || !my ? "" : my.place ? `<div class="rstats"><div class="rstat${won ? "" : " wide"}"><b>${ordinal(my.place)}</b><span>You finished, of ${c.field}</span></div>${won ? `<div class="rstat"><b>${tUsd(won)}</b><span>You won</span></div>` : ""}</div>`
+    : my.tb ? `<div class="rstats"><div class="rstat"><b>${T.final ? "Final" : my.tb}</b><span>Your table</span></div><div class="rstat"><b>${my.seat}</b><span>Your seat</span></div></div>` : "";
+  const hint = S.cancelled || T.ended ? "" : !my ? (before && full && S.regOpen ? "If a seat opens, whoever's first on the waitlist gets it." : "")
+    : my.st === "wait" ? (before || S.lateOpen ? "If a seat opens, it's yours automatically. Check back here." : "It started without a seat opening up for you.")
+    : T.started && !my.paid ? "You're not seated for this one. Find the host." : before ? (my.paid ? "You're checked in." : `Bring ${tUsd(T.buyin)} and check in with the host by ${fmtTime(T.start)}.`) : "";
+  const cal = before && T.date && !S.cancelled && my?.st === "in" ? `<p class="also">Add to <a class="link" href="${tCal(T)}" target="_blank" rel="noopener">Google Calendar</a> or <button type="button" class="link" data-tics>Apple Calendar</button></p>` : "";
+  const ins = E.filter((e) => e.st === "in"), wait = E.filter((e) => e.st === "wait").sort((a, b) => a.pos - b.pos), playing = ins.filter((e) => e.paid);
+  const pays = new Map(S.payouts.map((p) => [p.place, p.cents]));
+  const li = (e) => `<li${e.bust && !T.ended ? ' class="idle"' : ""}><span class="rank">${e.place || ""}</span><span class="who">${T.ended && e.place === 1 ? `<span class="name marked"><span>${tName(e.name, "")}</span>${crownSvg("Winner")}</span>` : tName(e.name, "name")}</span>${
+    T.ended || e.bust ? (pays.has(e.place) ? `<span class="amt up">${tUsd(pays.get(e.place))}</span>` : "") : e.tb ? `<span class="delta tag">${T.final ? "" : `Table ${e.tb} · `}Seat ${e.seat}</span>` : ""}</li>`;
+  const people = !S.entries ? (c.in ? `<p class="also">${esc(SITE.name)} members can see ${T.ended ? "who finished where" : "who's in"}.</p>` : "")
+    : T.started ? `<p class="plabel">${T.ended ? "Results" : "Players"}</p><ol>${playing.sort((a, b) => !!a.bust - !!b.bust || (a.place || 0) - (b.place || 0) || (a.tb || 0) - (b.tb || 0) || (a.seat || 0) - (b.seat || 0)).map(li).join("")}</ol>`
+    : (ins.length ? `<div class="pills">${ins.map((e) => tName(e.name, `pill${tMine(e.name)}`, escName(e.name) + (e.tb ? `<i>T${e.tb} · S${e.seat}</i>` : ""))).join("")}</div>` : '<p class="none">No one yet.</p>')
+      + (wait.length ? `<p class="count">Waitlist</p><div class="pills">${wait.map((e) => tName(e.name, `pill wait${tMine(e.name)}`, `<i class="n">${e.pos}</i>${escName(e.name)}`)).join("")}</div>` : "");
+  const prize = S.cancelled || !prizes.length || (T.ended && S.entries) ? "" : `<p class="plabel tph">${tUsd(n * T.buyin)} prize pool${before ? `<span>if ${n} play</span>` : ""}</p>
+    <div class="tprizes"${prizes.some((p) => p.cents >= 1e5 || p.cents % 100) ? ' style="grid-template-columns:repeat(auto-fit,minmax(104px,1fr))"' : ""}>${prizes.map((p) => `<div><span>${ordinal(p.place)}</span><b>${tUsd(p.cents)}</b></div>`).join("")}</div>`;
+  const live = T.started && !T.ended ? `<a class="tclock" id="tclock" href="${tUrl(tid)}/clock"><span class="tcr"><span class="tcl"></span><span>Full screen ›</span></span><b class="tct"></b><span class="tcr"><span class="tcb"></span><span class="tcn"></span></span></a>` : "";
+  const links = [[`${tUrl(tid)}/rules`, "Rules and blinds", before ? `${lv.min}-minute levels` : ""], ...(S.role ? [[`${tUrl(tid)}/run`, "Run it", before ? "Check-in, seats, clock and setup" : T.ended ? "Undo or look back" : "Busts, seats and clock"]] : [])];
+  el.innerHTML = `<div class="game solo tgame">
+    <div class="ghead"><b>${esc(T.name)}</b></div>
+    <p class="aka">${[tDay(T), `${fmtTime(T.start)} – ${tEnd(T)}`, esc(T.place || "Location TBA")].join(" · ")}</p>
+    ${T.note ? `<p class="pnote">${esc(T.note)}</p>` : ""}
+    ${live}
+    <p class="count">${where}</p>
+    ${before ? people : seat}
+    ${S.cancelled ? "" : `${before ? `<p class="also">${tUsd(T.buyin)} buy-in${T.late ? "" : " · One entry, no rebuys"}</p>` : ""}${T.ended || (T.started && my?.st === "wait" && !S.lateOpen) ? "" : tourButtons({ id: tid, me: my, regOpen: S.regOpen, full, started: T.started })}`}
+    ${before ? seat : ""}${hint ? `<p class="also">${hint}</p>` : ""}${cal}
+    ${prize}
+    ${before ? "" : people}
+    <div class="tlinks">${links.map(([u, b, s]) => `<a class="tsbtn" href="${u}"><b>${b}</b><span>${s} ›</span></a>`).join("")}</div></div>`;
+  paintTourClock();
+}
+// Its night in a calendar: Google's page, or a file the iPhone and Mac calendar opens.
+function tSpan(T) {
+  const d = T.date.replace(/-/g, ""), [h, m] = T.start.split(":").map(Number), p = (x) => String(x).padStart(2, "0");
+  const e = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h, m + T.levels.reduce((a, l) => a + l.min, 0)));
+  return [`${d}T${p(h)}${p(m)}00`, `${e.toISOString().slice(0, 10).replace(/-/g, "")}T${p(e.getUTCHours())}${p(e.getUTCMinutes())}00`];
+}
+const tCal = (T) => "https://calendar.google.com/calendar/render?" + new URLSearchParams({ action: "TEMPLATE", text: `${SITE.name}: ${T.name}`, dates: tSpan(T).join("/"), ctz: NY, details: `${tUsd(T.buyin)} buy-in. ${location.origin}${tUrl(T.id)}`, ...(T.place ? { location: T.place } : {}) });
+function tIcs(T) {
+  const [from, to] = tSpan(T), one = (s) => s.replace(/[\\,;]/g, "\\$&"), url = location.origin + tUrl(T.id);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Poker//Tournament//EN", "BEGIN:VEVENT", `UID:${T.id}@${location.host}`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
+    `DTSTART;TZID=${NY}:${from}`, `DTEND;TZID=${NY}:${to}`, `SUMMARY:${one(`${SITE.name}: ${T.name}`)}`, ...(T.place ? [`LOCATION:${one(T.place)}`] : []), `DESCRIPTION:${one(`${tUsd(T.buyin)} buy-in`)}`, `URL:${url}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n")], { type: "text/calendar" }));
+  a.download = `${slug(T.name) || "tournament"}.ics`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+// Admin: a new one, in the same sheet as a new game. What isn't asked here (blinds, chips, late entry) starts as usual and is under Run it → Setup.
+function tourSheet() {
+  let day = gameToday();
+  while (new Date(day + "T12:00Z").getUTCDay() !== 6 || tUp().some((t) => t.date === day)) day = shiftDate(day, 1); // the next Saturday without one
+  const key = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join(""); // the same one on a second try, so it can't be made twice
+  openSheet(`<h2>New tournament</h2><form class="stack" autocomplete="off" novalidate>
+    <label class="tname">Name<input class="field" name="tname" maxlength="60" value="Hold'em Freezeout"></label>
+    ${dateField(day, true)}
+    <div><div class="times">${timeField("Start", "start", "21:00")}<label>Where<input class="field" name="place" maxlength="80" placeholder="TBA"></label></div><div class="tlist" hidden></div></div>
+    <div class="seats" data-row="cap"><span>Seats</span>${[8, 16, 24].map((k) => `<button type="button" class="bpick" data-v="${k}">${k}</button>`).join("")}</div>
+    <div class="seats" data-row="buyin"><span>Buy-in</span>${[2000, 4000, 5000].map((k) => `<button type="button" class="bpick" data-v="${k}">${usd(k)}</button>`).join("")}</div>
+    <p class="sub tsum"></p>
+    <button class="primary" type="submit">Open sign-up</button><p class="err" role="alert"></p></form>`, (root) => {
+    const f = root.querySelector("form"), v = { cap: 16, buyin: 4000 };
+    wireDate(root, () => "", true); wireTimes(root);
+    const show = () => {
+      for (const r of f.querySelectorAll("[data-row]")) for (const b of r.querySelectorAll("[data-v]")) { const on = +b.dataset.v === v[r.dataset.row]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+      f.querySelector(".tsum").textContent = `${usd(v.cap * v.buyin)} pool if it fills. 20,000 chips, 15-minute levels, about three hours.`;
+    };
+    f.addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { v[b.closest("[data-row]").dataset.row] = +b.dataset.v; show(); } });
+    show();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = f.querySelector(".primary"), err = f.querySelector(".err"), name = f.tname.value.trim();
+      err.textContent = "";
+      if (!name) { err.textContent = "Give it a name"; return f.tname.focus(); }
+      btn.disabled = true;
+      try {
+        const out = await tourApi("create", "series", { key, name, date: f.date.value, start: f.start.value, place: f.place.value.trim(), open: true, ...v });
+        closeSheet(); toast("Sign-up is open"); await loadTours(); go(tUrl(out.id));
+      } catch (x) { err.textContent = x.message; btn.disabled = false; }
+    };
+  });
+}
+function tourClick(e) {
+  const b = e.target.closest("[data-tst]");
+  if (b) { e.stopPropagation(); return tourAnswer(b.dataset.tour, b.dataset.tst); }
+  if (e.target.closest("[data-tretry]")) { tdetErr = ""; tourney = tourney?.failed ? null : tourney; render(); return tid ? loadTour() : loadTours(); }
+  if (e.target.closest("[data-tics]")) return tIcs(tdet.t);
+  const a = e.target.closest("a[data-tgo], a[data-ttab], a[data-tperson]");
+  if (!a || !inPage(e)) return;
+  if (a.dataset.tperson) return openPerson(a.dataset.tperson);
+  go(a.getAttribute("href"), a.dataset.ttab !== undefined);
+}
+for (const k of ["games", "page", "tour"]) $(k).addEventListener("click", tourClick);
+
 function renderGames() {
   $("list").innerHTML = ""; $("meta").textContent = "";
   // A night that's over (or whose tables have all wrapped up) goes to Past games even with buy-ins not yet settled (that waits on the game page).
@@ -4161,7 +4436,9 @@ function renderGames() {
   const night = (g) => up.findLast((x) => x.date === g.date) === g ? games.filter((x) => x.date === g.date && done(x)).sort(tableOrder).map(doneLine).join("") : "";
   // Past games, newest first, as they looked at the end: a few at a time.
   const past = games.filter((g) => done(g) && !going.has(g.date) && g.rsvps.some(playedAt)).sort((a, b) => b.date.localeCompare(a.date) || tableOrder(a, b));
-  $("games").innerHTML = tourneyLine() + squareLines(games.filter(done)) + (up.length ? up.map((g) => gameCard(g) + night(g)).join("") : `<p class="empty" style="display:block;text-align:center">No games scheduled.${pin ? " Tap + Game to add one." : ""}</p>`) +
+  // A tournament sits among the games by its date, one with no date yet after them.
+  const tours = SITE.tournaments ? tUp() : [], cards = [...up.map((g) => [g.date, gameCard(g) + night(g)]), ...tours.map((t) => [t.date || "9999", tourCard(t)])].sort(([a], [b]) => a.localeCompare(b));
+  $("games").innerHTML = tourneyLine() + squareLines(games.filter(done)) + (cards.length ? cards.map(([, h]) => h).join("") : `<p class="empty" style="display:block;text-align:center">No games scheduled.${pin ? " Tap + Game to add one." : ""}</p>`) +
     (todo.length ? `<p class="plabel">Needs results</p><ol class="past">${todo.map((g) => `<li><span class="name">${esc(dateLabel(g.date))}</span>
       <button type="button" data-g="${g.id}" data-results>Enter results</button></li>`).join("")}</ol>` : "") +
     (past.length ? `<p class="plabel">Past games</p>${past.slice(0, pastShown).map((g) => gameCard(g)).join("")}${
@@ -4200,7 +4477,7 @@ function gameClick(e) {
     root.querySelector("#hsok").onclick = closeSheet;
     root.querySelector("#hsnone").onclick = () => { try { localStorage.removeItem(HOME_HAVE); } catch {} render(); homeSteps("alerts"); };
   });
-  if (!inPage(e)) return;
+  if (e.target.closest(".tgame") || !inPage(e)) return; // (a tournament's: tourClick)
   const b = e.target.closest("[data-g]"); if (!b) return;
   const g = games.find((x) => x.id === b.dataset.g); if (!g) return;
   const d = b.dataset;
@@ -5855,10 +6132,9 @@ function gameSheet(g) {
       <label class="tname"${g && (cur.table || sameNight(g).length) ? "" : " hidden"}>Table<input class="field" name="table" maxlength="20" placeholder="${g ? esc(tableName(g)) : "Table 2"}" value="${esc(cur.table || "")}"></label>
       <div class="times"><label>Banker<input class="field" name="banker" placeholder="None" autocapitalize="words" value="${esc(cur.banker || "")}"></label></div>
       <ol class="akalist"></ol>
-      <div class="addrow" style="margin-top:0"><input class="field" name="add" placeholder="Add someone" autocapitalize="words"><button type="button" id="addp">Add</button></div>
-      <button class="primary" type="submit">Save</button>
+      <div class="addrow"><input class="field" name="add" placeholder="Add someone" autocapitalize="words"><button type="button" id="addp">Add</button></div>
       ${g ? '<button class="secondary danger" type="button" id="delgame">Delete game</button>' : ""}
-      <p class="err"></p></form>`, (root) => {
+      <div class="foot"><button class="primary" type="submit">Save</button><p class="err"></p></div></form>`, (root) => {
     const f = root.querySelector("form"), list = root.querySelector(".akalist");
     const others = (d) => games.filter((x) => x.date === d && x.id !== cur.id);
     // A new game on a night that has one already gets the first free "Table N".
@@ -5939,7 +6215,7 @@ function gameSheet(g) {
     // → Table 2: moves them right away (with their buy-ins and place in line), not on Save.
     const tables = g ? sameNight(g) : [];
     const draw = () => list && (list.innerHTML = rsvps.map((r, i) => `<li><span class="name">${escName(r.name)} <span class="delta tag">${r.status}</span></span>
-      <span>${tables.map((x) => `<button class="mv" type="button" data-i="${i}" data-to="${x.id}">→ ${esc(tableName(x))}</button>`).join("")}<button class="x" type="button" data-i="${i}" aria-label="Remove ${escName(r.name)}">×</button></span></li>`).join("") || '<li class="empty">No RSVPs.</li>');
+      <span>${tables.map((x) => `<button class="mv" type="button" data-i="${i}" data-to="${x.id}">→ ${esc(tableName(x))}</button>`).join("")}<button class="x" type="button" data-i="${i}" aria-label="Remove ${escName(r.name)}">×</button></span></li>`).join("") || (g ? '<li class="empty">No RSVPs.</li>' : ""));
     if (list) list.onclick = async (e) => {
       const x = e.target.closest(".x"), mv = e.target.closest(".mv");
       if (x) { gone.add(rsvps[+x.dataset.i].name); rsvps.splice(+x.dataset.i, 1); draw(); }
@@ -6109,6 +6385,8 @@ async function start() {
   }
   if (r?.status === 401) { pinOn = !!(await r.json().catch(() => ({}))).pinOn; return showGate(); }
   if (r?.ok) { account = await r.json(); pinOn = !!account.pinOn; identify(); }
+  const back = new URLSearchParams(location.search).get("returnTo");
+  if (SITE.tournaments && account?.name && /^\/tournaments(?:\/[a-z0-9-]+)*\/?$/.test(back)) return location.replace(back);
   gated = false; $("gate").hidden = true; $("app").hidden = false;
   // RSVPs go in as your account (the server only takes someone else's from the banker or the host)
   if (account?.name && (!me || (!pin && lc(me) !== lc(account.name)))) { me = account.name; try { localStorage.setItem("tp.me", me); } catch {} }
@@ -6119,7 +6397,8 @@ function showGate(msg) {
   gated = true; account = null; myNotes = {}; $("ghost").hidden = !pinOn;
   $("app").hidden = true; $("bar").hidden = true; $("gate").hidden = false;
   drawGate(msg);
-  showRules(onRules());
+  if (showRules(onRules()) || view !== "tour") return;
+  render(); askTour();
 }
 // One form in three modes: Sign in, Create account (an admin approves it),
 // or Forgot password (a new one, which an admin approves). The others are links under the button.
@@ -6939,7 +7218,7 @@ function unlock(usePin = pinOn && !(account?.isAdmin || screenMode())) {
         if (!r.ok) throw new Error(out.error || "Couldn't reach server");
         rememberPin(out.key); track("admin_mode_entered", { with: "account" });
         if (gated) start();
-        toast(shared ? `Admin on · ${out.name}` : "Admin on · tap Edit next to anyone's amount to change it");
+        toast(shared ? `Admin on · ${out.name}` : view === "nights" ? "Admin on · tap Edit next to anyone's amount to change it" : "Admin on");
       });
       const p = f.pin.value.trim().toLowerCase();
       submitting(f, async () => {
@@ -6947,7 +7226,7 @@ function unlock(usePin = pinOn && !(account?.isAdmin || screenMode())) {
         if (!r.ok) throw new Error(r.status === 401 ? "Wrong PIN" : (await r.json().catch(() => ({}))).error || "Couldn't reach server");
         rememberPin(p); track("admin_mode_entered", { with: "pin" });
         if (gated) start();
-        toast(screenMode() ? "Admin on" : "Admin on · tap Edit next to anyone's amount to change it");
+        toast(screenMode() ? "Admin on" : view === "nights" ? "Admin on · tap Edit next to anyone's amount to change it" : "Admin on");
       });
     };
   });
@@ -6955,7 +7234,7 @@ function unlock(usePin = pinOn && !(account?.isAdmin || screenMode())) {
 
 // ---------- events ----------
 $("lock").onclick = () => (pin ? setEditing(false) : savedPin ? setEditing(true) : unlock());
-$("add").onclick = () => (view === "games" ? gameSheet() : view === "all" ? addPerson() : editNight());
+$("add").onclick = () => (view === "games" ? gameSheet() : view === "tour" ? tourSheet() : view === "all" ? addPerson() : editNight());
 $("import").onclick = importSheet;
 $("newnight").onclick = () => editNight(true);
 // Row → person page; the + on each row (edit mode) → their result tonight; on Results (edit mode) → theirs that night.

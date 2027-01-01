@@ -28,7 +28,7 @@ if (window.SITE && SITE.posthog) {
     api_host: "https://us.i.posthog.com", defaults: "2026-08-30", person_profiles: "identified_only",
     autocapture: false, capture_heatmaps: false, capture_dead_clicks: false, disable_surveys: true, respect_dnt: true, capture_exceptions: true,
     session_recording: { maskAllInputs: true, recordBody: false, recordHeaders: false }, enable_recording_console_log: false,
-    before_send: (e) => { if (e.event === "$pageview") e.properties.page_type = "christmas" + (sub ? "_" + sub : ""); return e; },
+    before_send: (e) => { if (e.event === "$pageview") e.properties.page_type = location.pathname.startsWith("/tournaments") ? "tournaments" : "christmas" + (sub ? "_" + sub : ""); return e; },
   });
   if (SITE.posthogSite) posthog.register({ site: SITE.posthogSite });
 })();
@@ -204,16 +204,16 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 .mline b { font-size: 20px; }
 .mline .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
-.chips button { padding: 7px 12px; border-radius: 999px; background: var(--soft); font-size: 14px; font-weight: 600; color: var(--muted); }
+.chips button { min-height: 40px; padding: 7px 14px; border-radius: 999px; background: var(--soft); font-size: 14px; font-weight: 600; color: var(--muted); }
 .chips button.on { background: var(--fg); color: var(--bg); }
 .chips button i { font-style: normal; opacity: .7; margin-left: 4px; font-weight: 500; }
 .prow { cursor: pointer; }
 .prow:active { opacity: .6; }
-.mini { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; white-space: nowrap; flex: none; }
+.mini { height: 40px; padding: 0 15px; border-radius: 20px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; white-space: nowrap; flex: none; }
 .mini.alt { background: var(--soft); color: var(--fg); }
 .pst { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
 .pst.on { color: var(--fg); }
-.toolrow { display: flex; gap: 8px; margin-bottom: 10px; }
+.toolrow { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } .toolrow .mini { height: 44px; border-radius: 12px; }
 .toolrow .field { flex: 1; }
 .advice { border-radius: 16px; padding: 14px 16px; background: var(--xrs); margin-bottom: 14px; }
 .advice p { font-weight: 500; }
@@ -233,6 +233,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 .mclock { border-radius: 20px; padding: 18px; background: #0b0b0c; color: #f4f4f5; }
 .mclock .lv { display: flex; justify-content: space-between; font-size: 14px; color: #a1a1aa; font-weight: 600; }
 .mclock .lt { font-size: 64px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05; margin: 4px 0; }
+@media (prefers-color-scheme: dark) { .mclock { background: #18181b; } }
 .mclock.paused .lt { color: #71717a; }
 .mclock .lb { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .mclock .lb span { color: #a1a1aa; font-size: 15px; font-weight: 500; }
@@ -263,7 +264,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
   padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: 90dvh; overflow-y: auto;
   overscroll-behavior: contain; transform: translateY(100%); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
 #modal.open .scrim { opacity: 1; } #modal.open .sheet { transform: none; }
-#modal:not(.open) .scrim, #modal:not(.open) .sheet { pointer-events: none; }
+#modal:not(.open) .scrim, #modal:not(.open) .sheet { pointer-events: none; visibility:hidden; }
 .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
 @media (hover: hover) and (pointer: fine) and (min-width: 600px) {
   #modal .sheet { top: 50%; bottom: auto; left: 50%; right: auto; width: calc(100% - 32px); max-width: 440px; max-height: 86dvh;
@@ -334,6 +335,40 @@ body.clockmode .wrap { display: none; }
 .ckctl button.on { box-shadow: 0 0 0 1.5px #f4f4f5 inset; }
 .ckctl.idle { opacity: 0; pointer-events: none; }
 body.clockmode.idle { cursor: none; }
+.ctl3 button.sure, .ckctl button.sure { background: var(--down); color: #fff; }
+.field:disabled { opacity: .45; cursor: not-allowed; }
+/* a phone held sideways: the clock and the blinds, without the numbers that ran into them */
+@media (max-height: 500px) and (orientation: landscape) { .ckbody { grid-template-columns: 1fr; } .ckside, .ckstats { display: none; } .cktime { font-size: min(20vw, 32vh); } .ckbar { margin-bottom: 1.2vh; } .cknext { margin-top: .6vh; } }
+.series { --muted:#68686f; }
+@media(prefers-color-scheme: dark){.series { --muted:#a3a3ad; }}
+.series .wrap:not(.wide) { max-width: 616px; }
+.series .card::before { display:none; }
+.series .card { margin-top:16px; border-radius:16px; }
+.series .primary { display:grid; place-items:center; height:50px; border-radius:13px; }
+.series .tabs { margin-bottom:24px; }
+.series .tabs a { font-size:16px; }
+.series .ttl { font-size:clamp(29px,7vw,38px); margin:8px 0 12px; }
+.series .backbtn { max-width:60%; overflow:hidden; }
+.plan p,.fine { color:var(--muted); font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
+.series .prizes { display:flex; gap:4px; padding:14px 0; border-block:1px solid var(--line); }
+.prizes span { flex:1; font-size:14px; color:var(--muted); }
+.prizes b { display:block; font-size:21px; letter-spacing:-.025em; color:var(--fg); }
+.plan > div { display:grid; grid-template-columns:88px minmax(0,1fr); gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+.plan strong { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
+.plan b { color:var(--fg); font-weight:500; }
+.series details { border-top:1px solid var(--line); }
+.series summary { font-size:16px; font-weight:550; cursor:pointer; padding:14px 0; list-style:none; }
+.series summary::-webkit-details-marker { display:none; }
+.series summary::after { content:"+"; float:right; color:var(--muted); }
+.series details[open] summary::after { content:"−"; }
+.series .row2 > * { min-width:0; }
+.series .hbtns { gap:4px; }
+.series .lock { padding:0 11px; }
+.series .fine { margin:10px 0 16px; }
+.series .sheet .toolrow { justify-content:space-between; margin-bottom:8px; }
+.series .sheet .toolrow input { width:45%; flex:none; }
+@media(max-width:390px){.series .wrap {padding-inline:16px}.series .tabs {gap:14px}.series .tabs a {font-size:14px}.series .backbtn {font-size:14px}}
+
 </style>
 </head>
 <body>
@@ -363,8 +398,12 @@ const HOST = location.host, ORIGIN = location.origin;
 // A school email: any address at the site's email domain or one of its subdomains (any address, on a site without one).
 const emailOk = (e) => (DOMAIN ? e.endsWith("@" + DOMAIN) || e.endsWith("." + DOMAIN) : true) && /^[^\s@<>"',;]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(e);
 const emailAsk = DOMAIN ? `Use your ${SCHOOL || "school"} email (it ends in ${DOMAIN})` : "Enter your email";
-const HOLLY = '<svg class="holly" viewBox="0 0 24 24" aria-hidden="true"><path fill="#1e8a4c" d="M12 13.2c-1.4-3.4-4.9-5-8.9-4.6 1 1.2.8 2.6 0 3.6 1.4-.2 2.6.6 3 2-1.3.6-1.8 1.8-1.5 3 3-1.5 6.4-1.4 7.4-4z"/><path fill="#167a40" d="M12 13.2c1.4-3.4 4.9-5 8.9-4.6-1 1.2-.8 2.6 0 3.6-1.4-.2-2.6.6-3 2 1.3.6 1.8 1.8 1.5 3-3-1.5-6.4-1.4-7.4-4z"/><circle cx="12" cy="10.6" r="2" fill="#d4202f"/><circle cx="9.7" cy="8.7" r="1.65" fill="#d4202f"/><circle cx="14.3" cy="8.7" r="1.65" fill="#d4202f"/></svg>';
-const ORN = (title = "") => `<svg class="orn" viewBox="0 0 24 24" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title><rect x="9.6" y="1.6" width="4.8" height="3.4" rx="1" fill="#d29a00"/><circle cx="12" cy="14" r="8.4" fill="#c8102e"/><path d="M4.4 12.4c4.9 1.8 10.3 1.8 15.2 0" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" fill="none"/><path d="M4.9 16.6c4.6 1.5 9.6 1.5 14.2 0" stroke="#fff" stroke-opacity=".35" stroke-width="1.1" fill="none"/><circle cx="8.7" cy="10.6" r="1.7" fill="#fff" fill-opacity=".38"/></svg>`;
+const [,root,slug,section] = location.pathname.split("/");
+// The schedule and each tournament's own page are part of the main site (index.html, renderTours): here it's its rules, clock and console.
+const SERIES = root === "tournaments", EVENT = SERIES ? slug : "", BASE = "/" + root + (SERIES && EVENT ? "/" + EVENT : "");
+if (SERIES) document.body.classList.add("series");
+const HOLLY = SERIES ? '' : '<svg class="holly" viewBox="0 0 24 24" aria-hidden="true"><path fill="#1e8a4c" d="M12 13.2c-1.4-3.4-4.9-5-8.9-4.6 1 1.2.8 2.6 0 3.6 1.4-.2 2.6.6 3 2-1.3.6-1.8 1.8-1.5 3 3-1.5 6.4-1.4 7.4-4z"/><path fill="#167a40" d="M12 13.2c1.4-3.4 4.9-5 8.9-4.6-1 1.2-.8 2.6 0 3.6-1.4-.2-2.6.6-3 2 1.3.6 1.8 1.8 1.5 3-3-1.5-6.4-1.4-7.4-4z"/><circle cx="12" cy="10.6" r="2" fill="#d4202f"/><circle cx="9.7" cy="8.7" r="1.65" fill="#d4202f"/><circle cx="14.3" cy="8.7" r="1.65" fill="#d4202f"/></svg>';
+const ORN = (title = "") => SERIES ? `<svg class="orn" viewBox="0 0 24 24" fill="currentColor" aria-label="${esc(title)}">${spade}</svg>` : `<svg class="orn" viewBox="0 0 24 24" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title><rect x="9.6" y="1.6" width="4.8" height="3.4" rx="1" fill="#d29a00"/><circle cx="12" cy="14" r="8.4" fill="#c8102e"/><path d="M4.4 12.4c4.9 1.8 10.3 1.8 15.2 0" stroke="#fff" stroke-opacity=".6" stroke-width="1.3" fill="none"/><path d="M4.9 16.6c4.6 1.5 9.6 1.5 14.2 0" stroke="#fff" stroke-opacity=".35" stroke-width="1.1" fill="none"/><circle cx="8.7" cy="10.6" r="1.7" fill="#fff" fill-opacity=".38"/></svg>`;
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const LV = (sb, bb, ante = 0) => ({ sb, bb, ante, min: 20 }), BRK = (note = "") => ({ brk: true, min: 10, note });
 // the same default as the server's (tournament.js), for Reset on the structure
@@ -378,27 +417,33 @@ const DEFAULT_LEVELS = [
 ];
 
 // Which page: /christmas, /christmas/rules, /christmas/clock or /christmas/run (and its tabs, /christmas/run/tables).
-const SUB = location.pathname.replace(/^.*?christmas\/?/, "").replace(/\/.*$/, "");
+const SUB = SERIES ? section || "" : slug || "";
 // An admin's key from the main site (Admin on there): sent along, so admins direct the tournament without signing in again.
 let pin = null;
 try { const k = localStorage.getItem("lb.pin2"); if (k && localStorage.getItem("lb.editing") !== "0") pin = k; } catch {}
 let S = null, skew = 0, loadErr = "";
 const now = () => Date.now() + skew;
 
-async function api(path, body) {
+async function api(path, body, id = EVENT) {
+  if (body !== undefined) requestVersion++;
   const h = { "content-type": "application/json" };
   if (pin) h["x-pin"] = pin;
   const t0 = Date.now();
-  const r = await fetch("/api/t" + (path ? "/" + path : ""), body === undefined ? { headers: h, cache: "no-store" } : { method: "POST", headers: h, body: JSON.stringify(body) });
+  const r = await fetch("/api/t" + (path ? "/" + path : "") + (SERIES ? "?event="+id : ""), body === undefined ? { headers: h, cache: "no-store" } : { method: "POST", headers: h, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "Something went wrong. Try again" }));
   if (!r.ok) throw Object.assign(new Error(j.error || "Something went wrong. Try again"), { status: r.status });
   if (j.now) skew = j.now - (t0 + Date.now()) / 2;
   return j;
 }
-let sig = "";
+let sig = "", requestVersion = 0;
 async function load(force = false) {
+  const version = ++requestVersion;
   let j;
-  try { j = await api(); loadErr = ""; } catch (e) { loadErr = e.message; if (!S) renderError(); return; }
+  try {
+    j = await api();
+    if (version !== requestVersion) return;
+    loadErr = "";
+  } catch (e) { loadErr = e.message; if (!S) renderError(); return; }
   S = j;
   // a poll that brings nothing new redraws nothing (the clocks tick on their own, every quarter second)
   const k = JSON.stringify({ ...j, now: 0 });
@@ -458,6 +503,7 @@ const anteLine = (l) => (l.ante ? `Ante ${n(l.ante)}` : "No ante");
 // ---------- sheets ----------
 let sheetFor = null;
 function openSheet(html, after) {
+  $("sheet").oninput = $("sheet").onclick = null;
   $("sheet").innerHTML = html;
   $("modal").classList.add("open");
   document.documentElement.style.overflow = "hidden";
@@ -475,6 +521,73 @@ function twice(btn, label, fn) {
     setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.innerHTML = was; btn.classList.remove("sure"); } }, 4000);
   };
 }
+
+// The same for a clock button while it's being played: a level can't be put back as it was.
+function sure(b) {
+  if (!S.t.started || b.dataset.sure) return true;
+  const was = b.innerHTML; b.dataset.sure = "1"; b.textContent = "Sure?"; b.classList.add("sure");
+  setTimeout(() => { delete b.dataset.sure; b.innerHTML = was; b.classList.remove("sure"); }, 3000);
+  return false;
+}
+
+// Series pages share one account and each event has its own address, roster and clock.
+const loginUrl = () => "/?returnTo=" + encodeURIComponent(location.pathname);
+const dated = d => d ? dayShort(d) + ", " + d.slice(0,4) : "Date TBA";
+const spade = '<path d="M12 1C9 6 2 9 2 14a5 5 0 0 0 9 3c0 2-1 4-3 6h8c-2-2-3-4-3-6a5 5 0 0 0 9-3c0-5-7-8-10-13Z"/>';
+function offset(T, delta) {
+  const [h,m] = T.start.split(":").map(Number), t = (1440+h*60+m+delta)%1440;
+  return t === 0 ? "midnight" : fmtTime(Math.floor(t/60)+":"+t%60);
+}
+const duration = T => T.levels.reduce((a,l) => a+l.min,0);
+function nightPlan(T) {
+  const L = T.levels, tables = Math.ceil(T.cap/T.seats), end = duration(T);
+  let elapsed=0;
+  return `<h3>How it works</h3><div class="plan">
+    <div><strong>${offset(T,-15)}</strong><p><b>Check in.</b> Pay ${money(T.buyin)} at the door. ${T.late ? "Late entry through level "+T.late+"." : "Unclaimed seats go to the waitlist before the deal."}</p></div>
+    <div><strong>${fmtTime(T.start)}</strong><p><b>First hand.</b> No-limit Hold’em, ${n(T.stack)} chips each. One entry, no rebuys. ${L[0].min}-minute levels${!breakEvery(L) && !anteFrom(L) ? ", no breaks or antes" : ""}.</p></div>
+    <div><strong>Tables</strong><p>Random seats${tables ? " at up to "+tables+(tables === 1 ? " table" : " tables")+" of "+T.seats : ""}. Deal in rotation. When tables differ by two, the next big blind moves from the larger table. Redraw at ${T.seats} left.</p></div>
+    <div><strong>${offset(T,end-5)}</strong><p><b>Last hand</b> if still playing. Finish by ${offset(T,end)}. If several players remain, count stacks and split the remaining prizes by ICM.</p></div>
+  </div>
+  <details id="blinds"><summary>Blind schedule</summary>
+    <table class="struct"><thead><tr><th>Level</th><th>Start</th><th>Blinds</th><th>${anteFrom(L) ? "Ante" : "Length"}</th></tr></thead><tbody>
+    ${L.map((l,i) => {
+      const start = offset(T,elapsed); elapsed+=l.min;
+      return `<tr><td>${l.brk ? "–" : levelNo(L,i)}</td><td>${start}</td><td>${l.brk ? "Break" : blinds(l)}</td><td>${anteFrom(L) ? n(l.ante||0) : l.min+" min"}</td></tr>`;
+    }).join("")}</tbody></table>
+  </details>
+  <details id="host"><summary>Host checklist</summary>
+    <p class="fine">Set out two decks and a button per table. Put the <a class="link" href="${BASE}/clock">shared clock</a> on a screen and pick one director.</p>
+    <p class="fine">Each stack · ${T.chips.filter(x=>x.n).map(x=>x.n+" × "+n(x.v)).join(", ")}.${T.cap ? " For "+T.cap+" players, bring "+T.chips.filter(x=>x.n).map(x=>n(x.n*T.cap)+" "+esc(x.c)).join(", ")+"." : ""}</p>
+    <p class="fine">Mark payments in Players. Remove no-shows before seating the next person in line. Draw seats in Tables, then start the clock. Log busts as they happen, smallest starting stack first for a double knockout. Keep the clock running during the redraw.</p>
+    <p class="fine">The last elimination posts results automatically. ICM estimates each player’s share from their stack and the prizes still in play. For a timed finish, use Split by chips under Players. Pay out the amounts shown.</p>
+  </details>`;
+}
+function prizeLine(T) {
+  const preview = !T.started, field = preview ? T.cap || 16 : S.counts.field, P = preview ? S.preview : S.payouts;
+  if (!P.length) return "";
+  return `<h3>${money(field*T.buyin)} prize pool <small>${preview ? "If " : ""}${field} ${preview ? "play" : "players"}</small></h3>
+    <div class="prizes">${P.map(p=>`<span>${ordinal(p.place)}<b>${money(p.cents)}</b></span>`).join("")}</div>
+    ${preview ? '<p class="fine">All buy-ins go to the pot. Payouts adjust to the number who pay.</p>' : ""}`;
+}
+function splitSheet() {
+  const ps = S.entries.filter(e=>e.st==="in" && e.paid && !e.bust);
+  const total = S.counts.paid*S.t.stack;
+  openSheet(`<h2>Split by chips</h2><p class="sub">Enter each remaining stack after the last hand. The chip leader takes first. ICM splits the unpaid prizes.</p>
+    ${ps.map(e=>`<label class="toolrow">${esc(e.name)}<input class="field sm" inputmode="numeric" data-stack="${e.id}"></label>`).join("")}
+    <p class="fine" id="counted"></p><button id="split" class="primary" disabled>Finish and split</button><button id="dismiss" class="link" style="display:block;margin:12px auto 0">Cancel</button>`,sh=>{
+      sh.onclick = null; $("dismiss").onclick=closeSheet;
+      const stacks = {};
+      const count = () => {
+        sh.querySelectorAll("[data-stack]").forEach(x=>stacks[x.dataset.stack]=Number(x.value.replace(/\D/g,"")));
+        const values = Object.values(stacks), sum = values.reduce((a,b)=>a+b,0);
+        $("counted").textContent=n(sum)+" of "+n(total)+" chips"+(sum === total ? "" : " · "+n(Math.abs(total-sum))+(sum < total ? " missing" : " too many"));
+        $("split").disabled = sum!==total || values.some(x=>!Number.isInteger(x) || x<=0);
+      };
+      sh.oninput=count; count();
+      twice($("split"),"Post final results?",async()=>{ if(await act("chop",{stacks})) closeSheet(); });
+  });
+}
+
 
 function render() {
   if (!S) return;
@@ -544,7 +657,7 @@ function regHTML() {
     <div class="links"><button class="link" id="resend" type="button">Send a new code</button><button class="link" id="other" type="button">Use a different email</button></div></div>`;
   if (me?.st === "out" && !seeMine) return `<div class="card"><h2>You withdrew</h2><p class="sub">${esc(me.name)}${me.email ? ` · ${esc(me.email)}` : ""}</p>
     ${S.regOpen ? '<button class="primary" id="again">Register again</button>' : '<p class="sub">Registration is closed now.</p>'}
-    <div class="links"><button class="link" id="forget" type="button">Not you?</button></div></div>`;
+    ${SERIES ? "" : '<div class="links"><button class="link" id="forget" type="button">Not you?</button></div>'}</div>`;
   const known = regStep === "known";
   if (!S.regOpen && !known) {
     const late = T.started && S.lateOpen;
@@ -583,25 +696,25 @@ function mineHTML(me) {
     ${mid}${note ? `<p class="sub" style="margin:10px 0 0">${esc(note)}</p>` : ""}
     ${T.date && !T.started && !wait ? `<div class="cal"><a class="secondary" href="${calLink(T)}" target="_blank" rel="noopener">Google Calendar</a><button class="secondary" id="ics" type="button">Apple / Outlook</button></div>` : ""}
     ${canLeave ? `<button class="secondary danger" id="leave" type="button" style="margin-top:10px">Can't make it</button>` : ""}
-    <div class="links"><button class="link" id="forget" type="button">Not you?</button></div></div>`;
+    ${SERIES ? "" : '<div class="links"><button class="link" id="forget" type="button">Not you?</button></div>'}</div>`;
 }
 
 function calLink(T) {
   const [h, m] = T.start.split(":").map(Number), d = T.date.replace(/-/g, "");
-  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h + 5, m));
-  const e = end.toISOString().slice(0, 10).replace(/-/g, "") + "T" + String(end.getUTCHours()).padStart(2, "0") + String(m).padStart(2, "0") + "00";
+  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h, m + (SERIES ? duration(T) : 300)));
+  const e = end.toISOString().slice(0, 10).replace(/-/g, "") + "T" + String(end.getUTCHours()).padStart(2, "0") + String(end.getUTCMinutes()).padStart(2, "0") + "00";
   return "https://calendar.google.com/calendar/render?" + new URLSearchParams({ action: "TEMPLATE", text: `${SITE_NAME} ${T.name}`,
     dates: `${d}T${String(h).padStart(2, "0")}${String(m).padStart(2, "0")}00/${e}`, ctz: SITE_TZ,
-    details: `${money(T.buyin)} at the door. Rules: ${ORIGIN}/christmas/rules`, ...(T.place ? { location: T.place } : {}) });
+    details: `${money(T.buyin)} at the door. Rules: ${ORIGIN}${BASE}/rules`, ...(T.place ? { location: T.place } : {}) });
 }
 function icsFile(T) {
   const [h, m] = T.start.split(":").map(Number), d = T.date.replace(/-/g, ""), p = (x) => String(x).padStart(2, "0");
-  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h + 5, m));
+  const end = new Date(Date.UTC(+T.date.slice(0, 4), +T.date.slice(5, 7) - 1, +T.date.slice(8), h, m + (SERIES ? duration(T) : 300)));
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${SITE_NAME.replace(/[,;/]/g, " ")}//Tournament//EN`, "BEGIN:VEVENT", `UID:${T.id}@${HOST}`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`, `DTSTART;TZID=${SITE_TZ}:${d}T${p(h)}${p(m)}00`,
-    `DTEND;TZID=${SITE_TZ}:${end.toISOString().slice(0, 10).replace(/-/g, "")}T${p(end.getUTCHours())}${p(m)}00`,
+    `DTEND;TZID=${SITE_TZ}:${end.toISOString().slice(0, 10).replace(/-/g, "")}T${p(end.getUTCHours())}${p(end.getUTCMinutes())}00`,
     `SUMMARY:${`${SITE_NAME} ${T.name}`.replace(/[,;]/g, " ")}`, ...(T.place ? [`LOCATION:${T.place.replace(/[,;]/g, " ")}`] : []),
-    `DESCRIPTION:${money(T.buyin)} at the door. ${ORIGIN}/christmas`, `URL:${ORIGIN}/christmas`, "END:VEVENT", "END:VCALENDAR"];
+    `DESCRIPTION:${money(T.buyin)} at the door. ${ORIGIN}${BASE}`, `URL:${ORIGIN}${BASE}`, "END:VEVENT", "END:VCALENDAR"];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
   a.download = `${SITE_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "poker"}-${T.id}.ics`;
@@ -652,7 +765,7 @@ function wireReg() {
   if ($("join")) $("join").onclick = async () => {
     regBusy = true; regErr = ""; rerenderReg();
     try {
-      S = await api("join", {});
+      S = await api("join", {}); sig = "";
       track("t_registered", { join: true });
       regErr = ""; seeMine = false; regBusy = false;
       renderMain();
@@ -666,7 +779,7 @@ function wireReg() {
   if ($("forget")) $("forget").onclick = async () => { try { S = await api("forget", {}); regStep = "form"; regEmail = ""; regName = ""; seeMine = false; renderMain(); } catch (x) { toast(x.message, true); } };
   if ($("ics")) $("ics").onclick = () => icsFile(S.t);
   if ($("leave")) twice($("leave"), "Withdraw from the tournament?", async () => {
-    try { S = await api("leave", {}); renderMain(); toast("You've withdrawn"); track("t_withdrew"); } catch (x) { toast(x.message, true); }
+    try { S = await api("leave", {}); sig = ""; renderMain(); toast("You've withdrawn"); track("t_withdrew"); } catch (x) { toast(x.message, true); }
   });
   void R;
 }
@@ -722,12 +835,23 @@ function paintLive() {
 
 // ================= official rules =================
 function renderRules() {
+  if (SERIES) {
+    const T = S.t;
+    document.title = "Rules · "+T.name;
+    $("app").innerHTML = `<header><a class="backbtn" href="${BASE}">‹ Tournament</a><a class="lock" href="/rules">House rules</a></header>
+      <h1 class="ttl">${esc(T.name)}</h1>${nightPlan(T)}${prizeLine(T)}
+      <p class="fine">Up to 4 players, winner takes all. From 5–8, pay 70/30. From 9–15, pay 50/30/20. At 16 or more, pay 40/30/20/10. Round prizes and give the difference to first.</p>
+      <h3>At the table</h3>
+      <p class="fine">High card starts on the button. Blinds change on the next hand. If you step away, your hand is folded and your blinds still post. Keep chips visible and act in turn.</p>
+      <p class="fine">Finish hands in progress before a move or redraw. Players keep their chips. For simultaneous busts, the larger stack at the start of the hand finishes higher. The director settles disputes.</p>`;
+    return;
+  }
   const T = S.t, L = T.levels, lvMin = L.find((l) => !l.brk)?.min || 20, af = anteFrom(L), be = breakEvery(L), brkMin = L.find((l) => l.brk)?.min || 10;
   document.title = `Official rules · ${T.name} · ${SITE_NAME}`;
   const chips = (T.chips || []).filter((x) => x.n > 0);
   const paySizes = [8, 16, 24, 32, 40];
   $("app").innerHTML = `
-  <header><a class="backbtn" href="/christmas">‹ Tournament</a><span class="hbtns"><a class="lock" href="/rules">House rules</a></span></header>
+  <header><a class="backbtn" href="${BASE}">‹ Tournament</a><span class="hbtns"><a class="lock" href="/rules">House rules</a></span></header>
   <div class="rules">
   <div class="eyebrow">${HOLLY}${esc(SITE_NAME)} · ${esc(T.name)}</div>
   <h2 class="big">Official rules</h2>
@@ -839,7 +963,7 @@ function renderClock() {
       <div class="cktop"><span class="ckname">${HOLLY}<span id="ckname"></span></span><span id="cktopr"></span></div>
       <div class="ckbody"><div class="ckmain" id="ckmain"></div><div class="ckside" id="ckside"></div></div>
       <div><div class="ckstats" id="ckstats"></div><div class="ckctl" id="ckctl"></div></div>`;
-    snow();
+    if (!SERIES) snow();
     wake();
     document.addEventListener("mousemove", unidle); document.addEventListener("touchstart", unidle, { passive: true });
     document.addEventListener("keydown", clockKeys);
@@ -848,7 +972,10 @@ function renderClock() {
   $("ckname").textContent = S.t.name;
   paintClock(true);
 }
-function unidle() {
+// A tap that only wakes a faded screen mustn't press the button it lands on.
+let wokeAt = 0;
+function unidle(e) {
+  if (e?.type === "touchstart" && $("ckctl")?.classList.contains("idle")) wokeAt = Date.now();
   document.body.classList.remove("idle"); $("ckctl")?.classList.remove("idle");
   clearTimeout(idleT); idleT = setTimeout(() => { if (!$("modal").classList.contains("open")) { document.body.classList.add("idle"); $("ckctl")?.classList.add("idle"); } }, 4000);
 }
@@ -857,7 +984,7 @@ function clockKeys(e) {
   const k = e.key.toLowerCase();
   if (k === "f") { e.preventDefault(); fullscreen(); return; }
   if (k === "m") { e.preventDefault(); toggleSound(); return; }
-  if (k === "s") { e.preventDefault(); toggleSnow(); return; }
+  if (!SERIES && k === "s") { e.preventDefault(); toggleSnow(); return; }
   if (!S.role) return;
   const c = clockAt(S.t, now());
   if (k === " ") { e.preventDefault(); act("clock", { act: c.run ? "pause" : "start" }); }
@@ -888,15 +1015,16 @@ function paintClock(full = false) {
   let main = "", side = "";
   if (phase === "pre") {
     const seats = (S.entries || []).filter((e) => e.st === "in" && e.tb && !e.bust).sort((a, b) => a.name.localeCompare(b.name));
-    main = `<div class="ckpre"><div class="cklevel">${T.date ? dayLong(T.date) : "Christmas Tournament"}</div>
+    main = `<div class="ckpre"><div class="cklevel">${T.date ? dayLong(T.date) : SERIES ? "Date TBA" : esc(T.name)}</div>
       <div class="ckbig">${T.drawn ? "Find your seat" : T.date ? `Starts at ${fmtTime(T.start)}` : "Shuffle up and deal"}</div>
       <div class="ckwhen">${C.in} registered${C.paid ? ` · ${C.paid} checked in` : ""} · First level ${blinds(L[0])}, ${L[0].min} minutes</div>
       ${seats.length ? `<div class="seats">${seats.map((e) => `<div><b>${esc(e.name)}</b><span>Table ${e.tb} · Seat ${e.seat}</span></div>`).join("")}</div>` : ""}</div>`;
   } else if (phase === "ended") {
-    main = `<div class="ckwin">${ORN("Champion")}<div class="cklevel" style="margin-top:2vh">Champion</div><div class="ckbig">${S.champ ? esc(S.champ.name) : "Merry Christmas"}</div>
+    main = `<div class="ckwin">${ORN("Champion")}<div class="cklevel" style="margin-top:2vh">Champion</div><div class="ckbig">${S.champ ? esc(S.champ.name) : SERIES ? "Tournament complete" : "Merry Christmas"}</div>
       <div class="cknext">${field} players · ${money(field * T.buyin)} prize pool</div></div>`;
   } else {
     const nx = nextPlay(L, c.i), tb = toBreak(L, c), last = c.run && c.left <= 60e3 && !l.brk, pct = Math.max(0, Math.min(100, (c.left / (l.min * 60e3)) * 100));
+    if (SERIES && c.i===L.length-1 && c.left<=300000) $("cktopr").textContent = c.left ? "Last hand · Finish and count chips" : "Time up · Count chips";
     main = `<div class="cklevel${l.brk ? " brk" : ""}">${lvLabel(L, c.i)}${c.run ? "" : '<span class="ckpaused">Paused</span>'}</div>
       <div class="cktime${c.run ? (last ? " last" : "") : " paused"}" id="cktime">${mmss(c.left)}</div>
       <div class="ckbar${l.brk ? " brk" : last ? " last" : ""}"><i id="ckbar" style="width:${pct}%"></i></div>
@@ -917,17 +1045,19 @@ function paintClock(full = false) {
     $("ckside").innerHTML = side;
     $("ckstats").innerHTML = stats.map(([b, s]) => `<div class="ckstat"><b>${b}</b><span>${s}</span></div>`).join("");
     const ctl = [`<button data-k="sound" class="${soundOn ? "on" : ""}">${soundOn ? "Sound on" : "Sound off"}</button>`, `<button data-k="snow" class="${snowOn ? "on" : ""}">Snow</button>`, `<button data-k="full">Full screen</button>`];
+    if (SERIES) ctl.splice(1,1);
     if (S.role && phase !== "ended") ctl.unshift(`<button data-k="prev" aria-label="Previous level">‹ Level</button>`, `<button data-k="minus">−1 min</button>`,
       `<button data-k="go" class="go">${c.run ? "Pause" : T.started ? "Resume" : "Start"}</button>`, `<button data-k="plus">+1 min</button>`, `<button data-k="next" aria-label="Next level">Level ›</button>`);
-    if (S.role) ctl.push(`<a href="/christmas/run">Run ›</a>`);
-    else ctl.push(`<a href="/christmas">Tournament ›</a>`);
+    if (S.role) ctl.push(`<a href="${BASE}/run">Run ›</a>`);
+    else ctl.push(`<a href="${BASE}">Tournament ›</a>`);
     $("ckctl").innerHTML = ctl.join("");
     $("ckctl").onclick = (e) => {
+      if (Date.now() - wokeAt < 600) return e.preventDefault();
       const b = e.target.closest("button[data-k]"); if (!b) return;
       const k = b.dataset.k, cc = clockAt(S.t, now());
       if (k === "sound") toggleSound(); else if (k === "snow") toggleSnow(); else if (k === "full") fullscreen();
       else if (k === "go") act("clock", { act: cc.run ? "pause" : "start" });
-      else if (k === "prev") act("clock", { act: "prev" }); else if (k === "next") act("clock", { act: "next" });
+      else if (k === "prev" || k === "next") { if (sure(b)) act("clock", { act: k }); }
       else if (k === "minus") act("clock", { act: "adjust", ms: -60e3 }); else if (k === "plus") act("clock", { act: "adjust", ms: 60e3 });
     };
   } else {
@@ -990,7 +1120,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Each tab has its own address, /christmas/run/tables (tournament.js has the same list); /christmas/run is Players.
 // They used to be /christmas/run#tables: those links still open the right tab, and turn into the real address.
 const TABS = [["players", "Players"], ["tables", "Tables"], ["clock", "Clock"], ["setup", "Setup"]];
-const tabUrl = (k) => "/christmas/run/" + k;
+const tabUrl = (k) => BASE + "/run/" + k;
 function tabHere() {
   const known = (k) => TABS.some(([t]) => t === k), old = location.hash.slice(1);
   if (SUB === "run" && known(old)) history.replaceState(null, "", tabUrl(old));
@@ -998,7 +1128,7 @@ function tabHere() {
   return known(k) ? k : "players";
 }
 let tab = tabHere();
-let pfilter = "all", pquery = "", draft = null, dirty = false, setupDraft = null;
+let pfilter = "", pquery = "", draft = null, dirty = false, setupDraft = null;
 function showTab(k) { if (k === tab) return; tab = k; document.activeElement?.blur?.(); if (S) renderRun(); } // (a field in use holds off a redraw)
 if (SUB === "run") addEventListener("popstate", () => showTab(tabHere()));
 // a tap changes tabs without loading the page again; a click for a new tab or window is the browser's
@@ -1013,9 +1143,9 @@ function renderRun() {
   if (!S.role) {
     let hasKey = false;
     try { hasKey = !!localStorage.getItem("lb.pin2"); } catch {}
-    $("app").innerHTML = `<header><a class="backbtn" href="/christmas">‹ Tournament</a></header><div class="gate"><h2>For the tournament directors</h2>
+    $("app").innerHTML = `<header><a class="backbtn" href="${BASE}">‹ Tournament</a></header><div class="gate"><h2>For the tournament directors</h2>
       <p>${hasKey ? "Admin is off on this device." : S.signed ? "Your account isn't on the director list. An admin can add you under Setup." : `Sign in to ${esc(HOST)} with a director's account, or turn Admin on.`}</p>
-      ${hasKey ? '<button class="primary" id="adminon">Turn Admin on</button>' : `<a class="primary" style="display:grid;place-items:center" href="/">Go to ${esc(HOST)}</a>`}</div>`;
+      ${hasKey ? '<button class="primary" id="adminon">Turn Admin on</button>' : `<a class="primary" style="display:grid;place-items:center" href="${SERIES ? loginUrl() : "/"}">Go to ${esc(HOST)}</a>`}</div>`;
     if ($("adminon")) $("adminon").onclick = () => { try { localStorage.setItem("lb.editing", "1"); pin = localStorage.getItem("lb.pin2"); } catch {} load(); };
     return;
   }
@@ -1024,7 +1154,8 @@ function renderRun() {
   if (typing && $("runbody")) { sig = ""; return paintRunClock(); }
   wake();
   $("app").classList.add("wide");
-  $("app").innerHTML = `<header><a class="backbtn" href="/christmas">‹ Tournament</a><span class="hbtns"><a class="lock" href="/christmas/clock" target="_blank">Clock screen ↗</a></span></header>
+  $("app").innerHTML = `<header><a class="backbtn" href="${BASE}">‹ Tournament</a><span class="hbtns"><a class="lock" href="${BASE}/clock" target="_blank">Clock screen ↗</a></span></header>
+    ${SERIES ? `<h2>${esc(S.t.name)}</h2><p class="fine">${dated(S.t.date)} · ${fmtTime(S.t.start)}</p>` : ""}
     <a class="mline" href="${tabUrl("clock")}" data-tab="clock" id="mline"></a>
     <nav class="tabs">${TABS.map(([k, l]) => `<a href="${tabUrl(k)}" class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</a>`).join("")}</nav>
     <div id="runbody"></div>`;
@@ -1035,8 +1166,8 @@ function renderRun() {
 function paintRunClock() {
   const T = S.t, c = clockAt(T, now()), l = T.levels[c.i], m = $("mline");
   if (m) m.innerHTML = T.ended ? `<b>Finished</b><span class="grow">${esc(S.champ?.name || "")} wins</span>`
-    : !T.started ? `<b>Not started</b><span class="grow">${S.counts.in} registered · ${S.counts.paid} paid · ${S.counts.here} here</span><span class="tag">Clock ›</span>`
-    : `<b>${mmss(c.left)}</b><span class="grow">${lvLabel(T.levels, c.i)} · ${l.brk ? "Break" : blinds(l)} · ${S.counts.alive} left</span><span class="tag ${c.run ? "g" : ""}">${c.run ? "Running" : "Paused"}</span>`;
+    : !T.started ? `<b>Not started</b><span class="grow">${S.counts.here} of ${S.counts.in} here</span><span class="tag">Clock ›</span>`
+    : `<b>${mmss(c.left)}</b><span class="grow">${l.brk ? "Break" : `L${levelNo(T.levels, c.i)} · ${blinds(l)}`} · ${S.counts.alive} left</span><span class="tag ${c.run ? "g" : ""}">${c.run ? "Running" : "Paused"}</span>`;
   const mc = $("mclock");
   if (mc) paintMini(mc);
 }
@@ -1052,22 +1183,27 @@ function runPlayers() {
     wait: ["Waitlist", (e) => e.st === "wait"],
     gone: ["Withdrawn", (e) => e.st === "out"],
   };
+  // until the host picks one: everyone, or who's still in once it's going (busts are the job then); a search looks through everyone
   const q = pquery.trim().toLowerCase();
-  const rows = E.filter(F[pfilter][1]).filter((e) => !q || e.name.toLowerCase().includes(q) || (e.email || "").includes(q))
-    .sort((a, b) => (pfilter === "out" ? a.place - b.place : a.name.localeCompare(b.name)));
+  const pf = pfilter || (T.started && !T.ended && !q ? "playing" : "all");
+  const rows = E.filter(F[pf][1]).filter((e) => !q || e.name.toLowerCase().includes(q) || (e.email || "").includes(q))
+    .sort((a, b) => (pf === "out" ? a.place - b.place : pf === "wait" ? a.pos - b.pos : a.name.localeCompare(b.name)));
   const c = S.counts;
   $("runbody").innerHTML = `
     <p class="sub" style="margin-bottom:12px">${c.in} registered${c.wait ? ` · ${c.wait} waitlist` : ""} · <b>${c.paid}</b> paid${T.started ? ` · <b>${c.alive}</b> playing` : ` · ${c.here} here`} · ${money(c.paid * T.buyin)} pool</p>
-    <div class="toolrow"><input class="field sm" id="pq" type="search" placeholder="Search names or emails" value="${esc(pquery)}" autocomplete="off" spellcheck="false">
-      <button class="mini" id="walkin" ${S.lateOpen ? "" : "disabled"}>+ Walk-in</button></div>
-    <div class="chips">${Object.entries(F).filter(([k, [, f]]) => k === "all" || k === pfilter || E.some(f)).map(([k, [l, f]]) => `<button data-f="${k}" class="${pfilter === k ? "on" : ""}">${l}<i>${E.filter(f).length}</i></button>`).join("")}</div>
+    <div class="toolrow"><input class="field sm" id="pq" type="search" placeholder="${SERIES ? 'Search names' : 'Search names or emails'}" value="${esc(pquery)}" autocomplete="off" spellcheck="false">
+      ${S.lateOpen ? '<button class="mini" id="walkin">+ Walk-in</button>' : ""}</div>
+    <div class="chips">${Object.entries(F).filter(([k, [, f]]) => k === "all" || k === pf || E.some(f)).map(([k, [l, f]]) => `<button data-f="${k}" class="${pf === k ? "on" : ""}">${l}<i>${E.filter(f).length}</i></button>`).join("")}</div>
     <ol class="list" id="plist">${rows.map((e) => {
       const st = e.bust ? `<span class="pst">${ordinal(e.place)}</span>` : e.st === "out" ? '<span class="pst">Withdrawn</span>'
         : e.paid && e.here ? (e.tb ? `<span class="pst on">T${e.tb} · S${e.seat}</span>` : '<span class="pst on">Here</span>')
-        : `<button class="mini" data-ck="${e.id}">Check in</button>`;
+        : SERIES && (e.st === "wait" || !S.lateOpen) ? "" : `<button class="mini" data-ck="${e.id}">Check in</button>`;
       const sub = [e.email || (e.walk ? "Walk-in" : ""), e.walk && e.email ? "walk-in" : "", e.st === "wait" ? `waitlist #${e.pos}` : "", e.paid && !e.here ? "paid, not here" : "", !e.paid && e.here ? "here, not paid" : ""].filter(Boolean).join(" · ");
       return `<li class="prow" data-id="${e.id}"><span class="who"><span class="name">${esc(e.name)}</span><span class="delta">${esc(sub)}</span></span>${st}</li>`;
-    }).join("") || `<li class="empty" style="justify-content:center;border:0">${q ? "Nobody by that name" : "Nobody here yet"}</li>`}</ol>`;
+    }).join("") || `<li class="empty" style="justify-content:center;border:0">${q ? "Nobody by that name" : "Nobody here yet"}</li>`}</ol>
+    ${SERIES && T.started ? `<div class="stack" style="margin-top:18px">${S.chopped ? '<button id="undoSplit" class="secondary">Undo split</button>' : !T.ended ? '<button id="finish" class="secondary">Split by chips</button>' : ""}${T.ended ? resultsHTML() : ""}</div>` : ""}`;
+  if ($("finish")) $("finish").onclick = splitSheet;
+  if ($("undoSplit")) twice($("undoSplit"),"Reopen tournament?",()=>act("undoChop"));
   $("pq").oninput = (e) => { pquery = e.target.value; const pos = e.target.selectionStart; runPlayers(); $("pq").focus(); $("pq").setSelectionRange(pos, pos); };
   $("runbody").querySelector(".chips").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { pfilter = b.dataset.f; runPlayers(); } };
   $("plist").onclick = (e) => {
@@ -1076,7 +1212,7 @@ function runPlayers() {
     const row = e.target.closest(".prow");
     if (row) personSheet(row.dataset.id);
   };
-  $("walkin").onclick = walkinSheet;
+  if ($("walkin")) $("walkin").onclick = walkinSheet;
 }
 function personSheet(id) {
   const e = (S.entries || []).find((x) => x.id === id);
@@ -1087,7 +1223,7 @@ function personSheet(id) {
   const at = e.at ? new Date(e.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   openSheet(`<h2>${esc(e.name)}</h2>
     <p class="sub">${[e.email, e.walk ? "walk-in" : at ? `registered ${at}` : "", e.acct && e.acct !== e.name ? `account: ${e.acct}` : "", e.st === "wait" ? `waitlist #${e.pos}` : ""].filter(Boolean).map(esc).join(" · ")}</p>
-    ${out ? "" : `<div class="stack">
+    ${out || (SERIES && (e.st === "wait" || !S.lateOpen)) ? "" : `<div class="stack">
       <div class="seg"><button data-pd="0" class="${e.paid ? "" : "on"}">Not paid</button><button data-pd="1" class="${e.paid ? "on g" : ""}">Paid ${money(T.buyin)}</button></div>
       <div class="seg"><button data-hr="0" class="${e.here ? "" : "on"}">Not here</button><button data-hr="1" class="${e.here ? "on g" : ""}">Here</button></div>
     </div>`}
@@ -1095,8 +1231,8 @@ function personSheet(id) {
       ${others.length ? `<div class="chips">${others.map((t) => `<button data-mv="${t}">Move to Table ${t}</button>`).join("")}</div>` : ""}`
       : e.paid && !out && T.drawn ? `<button class="secondary" id="seatme" style="margin-top:14px">Give them a seat</button>` : ""}
     <div class="stack" style="margin-top:16px">
-      ${e.bust ? `<button class="secondary" id="unbust">Undo bust</button>` : e.paid && e.st === "in" && !out ? `<button class="secondary danger" id="bust">Busted</button>` : ""}
-      ${out ? `<button class="secondary" id="restore">Put them back on the list</button>` : !e.paid ? `<button class="secondary danger" id="remove">Take them off the list</button>` : ""}
+      ${S.chopped ? "" : e.bust ? `<button class="secondary" id="unbust">Undo bust</button>` : e.paid && e.st === "in" && !out ? `<button class="secondary danger" id="bust">Busted</button>` : ""}
+      ${SERIES && !S.lateOpen ? "" : out ? `<button class="secondary" id="restore">Put them back on the list</button>` : !e.paid ? `<button class="secondary danger" id="remove">Take them off the list</button>` : ""}
     </div>
     <button class="link" style="display:block;margin:14px auto 0" id="close">Done</button>`, (sh) => {
     sh.onclick = (ev) => {
@@ -1117,7 +1253,7 @@ function walkinSheet() {
   sheetFor = null;
   openSheet(`<h2>Walk-in</h2><p class="sub">Someone who didn't register online. They're added as paid and here${S.t.drawn ? ", and given a seat" : ""}.</p>
     <form id="wf" class="stack" novalidate><input class="field" id="wname" placeholder="First and last name" autocapitalize="words" autocomplete="off" spellcheck="false">
-    <input class="field" id="wemail" type="email" placeholder="Email (optional)" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <input ${SERIES ? "hidden" : ""} class="field" id="wemail" type="email" placeholder="Email (optional)" autocapitalize="off" autocomplete="off" spellcheck="false">
     <button class="primary">Add them · paid ${money(S.t.buyin)}</button><p class="err" id="werr"></p></form>`, () => {
     $("wname").focus();
     $("wf").onsubmit = async (ev) => {
@@ -1175,10 +1311,10 @@ function moveSheet(from, to) {
 function runClock() {
   const T = S.t;
   if (!dirty || !draft) { draft = structuredClone(T.levels); dirty = false; }
-  $("runbody").innerHTML = `<div class="mclock" id="mclock"></div>
+  $("runbody").innerHTML = `<div class="mclock" id="mclock"></div>${T.ended ? "" : `
     <div class="ctl3"><button data-c="prev">‹ Level</button><button data-c="go" class="go" id="gob"></button><button data-c="next">Level ›</button></div>
     <div class="ctl3"><button data-c="minus">−1 min</button><button data-c="restart">Restart level</button><button data-c="plus">+1 min</button></div>
-    <p class="sub" style="margin-top:12px">On the clock screen: space starts and pauses, ← → change the level, ↑ ↓ add or take a minute, F is full screen, M turns the sound on (a chime and the new blinds read out).</p>
+    <p class="sub" style="margin-top:12px">On the clock screen: space starts and pauses, ← → change the level, ↑ ↓ add or take a minute, F is full screen, M turns the sound on (a chime and the new blinds read out).</p>`}
     <h3>Structure <small><button class="link" id="reset" type="button">Reset to default</button></small></h3>
     <div class="lvlh"><span></span><span>Small</span><span>Big</span><span>Ante</span><span>Min</span><span></span></div>
     <div id="lvls"></div>
@@ -1186,17 +1322,17 @@ function runClock() {
     <button class="primary" id="savel" style="margin-top:12px">Save structure</button>`;
   drawLevels();
   paintMini($("mclock"));
-  $("runbody").querySelector(".ctl3").parentElement.addEventListener("click", (ev) => {
+  $("runbody").addEventListener("click", (ev) => {
     const b = ev.target.closest("button[data-c]"); if (!b) return;
     const k = b.dataset.c, c = clockAt(S.t, now());
     if (k === "go") act("clock", { act: c.run ? "pause" : "start" });
     else if (k === "minus") act("clock", { act: "adjust", ms: -60e3 }); else if (k === "plus") act("clock", { act: "adjust", ms: 60e3 });
-    else act("clock", { act: k });
+    else if (sure(b)) act("clock", { act: k });
   });
   $("addl").onclick = () => { const last = [...draft].reverse().find((l) => !l.brk) || LV(100, 200); const r = (x) => Math.round(x / 100) * 100 || 100;
     draft.push({ sb: r(last.sb * 1.5), bb: r(last.bb * 1.5), ante: last.ante ? r(last.bb * 1.5) : 0, min: last.min }); dirty = true; drawLevels(); };
   $("addb").onclick = () => { draft.push(BRK()); dirty = true; drawLevels(); };
-  twice($("reset"), "Reset? (then Save)", () => { draft = structuredClone(DEFAULT_LEVELS); dirty = true; drawLevels(); });
+  twice($("reset"), "Reset? (then Save)", () => { draft = structuredClone(S.defaults || DEFAULT_LEVELS); dirty = true; drawLevels(); });
   $("savel").onclick = async () => { const keep = draft; dirty = false; const j = await act("set", { levels: keep }); if (j) toast("Structure saved"); else { draft = keep; dirty = true; } };
 }
 function drawLevels() {
@@ -1211,6 +1347,7 @@ function drawLevels() {
 function paintMini(mc) {
   const T = S.t, c = clockAt(T, now()), l = T.levels[c.i], nx = nextPlay(T.levels, c.i);
   mc.className = "mclock" + (c.run ? "" : " paused");
+  if (T.ended) { mc.innerHTML = `<div class="lv"><span>Finished</span><span>${S.counts.field} players</span></div><div class="lb" style="margin-top:6px">${S.champ ? `${esc(S.champ.name)} won` : "Tournament complete"}</div>`; return; }
   mc.innerHTML = `<div class="lv"><span>${T.ended ? "Finished" : lvLabel(T.levels, c.i)}${!T.started ? " · not started" : c.run ? "" : " · Paused"}</span><span>${S.counts.alive} left</span></div>
     <div class="lt">${mmss(c.left)}</div><div class="lb">${l.brk ? `Break${l.note ? ` <span>· ${esc(l.note)}</span>` : ""}` : `${blinds(l)} <span>· ${anteLine(l)}</span>`}</div>
     ${nx >= 0 ? `<div class="lv" style="margin-top:8px"><span>Next ${blinds(T.levels[nx])}</span></div>` : ""}`;
@@ -1222,7 +1359,7 @@ function runSetup() {
   const T = S.t;
   const d = (setupDraft ||= { name: T.name, date: T.date, start: T.start, place: T.place, note: T.note, open: T.open, cap: T.cap, late: T.late,
     buyin: T.buyin, stack: T.stack, seats: T.seats, chips: structuredClone(T.chips), replyTo: S.replyToSet ? S.replyTo : "" });
-  const total = d.chips.reduce((a, x) => a + x.v * x.n, 0), forN = Math.max(S.counts.field, S.counts.in, 1);
+  const total = d.chips.reduce((a, x) => a + x.v * x.n, 0), forN = Math.max(S.counts.field, S.counts.in, SERIES ? d.cap : 1, 1);
   $("runbody").innerHTML = `<form class="form" id="sf" novalidate>
     <h3 style="margin-top:6px">Event</h3>
     <label for="s_name">Name</label><input class="field" id="s_name" value="${esc(d.name)}" maxlength="60">
@@ -1232,26 +1369,33 @@ function runSetup() {
     <label for="s_note">Note on the page</label><textarea class="field" id="s_note" maxlength="400" placeholder="Anything people should know (optional)">${esc(d.note)}</textarea>
     <h3>Registration</h3>
     <div class="seg" id="s_open"><button type="button" data-v="0" class="${d.open ? "" : "on"}">Closed</button><button type="button" data-v="1" class="${d.open ? "on g" : ""}">Open</button></div>
-    <p class="help">${d.date ? "" : "Set the date before you open it. "}Online registration closes on its own when late registration does.</p>
+    <p class="help">${SERIES ? "Use 0 for no late entry. Leave the date blank for TBA." : "Online registration closes when late registration does."}</p>
     <div class="row2" style="margin-top:14px"><div><label for="s_cap">Cap (0 for none)</label><input class="field" id="s_cap" inputmode="numeric" value="${d.cap}"></div>
       <div><label for="s_late">Late reg through level</label><input class="field" id="s_late" inputmode="numeric" value="${d.late}"></div></div>
     <h3>Game</h3>
+    ${T.started ? '<p class="help" style="margin:0 0 10px">Locked once the clock starts.</p>' : ""}
     <div class="row2"><div><label for="s_buyin">Buy-in ($)</label><input class="field" id="s_buyin" inputmode="decimal" value="${d.buyin / 100}" ${T.started ? "disabled" : ""}></div>
       <div><label for="s_stack">Starting stack</label><input class="field" id="s_stack" inputmode="numeric" value="${d.stack}" ${T.started ? "disabled" : ""}></div></div>
     <label for="s_seats">Seats a table</label><input class="field" id="s_seats" inputmode="numeric" value="${d.seats}" ${T.started ? "disabled" : ""}>
     <label>Chips in a starting stack <span style="font-weight:500">(color, value, how many)</span></label>
     <div id="s_chips">${d.chips.map((x, i) => `<div class="crow" data-i="${i}"><input class="field" data-k="c" value="${esc(x.c)}" aria-label="Color"><input class="field" data-k="v" inputmode="numeric" value="${x.v}" aria-label="Value"><input class="field" data-k="n" inputmode="numeric" value="${x.n}" aria-label="How many"><button type="button" class="x" data-x="${i}" aria-label="Remove">×</button></div>`).join("")}</div>
     <button type="button" class="link" id="s_addchip">+ Color</button>
-    <p class="help ${total === d.stack ? "" : "bad"}" id="s_total">${chipHelp(d, total, forN)}</p>
-    <h3>Email</h3>
+    <p class="help ${total === d.stack ? "" : "bad"}" id="s_total">${esc(chipHelp(d, total, forN))}</p>
+    <div ${SERIES ? "hidden" : ""}><h3>Email</h3>
     <label for="s_reply" ${S.mail ? "" : "hidden"}>Replies go to</label><input class="field" id="s_reply" ${S.mail ? "" : "hidden"} type="email" value="${esc(d.replyTo)}" placeholder="${esc(S.replyTo || "you@example.com")}" autocapitalize="off" spellcheck="false">
     <p class="help">${S.mail ? `Codes, confirmations and the morning-of reminder come from ${esc(S.from || "the site")}.` : "Email isn't set up on this site, so people register signed in to the site (see the README to turn email on)."}${S.replyTo && !S.replyToSet ? ` Replies go to ${esc(S.replyTo)} unless you set another address.` : ""}</p>
-    <button class="primary" style="margin-top:18px">Save</button><p class="err" id="s_err"></p>
+    </div><button class="primary" style="margin-top:18px">Save</button><p class="err" id="s_err"></p>
   </form>
   ${S.mail ? '<div class="row2" style="margin-top:10px"><button class="secondary" id="s_test">Send a test email</button><button class="secondary" id="s_mail">Email everyone…</button></div>' : ""}
   ${S.role === "admin" ? `<h3>Directors</h3><p class="sub" style="margin-bottom:6px">Site admins direct it already. These accounts can too, signed in.</p>
     <div class="dirs">${S.directors.map((x, i) => `<span>${esc(x)}<button data-dx="${i}" aria-label="Remove ${esc(x)}">×</button></span>`).join("") || '<span class="muted" style="background:none;padding-left:0">Nobody yet</span>'}</div>
     <form id="df" class="toolrow" style="margin-top:10px" novalidate><input class="field sm" id="dname" list="accts" placeholder="Their account's name" autocomplete="off" spellcheck="false"><datalist id="accts"></datalist><button class="mini">Add</button></form>` : ""}`;
+  if (SERIES && !T.started) {
+    $("runbody").insertAdjacentHTML("beforeend",`<button class="secondary danger" style="margin-top:24px" id="cancelEvent">${S.cancelled?"Restore":"Cancel"} tournament</button>`);
+    twice($("cancelEvent"), S.cancelled ? "Restore this event?" : "Cancel and hide this event?", async()=>{
+      if (await act("cancel",{cancel:!S.cancelled})) location.assign("/tournaments");
+    });
+  }
   const f = $("sf");
   const sync = () => {
     d.name = $("s_name").value; d.date = $("s_date").value; d.start = $("s_start").value || "19:00"; d.place = $("s_place").value; d.note = $("s_note").value;
@@ -1269,7 +1413,7 @@ function runSetup() {
   $("s_addchip").onclick = () => { sync(); d.chips.push({ c: "blue", v: 1000, n: 0 }); runSetup(); };
   f.onsubmit = async (e) => {
     e.preventDefault(); sync(); $("s_err").textContent = "";
-    if (d.open && !d.date) { $("s_err").textContent = "Set the date before you open registration"; return; }
+    if (!SERIES && d.open && !d.date) { $("s_err").textContent = "Set the date before you open registration"; return; }
     const body = { name: d.name, date: d.date, start: d.start, place: d.place, note: d.note, open: d.open, cap: d.cap, late: d.late, chips: d.chips.filter((x) => x.c && x.v), replyTo: d.replyTo,
       ...(T.started ? {} : { buyin: d.buyin, stack: d.stack, seats: d.seats }) };
     try { S = await api("run", { op: "set", ...body }); setupDraft = null; toast("Saved"); render(); } catch (x) { $("s_err").textContent = x.message; }
@@ -1310,12 +1454,12 @@ function mailSheet() {
 // ---------- start ----------
 load();
 // keep up with the room: the clock and the console every 4 seconds, the page every 15
-setInterval(() => { if (!document.hidden) load(); }, SUB === "clock" || SUB === "run" ? 4000 : 15000);
+setInterval(() => { if (!document.hidden && !regBusy && !$("modal").classList.contains("open")) load(); }, SUB === "clock" || SUB === "run" ? 4000 : 15000);
 setInterval(() => {
   if (!S) return;
   if (SUB === "clock") paintClock();
   else if (SUB === "run") paintRunClock();
-  else if (!SUB && S.t.started && !S.t.ended) paintLive();
+  else if (!SUB && S.t?.started && !S.t.ended) paintLive();
 }, 250);
 </script>
 </body>
