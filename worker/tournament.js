@@ -859,7 +859,7 @@ export async function tourneyPage(req, env, html, site) {
   return rw
     .on("title", { element: (el) => el.setInnerContent(title) })
     .on('meta[property="og:url"]', { element: (el) => el.setAttribute("content", origin + path) })
-    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/${series ? "tournament" : "preview"}.png`) })
+    .on('meta[property="og:image"]', { element: (el) => el.setAttribute("content", `${origin}/${/^first blood\b/i.test(m.name) ? "first-blood" : series ? "tournament" : "preview"}.png`) })
     .on('meta[property="og:title"]', { element: (el) => el.setAttribute("content", title) })
     .on('meta[property="og:description"], meta[name="description"]', { element: (el) => el.setAttribute("content", desc) })
     .transform(out);
