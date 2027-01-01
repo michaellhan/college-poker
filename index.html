@@ -1633,7 +1633,7 @@ const readRoute = () => {
   if (pid === "game" && SITE.blitz) { pid = "blitz"; history.replaceState(history.state, "", BASE + "blitz"); } // what the Blitz tab was briefly called
   const qs = new URLSearchParams(location.search);
   const tour = SITE.tournaments && /^tournaments(?:\/([a-z0-9-]+))?\/?$/.exec(pid || ""), tab = Object.keys(TABS).find((k) => TABS[k] && TABS[k] === pid);
-  tpast = !!tour && tour[1] === "results"; tid = (tour && !tpast && tour[1]) || null;
+  tpast = !!tour && tour[1] === "results"; tid = (tour && !tpast && (tour[1] === "first-blood" ? "freezeout" : tour[1])) || null;
   if (tour) { view = "tour"; pid = null; }
   else if (tab) { view = tab; pid = null; wantNight = tab === "nights" ? qs.get("night") : null; wantRec = tab === "stats" ? qs.get("r") : null; if (tab === "stats") statS = qs.get("s") || ""; if (tab === "all") season = qs.get("s") || ""; }
   else if (!pid) view = "games";
@@ -4295,7 +4295,7 @@ function tourneyLine() {
 // ones that are over, and /tournaments/<id> its own page (tid). They show signed out too, with no names (the group chat gets these links).
 // Its rules, clock and the host's console are pages of their own (tournament.html).
 let tdet = null, tdetErr = "", tskew = 0, tBusy = ""; // tdet: the tournament on its own page, as the server sends it; tBusy: the one you're signing up for right now
-const tUrl = (id) => `${BASE}tournaments/${id}`;
+const tUrl = (id) => `${BASE}tournaments/${id === "freezeout" ? "first-blood" : id}`; // what it's saved as, and its address
 const tourList = () => tourney?.events || [];
 // (one whose night went by without being started is only the host's to run, move or cancel)
 const tUp = () => tourList().filter((t) => !t.cancelled && !t.ended && (t.started || !t.date || t.date >= gameToday() || (pin && tourney.admin))), tPast = () => tourList().filter((t) => t.ended).sort((a, b) => b.ended - a.ended);

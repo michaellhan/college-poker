@@ -51,9 +51,10 @@ import { DurableObject } from "cloudflare:workers";
 
 export const TOURNEY_PAGE = /^christmas(\/(rules|clock|run(\/(players|tables|clock|setup))?))?\/?$/;
 // Account-only series. The legacy event and its email tokens stay in their original object.
-export const SERIES_PAGE = /^tournaments(?:\/(?:results|(?:freezeout|t-[a-f0-9]{12})(?:\/(?:rules|clock|run(?:\/(?:players|tables|clock|setup))?))?))?\/?$/;
+// The first one is saved as "freezeout" but its address is /tournaments/first-blood (FIRST_SLUG; index.html and tournament.html know it too). The old one redirects.
+export const SERIES_PAGE = /^tournaments(?:\/(?:results|(?:first-blood|freezeout|t-[a-f0-9]{12})(?:\/(?:rules|clock|run(?:\/(?:players|tables|clock|setup))?))?))?\/?$/;
 // The schedule, the past ones and each tournament's own page are part of the main page (index.html); rules, clock and run are tournament.html.
-export const SERIES_MAIN = /^tournaments(?:\/(?:results|freezeout|t-[a-f0-9]{12}))?\/?$/;
+export const SERIES_MAIN = /^tournaments(?:\/(?:results|first-blood|freezeout|t-[a-f0-9]{12}))?\/?$/;
 const REG_COOKIE = "tp_reg";
 // A school email: any address at the site's emailDomain or one of its subdomains (any address, without one).
 const reDomain = (d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -93,7 +94,7 @@ const fresh = () => ({
 });
 
 // The first one's name. Saved under its old one, it goes by this too; a name set in Setup stays.
-const FIRST_NAME = "First Blood", OLD_NAME = "Hold’em Freezeout";
+const FIRST_SLUG = "first-blood", FIRST_NAME = "First Blood", OLD_NAME = "Hold’em Freezeout";
 const named = (t) => (t?.id === "freezeout" && t.name === OLD_NAME ? { ...t, name: FIRST_NAME } : t);
 const turbo = (id = "freezeout") => {
   const levels = [100,200,300,500,800,1200,2000,3000,5000,8000,12000,20000]
@@ -843,9 +844,11 @@ export const tourneyCron = (env, date, site) => (env.TOURNEY ? tourney(env).cron
 export async function tourneyPage(req, env, html, site) {
   const out = new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
   const path = new URL(req.url).pathname.replace(/\/$/, "");
-  const [,root,id,section] = path.split("/"), series = root === "tournaments";
+  const [,root,slug,section,part] = path.split("/"), series = root === "tournaments", id = series && slug === FIRST_SLUG ? "freezeout" : slug;
   const hub = series && (!id || id === "results"), sub = series ? section || "" : id || "";
-  if (series && section === "rules") return Response.redirect(new URL(`/tournaments/${id}#rules`, req.url), 302); // part of its page
+  const at = id === "freezeout" ? FIRST_SLUG : id;
+  if (series && section === "rules") return Response.redirect(new URL(`/tournaments/${at}#rules`, req.url), 302); // part of its page
+  if (series && slug && slug !== at) return Response.redirect(new URL(`/tournaments/${[at, section, part].filter(Boolean).join("/")}${new URL(req.url).search}`, req.url), 302);
   let m;
   try { m = hub ? {name:id ? "Tournament results" : "Tournaments"} : await tourney(env,series).meta(series ? id : ""); } catch { return out; }
   if (!m) return Response.redirect(new URL("/tournaments", req.url), 302); // an old or mistyped link: the schedule
