@@ -4673,9 +4673,9 @@ function renderGames() {
   const night = (g) => up.findLast((x) => x.date === g.date) === g ? games.filter((x) => x.date === g.date && done(x)).sort(tableOrder).map(doneLine).join("") : "";
   // Past games, newest first, as they looked at the end: a few at a time.
   const past = games.filter((g) => done(g) && !going.has(g.date) && g.rsvps.some(playedAt)).sort((a, b) => b.date.localeCompare(a.date) || tableOrder(a, b));
-  // A tournament sits among the games by its date, one with no date yet after them.
-  const tours = SITE.tournaments ? tUp() : [], cards = [...up.map((g) => [g.date, gameCard(g) + night(g)]), ...tours.map((t) => [t.date || "9999", tourCard(t)])].sort(([a], [b]) => a.localeCompare(b));
-  $("games").innerHTML = tourneyLine() + squareLines(games.filter(done)) + (cards.length ? cards.map(([, h]) => h).join("") : `<p class="empty" style="display:block;text-align:center">No games scheduled.${pin ? " Tap + Game to add one." : ""}</p>`) +
+  // Tournaments are pinned above the games, soonest first, one with no date yet after the others.
+  const tours = SITE.tournaments ? tUp() : [], cards = [...[...tours].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")).map(tourCard), ...[...up].sort((a, b) => a.date.localeCompare(b.date)).map((g) => gameCard(g) + night(g))];
+  $("games").innerHTML = tourneyLine() + squareLines(games.filter(done)) + (cards.length ? cards.join("") : `<p class="empty" style="display:block;text-align:center">No games scheduled.${pin ? " Tap + Game to add one." : ""}</p>`) +
     (todo.length ? `<p class="plabel">Needs results</p><ol class="past">${todo.map((g) => `<li><span class="name">${esc(dateLabel(g.date))}</span>
       <button type="button" data-g="${g.id}" data-results>Enter results</button></li>`).join("")}</ol>` : "") +
     (past.length ? `<p class="plabel">Past games</p>${past.slice(0, pastShown).map((g) => gameCard(g)).join("")}${
