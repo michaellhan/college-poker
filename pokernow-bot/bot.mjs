@@ -64,9 +64,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {}, seven: s.seven && typeof s.seven === "object" ? s.seven : {},
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {}, seven: s.seven && typeof s.seven === "object" ? s.seven : {}, sevenSet: s.sevenSet && typeof s.sevenSet === "object" ? s.sevenSet : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {}, chatAt: s.chatAt && typeof s.chatAt === "object" ? s.chatAt : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, seven: {}, shuffle: {}, chatAt: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, seven: {}, sevenSet: {}, shuffle: {}, chatAt: {} }; }
 }
 const state = loadState();
 let stop = false;
@@ -322,6 +322,7 @@ function onSock(s, d) {
 // Commands typed in the table's chat, each a message of its own that starts with ! (listed on the site's Rules page):
 //   !pause                  pause, or go on: anyone in the room
 //   !omaha, !bomb, !72      PLO, bomb pots or the 7-2 bounty on, or off if it's on;
+//   !72 150                 the bounty on at that many chips, and kept there whatever the stacks (till it's switched off and on)
 //   !shuffle, !topup2000    a seat shuffle after this hand; chips for whoever types it: anyone with a seat (and admins)
 //   !away, !away NAME       on away after this hand, keeping seat and chips: yourself, or somebody else for the site's admins (never the site's owner)
 //   !kick NAME, !unkick NAME, !topup2000 NAME   off the table after this hand (called off, till it ends), or chips for somebody else: the site's admins, by the players the site knows to be theirs; never the site's owner
@@ -337,6 +338,7 @@ function chatCommand(message) {
   if (t === "pause" || t === "unpause") return { kind: "pause", ...(t === "unpause" ? { on: false } : {}) };
   if (t === "omaha" || t === "bomb") return { kind: t === "bomb" ? "bomb" : "plo" };
   if (t === "72") return { kind: "seven" };
+  if ((m = /^72\s+(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "seven", on: true, each: +m[1].replace(/,/g, "") };
   if (t === "shuffle") return { kind: "shuffle" };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})$/.exec(t))) return { kind: "topup", chips: +m[1].replace(/,/g, "") };
   if ((m = /^topup\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\s+(\S.*)$/i.exec(raw))) return { kind: "topup", chips: +m[1].replace(/,/g, ""), name: m[2] };
@@ -391,8 +393,9 @@ function runChat(s, x, cmd) {
   }
   if (cmd.kind === "shuffle") return said(startShuffle(s) ? "Shuffling seats after this hand" : "Can't shuffle right now");
   if (cmd.kind === "topup") return startJob({ kind: "topup", topupId: `chat${x.at}`, gameId: s.gameId }, () => chatTopup(s, ids?.[0] || x.playerID, cmd.chips, name || by, said)); // (a job, so new code waits for it)
+  if (cmd.each !== undefined && !(cmd.each >= 1 && cmd.each <= 1000)) return said("72 can pay from 1 to 1,000 each");
   const id = `chat${x.at}`;
-  startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
+  startJob({ kind: cmd.kind, [`${cmd.kind}Id`]: id, on: cmd.on, each: cmd.each, gameId: s.gameId, roomId: s.roomId, npt: s.npt, apt: s.apt, socketPass: s.socketPass }, async (job) => {
     if (job.kind === "pause") job.on ??= !socks.get(job.gameId)?.state?.uP;
     let r; try { r = await ASKED[job.kind](job); } catch (e) { r = { ok: false, error: e.message || "no answer" }; }
     saveState(); // (which game was on, for kbomb)
@@ -618,7 +621,7 @@ const bbOf = (s, cur) => cur?.bS?.[0]?.[1] || s?.state?.bigBlind; // (the settin
 const farOff = (each, had) => !!each && Math.abs(each - had) >= had / 5;
 async function sizeSeven(s) {
   const room = s.roomId, h = s.hand, now = Date.now();
-  if (state.setUp[room] !== SETUP_SIG || state.noSeven[room] || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sevenAt || 0)) return;
+  if (state.setUp[room] !== SETUP_SIG || state.noSeven[room] || state.sevenSet[room] || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sevenAt || 0)) return;
   if (!h?.status || (h.status === "inProgress" && h.gT?.[1] !== HAND_OVER)) return;
   const had = state.seven[room] ?? SEVEN;
   if (bbOf(s) && !farOff(sevenFor(s, bbOf(s)), had)) return;
@@ -687,7 +690,7 @@ async function setGame(job) {
   if (!cur) return { ok: false, error: "Couldn't read the PokerNow room's settings — try again" };
   const was = state.bomb[room] || (!cur.bombPot && cur.gM) || BOMB_OFF.gM;
   const on = job.on ?? !{ seven: cur.sevenDeuceBounty, plo: cur.gM === "omaha" && !cur.bombPot, bomb: cur.bombPot }[job.kind]; // (a toggle in the chat: the other way)
-  const each = job.kind === "seven" && on ? cur.sevenDeuceBounty || sevenFor(s, bbOf(s, cur)) || SEVEN : null; // (on already: as it is)
+  const each = job.kind === "seven" && on ? job.each || cur.sevenDeuceBounty || sevenFor(s, bbOf(s, cur)) || SEVEN : null; // (on already: as it is)
   const want = job.kind === "seven" ? { sevenDeuceBounty: each }
     : job.kind === "plo" ? { ...BOMB_OFF, gM: on ? "omaha" : "th" }
     : on ? BOMB_ON : { ...BOMB_OFF, gM: was };
@@ -697,9 +700,9 @@ async function setGame(job) {
     const now = await read(); // (can't be read back: PokerNow did say yes)
     if (now && !has(now, want)) return { ok: false, error: "PokerNow didn't keep the change — try again" };
   }
-  if (job.kind === "seven") { if (on) { delete state.noSeven[room]; if (!cur.sevenDeuceBounty) state.seven[room] = each; } else state.noSeven[room] = true; }
+  if (job.kind === "seven") { if (on) { delete state.noSeven[room]; if (job.each || !cur.sevenDeuceBounty) state.seven[room] = each; if (job.each) state.sevenSet[room] = true; } else { state.noSeven[room] = true; delete state.sevenSet[room]; } } // (sevenSet: an amount somebody typed, so it isn't sized)
   else if (job.kind === "bomb" && on) state.bomb[room] = was; else delete state.bomb[room];
-  for (const m of [state.bomb, state.noSeven, state.seven]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
+  for (const m of [state.bomb, state.noSeven, state.seven, state.sevenSet]) for (const k of Object.keys(m).slice(0, -100)) delete m[k];
   return { ok: true, on, ...(each ? { each } : {}) };
 }
 
