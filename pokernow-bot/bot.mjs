@@ -64,9 +64,9 @@ function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
     return { done: s.done && typeof s.done === "object" ? s.done : {}, made: s.made && typeof s.made === "object" ? s.made : {}, reports: Array.isArray(s.reports) ? s.reports : [],
-      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {}, seven: s.seven && typeof s.seven === "object" ? s.seven : {}, sevenSet: s.sevenSet && typeof s.sevenSet === "object" ? s.sevenSet : {},
+      setUp: s.setUp && typeof s.setUp === "object" ? s.setUp : {}, bomb: s.bomb && typeof s.bomb === "object" ? s.bomb : {}, noSeven: s.noSeven && typeof s.noSeven === "object" ? s.noSeven : {}, seven: s.seven && typeof s.seven === "object" ? s.seven : {}, blinds: s.blinds && typeof s.blinds === "object" ? s.blinds : {}, sevenSet: s.sevenSet && typeof s.sevenSet === "object" ? s.sevenSet : {},
       shuffle: s.shuffle && typeof s.shuffle === "object" ? s.shuffle : {}, chatAt: s.chatAt && typeof s.chatAt === "object" ? s.chatAt : {} };
-  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, seven: {}, sevenSet: {}, shuffle: {}, chatAt: {} }; }
+  } catch { return { done: {}, made: {}, reports: [], setUp: {}, bomb: {}, noSeven: {}, seven: {}, sevenSet: {}, blinds: {}, shuffle: {}, chatAt: {} }; }
 }
 const state = loadState();
 let stop = false;
@@ -289,7 +289,7 @@ function roomsTick() {
     maybeStart(s); // the start's grace period ends between socket messages
     reportTable(s); // a held seat's time runs out between socket messages
     checkOwner(s);
-    if (s.state) setUpRoom(s).then(() => sizeSeven(s)).catch((e) => log("settings", s.gameId, "error:", e.message));
+    if (s.state) setUpRoom(s).then(() => sizeGame(s)).catch((e) => log("settings", s.gameId, "error:", e.message));
   }
 }
 const ticking = setInterval(roomsTick, 1000);
@@ -610,32 +610,49 @@ const SEVEN = GAME_DEFAULTS.sevenDeuceBounty || 60; // what a room starts with (
 // The 7-2 bounty goes with the stacks: 3 big blinds with 100 on the table, growing with the square root of the middle stack
 // (400 deep: 6, 1,600 deep: 12), so it's still worth something deep and not the whole game. To the nearest 10; PokerNow takes up to 1,000.
 // Looked at between hands, when every chip is in a stack, and changed when it's a fifth out or more, at most every five minutes.
-const SEVEN_EVERY = 5 * 60e3;
-function sevenFor(s, bb) {
+const SIZE_EVERY = 5 * 60e3;
+const middle = (s) => { // the middle stack at the table, with two or more there
   const at = Object.values(s?.state?.players || {}).filter((p) => seated(p) && p.stack > 0).map((p) => p.stack).sort((a, b) => a - b), n = at.length;
-  if (!(bb > 0) || n < 2) return null;
-  const mid = (at[(n - 1) >> 1] + at[n >> 1]) / 2;
+  return n < 2 ? 0 : (at[(n - 1) >> 1] + at[n >> 1]) / 2;
+};
+function sevenFor(s, bb) {
+  const mid = middle(s);
+  if (!(bb > 0) || !mid) return null;
   return Math.min(1000, Math.max(10, Math.round((3 * bb * Math.sqrt(mid / (100 * bb))) / 10) * 10));
+}
+// The blinds go with the stacks too, in the same look, along BLINDS: each big blind comes in where the same square root from 20 at 2,000 chips reaches
+// it (30 at 4,500, 40 at 8,000, 50 at 12,500, 60 at 18,000, 80 at 32,000, 100 at 50,000, 150, 200), and goes down again only once the
+// middle stack is a quarter under that, so they don't flip back and forth. Never under 10/20.
+const BLINDS = [20, 30, 40, 50, 60, 80, 100, 150, 200];
+function blindsFor(mid, had) {
+  const at = (bb) => 2000 * (bb / 20) ** 2, up = BLINDS.filter((bb) => mid >= at(bb)).pop() || BLINDS[0];
+  return !mid ? had : up >= had ? up : BLINDS.filter((bb) => bb <= had && mid >= at(bb) * 0.75).pop() || BLINDS[0];
 }
 const bbOf = (s, cur) => cur?.bS?.[0]?.[1] || s?.state?.bigBlind; // (the settings have the blinds as bS: [[small, big, …]], the room as bigBlind)
 const farOff = (each, had) => !!each && Math.abs(each - had) >= had / 5;
-async function sizeSeven(s) {
-  const room = s.roomId, h = s.hand, now = Date.now();
-  if (state.setUp[room] !== SETUP_SIG || state.noSeven[room] || state.sevenSet[room] || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sevenAt || 0)) return;
+async function sizeGame(s) {
+  const room = s.roomId, h = s.hand, now = Date.now(), had = state.seven[room] ?? SEVEN, hadBB = state.blinds[room] ?? BLINDS[0];
+  if (state.setUp[room] !== SETUP_SIG || otherOwner(s) || s.settingUp || lastOf(GAME_KINDS, s.gameId) || now < (s.sizedAt || 0)) return;
   if (!h?.status || (h.status === "inProgress" && h.gT?.[1] !== HAND_OVER)) return;
-  const had = state.seven[room] ?? SEVEN;
-  if (bbOf(s) && !farOff(sevenFor(s, bbOf(s)), had)) return;
-  s.settingUp = true; s.sevenAt = now + 60e3;
+  const fixed = !!(state.noSeven[room] || state.sevenSet[room]), mine = bbOf(s) === hadBB; // (blinds the host typed stay, and so does a bounty)
+  if (bbOf(s) && (!mine || blindsFor(middle(s), hadBB) === hadBB) && (fixed || !farOff(sevenFor(s, bbOf(s)), had))) return;
+  s.settingUp = true; s.sizedAt = now + 60e3;
   try {
-    const cur = await roomConfigs(s), each = cur && sevenFor(s, bbOf(s, cur));
+    const cur = await roomConfigs(s);
     if (!cur) return;
-    if (cur.sevenDeuceBounty !== had) { s.sevenAt = now + SEVEN_EVERY; return; } // the host's own amount stays
-    if (!farOff(each, had)) { s.sevenAt = 0; return; }
-    const r = await pnPost(`/games/${room}/update_game`, { ...cur, sevenDeuceBounty: each }, s);
-    log("seven", s.gameId, had, "→", each, r.ok ? "ok" : `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
+    const was = bbOf(s, cur), bb = was === hadBB && cur.bS?.length === 1 ? blindsFor(middle(s), hadBB) : was; // (a schedule of levels is left alone)
+    const fit = sevenFor(s, bb), each = !fixed && cur.sevenDeuceBounty === had && farOff(fit, had) ? fit : null;
+    if (bb === was && !each) { s.sizedAt = now + SIZE_EVERY; return; }
+    const r = await pnPost(`/games/${room}/update_game`, { ...cur, ...(bb !== was ? { bS: [[bb / 2, bb, ...cur.bS[0].slice(2)]] } : {}), ...(each ? { sevenDeuceBounty: each } : {}) }, s);
+    log("size", s.gameId, `middle stack ${Math.round(middle(s))}: blinds ${was / 2}/${was} → ${bb / 2}/${bb}, 72 ${had} → ${each || had}`, r.ok ? "ok" : `(${r.status}) ${String(r.text || "").replace(/\s+/g, " ").slice(0, 160)}`);
     if (!r.ok) return;
-    state.seven[room] = each; s.sevenAt = now + SEVEN_EVERY; saveState();
-    const live = socks.get(s.gameId); if (live) tell(live, `72 now pays ${count(each)} each, to go with the stacks`);
+    if (bb !== was) state.blinds[room] = bb;
+    if (each) state.seven[room] = each;
+    for (const k of Object.keys(state.blinds).slice(0, -100)) delete state.blinds[k];
+    s.sizedAt = now + SIZE_EVERY; saveState();
+    const live = socks.get(s.gameId); if (!live) return;
+    if (bb !== was) tell(live, `Blinds now ${count(bb / 2)}/${count(bb)}, to go with the stacks`);
+    if (each) tell(live, `72 now pays ${count(each)} each, to go with the stacks`);
   } finally { s.settingUp = false; }
 }
 // The page's Bomb pots switch. PokerNow's names: gM is the game ("th" hold'em, "omaha" PLO), bombPotProbability a % of hands.
