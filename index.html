@@ -964,6 +964,9 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tbar .tt { flex: 1; min-width: 0; } .tbar b { display: block; font-size: 16px; line-height: 1.25; } .tbar small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--muted); }
 .tbar em { flex: none; font-style: normal; font-weight: 700; font-size: 14px; line-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--gold); color: #1d1703; }
 .tbar button { flex: none; align-self: stretch; width: 42px; font-size: 21px; color: var(--muted); } .tbar a:last-child { padding-right: 14px; }
+.tbar.slim { border-radius: 12px; margin-bottom: 12px; } .tbar.slim > a { gap: 8px; padding: 6px 0 6px 12px; } .tbar.slim svg.tb { width: 18px; height: 18px; }
+.tbar.slim .tt { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; } .tbar.slim b { flex: none; font-size: 15px; } .tbar.slim small { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tbar.slim em { font-size: 13px; line-height: 32px; padding: 0 12px; } .tbar.slim button { width: 40px; }
 #gate .tbar { margin: 20px 0 0; text-align: left; }
 /* and its pop-up */
 .tpop { margin: 0 -4px; padding: 26px 20px 22px; text-align: center; }
@@ -4402,15 +4405,20 @@ function tourAd() {
   return t;
 }
 const tLeft = (t) => (t.cap && t.cap - t.count <= 4 ? `${plural(t.cap - t.count, "seat")} left` : t.cap ? `${t.count} of ${t.cap} in` : `${t.count} in`);
-const tourAdLink = (t) => `<a href="${tUrl(t.id)}" data-tad>${tMark(t, "tb")}<span class="tt"><b>${esc(t.name)}</b><small>${t.date ? `${tWhen(t)} · ` : ""}${`${tUsd(t.top)} to 1st · ${tLeft(t)}`.replace(/ (?!·)(?<!· )/g, "\u00a0")}</small></span><em>Sign up</em></a>`;
+const tourAdLink = (t, slim) => `<a href="${tUrl(t.id)}" data-tad>${tMark(t, "tb")}<span class="tt"><b>${esc(t.name)}</b><small>${slim ? (t.date ? esc(dateLabel(t.date)) : `${tUsd(t.top)} to 1st`) : (t.date ? `${tWhen(t)} · ` : "") + `${tUsd(t.top)} to 1st · ${tLeft(t)}`.replace(/ (?!·)(?<!· )/g, "\u00a0")}</small></span><em>Sign up</em></a>`;
+// In tonight's game (or banking it) and not done yet: nothing goes above the game for them. Everyone else gets a one-line banner on Games.
+const inTonight = () => [account?.name, me].filter(Boolean).some((n) => games.some((g) => {
+  if (g.date !== gameToday() || ended(g) || wrapped(g)) return false;
+  const r = rsvpOf(g, n);
+  return (r?.status === "in" && !r.left && r.out === undefined) || (!!g.banker && lc(g.banker) === lc(n));
+}));
 function tourBar() {
   const t = tourAd(), el = $("tbar");
   if (tourney && !tourney.failed) adSave(AD_KEEP, t ? JSON.stringify({ id: t.id, name: t.name, date: t.date, start: t.start, top: t.top, cap: t.cap, count: t.count }) : null);
-  const on = !!t && view !== "games" && view !== "tour" && // Games has its card, and nothing above the game
-     view !== "admin" && !(view === "stats" && wantRec) && adRead(AD_OFF) !== adKey(t);
-  const html = on ? `${tourAdLink(t)}<button type="button" aria-label="Hide this" data-tadoff>×</button>` : "";
+  const slim = view === "games", on = !!t && !(slim && (!gamesIn || inTonight())) && view !== "tour" && view !== "admin" && !(view === "stats" && wantRec) && adRead(AD_OFF) !== adKey(t);
+  const html = on ? `${tourAdLink(t, slim)}<button type="button" aria-label="Hide this" data-tadoff>×</button>` : "";
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
-  el.hidden = !on; el.classList.toggle("blood", tBlood(t));
+  el.hidden = !on; el.classList.toggle("blood", tBlood(t)); el.classList.toggle("slim", slim);
   if ($("tmsub")) $("tmsub").textContent = t ? `Sign-up is open · ${tLeft(t)}` : "Sign up, and past winners";
 }
 $("tbar").onclick = (e) => {
