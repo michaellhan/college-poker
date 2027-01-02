@@ -982,7 +982,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .tcta { display: flex; gap: 8px; margin-top: 20px; } .tcta .rs, .tcta .primary { flex: 1; margin: 0; } .tcta .primary { height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
 
 .tpay { margin-top: 24px; } .tpay h2, .tseatbox h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
-.tpay > b { display: block; font-size: 60px; line-height: 1.05; letter-spacing: -.045em; color: var(--gold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tbig { display: flex; flex-wrap: wrap; gap: 8px min(32px, 7vw); } .tbig .g b { color: var(--gold); } .tbig b { display: block; white-space: nowrap; font-size: min(60px, 14.5vw); line-height: 1.05; letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tpay ol { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; padding: 0; list-style: none; } .tpay ol li { all: unset; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; } .tpay ol span { color: var(--muted); font-weight: 500; margin-right: 6px; }
 .tpay p { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
 .tseatbox { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); } .tseatbox h2 { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; } .tseatbox h2 b { color: var(--fg); }
@@ -1007,7 +1007,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 @media (max-width: 859px) { .tbody, .tcol { display: flex; flex-direction: column; } .tcol { display: contents; } .tbody .o1 { order: 1; } .tbody .o2 { order: 2; } .tbody .o3 { order: 3; } .tbody .o4 { order: 4; } .tbody .o5 { order: 5; } .tbody .o6 { order: 6; } }
 @media (min-width: 860px) {
   .thero { padding: 40px 44px 34px; border-radius: 30px; } .thero > .tspade { width: 420px; height: 420px; right: -60px; top: -70px; }
-  .ttop { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 48px; align-items: end; } .tpay { margin: 0; } .tpay > b { font-size: 92px; } .ttop.one { grid-template-columns: 1fr; }
+  .ttop { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 40px; align-items: end; } .tpay { margin: 0; } .tbig { gap: 8px clamp(28px, 3.4vw, 44px); } .tbig b { font-size: clamp(56px, 6.3vw, 80px); } .ttop.one { grid-template-columns: 1fr; }
   .tcta { max-width: 460px; margin-top: 26px; } .thero .twhen { font-size: 20px; } .tseatbox { margin-top: 32px; padding-top: 22px; }
   .tseats.wide { grid-template-columns: repeat(auto-fill, 46px); justify-content: start; gap: 10px 13px; } .tseats.wide > * { font-size: 14px; } .tseats.nine.wide { grid-template-columns: repeat(18, minmax(0, 46px)); justify-content: space-between; gap: 10px 6px; }
   .tbody { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 56px; align-items: start; }
@@ -4376,7 +4376,7 @@ function tourCard(t) {
     <p class="count">${count}</p>
     ${shown.length && !t.started ? `<div class="pills">${shown.map((x) => tName(x, "pill")).join("")}${names.length > shown.length ? `<a href="${tUrl(t.id)}" class="pill wait" data-tgo>+${names.length - shown.length} more</a>` : ""}</div>` : ""}
     ${t.started ? `<a href="${tUrl(t.id)}" class="tsbtn hot" data-tgo><b>Follow along</b><span>Clock, seats and who's left ›</span></a>` : `
-    <p class="also">${tUsd(t.buyin)} buy-in · ${tUsd(t.top)} to 1st${full || !t.cap || !t.regOpen ? "" : " if it fills"}${t.place ? ` · ${esc(t.place)}` : ""}</p>
+    <p class="also">${tUsd(t.buyin)} buy-in · ${tUsd(t.top)} to 1st${full || !t.cap || !t.regOpen ? "" : " if it fills"}${t.place && !t.usual ? ` · ${esc(t.place)}` : ""}</p>
     <p class="also"><a href="${tUrl(t.id)}" class="link" data-tgo>Details and rules</a>${tourney.admin && pin ? ` · <a href="${tUrl(t.id)}/run" class="link">Run it</a>` : ""}</p>
     ${tourButtons({ ...t, full })}`}</div>`;
 }
@@ -4438,7 +4438,7 @@ function tourPop() {
   if (!$("modal").hidden || !$("ask").hidden || document.querySelector(".seathold")) return false;
   adSave(AD_SEEN, adKey(t)); track("t_popup_shown");
   if (adRead(AD_SEEN) !== adKey(t)) return false; // nowhere to remember it: not on every visit
-  openSheet(`<div class="tpop felt">${tSpade()}<p class="teye">${t.date ? "You're invited" : "New tournament"}</p><h2>${esc(t.name)}</h2><p class="twhen">${t.date ? tWhen(t) : `${fmtTime(t.start)}, date coming soon`}${t.place ? ` · ${esc(t.place)}` : ""}</p>
+  openSheet(`<div class="tpop felt">${tSpade()}<p class="teye">${t.date ? "You're invited" : "New tournament"}</p><h2>${esc(t.name)}</h2><p class="twhen">${t.date ? tWhen(t) : `${fmtTime(t.start)}, date coming soon`}${t.place && !t.usual ? ` · ${esc(t.place)}` : ""}</p>
     <dl><div><dt>Buy-in</dt><dd>${tUsd(t.buyin)}</dd></div><div><dt>1st place</dt><dd class="g">${tUsd(t.top)}</dd></div><div><dt>Pool</dt><dd>${tUsd((t.cap || 16) * t.buyin)}</dd></div></dl>
     ${tSeats(t.names || [], t.count, t.cap)}<p class="tcap">${t.cap ? `${t.count ? `${t.count} of ${t.cap} seats taken` : plural(t.cap, "seat")}. Prizes are for a full field.` : `${t.count} in so far. Prizes are for 16 players.`}</p>
     <button class="primary" type="button" id="tpin">I'm in</button><a class="link tmore" id="tpmore" href="${tUrl(t.id)}">Details and rules</a></div><button class="secondary" type="button" id="tplater">Not now</button>`, (root) => {
@@ -4516,13 +4516,13 @@ function renderTour() {
       + (wait.length ? `<p class="count">Waitlist</p><div class="pills">${wait.map((e) => tName(e.name, "pill wait", `<i class="n">${e.pos}</i>${escName(e.name)}`)).join("")}</div>` : "");
   const buttons = S.cancelled || T.ended || (T.started && my?.st === "wait" && !S.lateOpen) ? "" : tourButtons({ id: tid, me: my, regOpen: S.regOpen, full, started: T.started });
   const status = S.cancelled ? "Cancelled" : T.ended ? `Finished · ${plural(c.field, "player")}${S.chopped ? " · Split by chips" : ""}` : live ? `Playing now · ${c.alive} of ${c.field} left` : !S.regOpen ? "Sign-up closed" : full ? "Full · Waitlist open" : "Sign-up is open";
-  const pay = S.cancelled || !prizes.length ? "" : `<div class="tpay"><h2>${champ ? `${crownSvg("")} ${escName(champ.name)} won` : "1st place"}</h2><b>${tUsd(prizes[0].cents)}</b>
+  const pay = S.cancelled || !prizes.length ? "" : `<div class="tpay"><div class="tbig">${T.ended ? "" : `<div><h2>Buy-in</h2><b>${tUsd(T.buyin)}</b></div>`}<div class="g"><h2>${champ ? `${crownSvg("")} ${escName(champ.name)} won` : "1st place"}</h2><b>${tUsd(prizes[0].cents)}</b></div></div>
       <ol>${prizes.slice(1).map((p) => `<li><span>${ordinal(p.place)}</span>${tUsd(p.cents)}</li>`).join("")}</ol><p>${tUsd(n * T.buyin)} prize pool${before ? ` if ${n} play` : ""}</p></div>`;
   const clock = live ? `<a class="tclock" id="tclock" href="${tUrl(tid)}/clock"><span class="tcr"><span class="tcl"></span><span>Full screen ›</span></span><b class="tct"></b><span class="tcr"><span class="tcb"></span><span class="tcn"></span></span></a>` : "";
   const seats = open && (c.in || T.cap) ? `<div class="tseatbox"><h2><b>${T.cap ? `${c.in} of ${T.cap} seats taken` : `${c.in} in`}</b><span>${c.wait ? `${c.wait} waiting` : T.cap && !full ? `${T.cap - c.in} left` : ""}</span></h2>${tSeats(ins.map((e) => e.name), c.in, T.cap, " wide")}</div>` : "";
   el.innerHTML = `<div class="tgame"><div class="thero felt">${tSpade()}
       <div class="ttop${pay ? "" : " one"}"><div><p class="teye">${status}</p><h1>${esc(T.name).replace(/ (No\. \d+)$/, " <span>$1</span>")}</h1>
-        <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}${T.place ? `<span>${esc(T.place)}</span>` : ""}<span>${tUsd(T.buyin)} buy-in, ${T.late ? `late entry through level ${T.late}` : "no rebuys"}</span></p>
+        <p class="twhen">${T.date ? dateLabel(T.date, { weekday: "long", month: "long", day: "numeric" }) : "Date to be announced"}, ${fmtTime(T.start)}${T.place && !T.usual ? `<span>${esc(T.place)}</span>` : ""}${T.late ? `<span>Late entry through level ${T.late}</span>` : ""}</p>
         ${T.note ? `<p class="pnote">${esc(T.note)}</p>` : ""}
         ${clock}
         ${buttons ? `<div class="tcta">${buttons}</div>` : ""}

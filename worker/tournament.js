@@ -106,6 +106,7 @@ const named = (t, site, env = {}) => t && { ...t, place: t.place || env.SERIES_P
   ...(t.id === "freezeout" ? { name: OLD_NAMES.includes(t.name) ? classic(1, site) : t.name, date: t.date || env.SERIES_FIRST_DATE || "", ...(small(t) ? { cap: 18, ...(t.seats === 8 ? { seats: 9 } : {}) } : {}) } : {}) };
 // The first one was made with 16 seats (two tables of 8), before they were all 18; one sized in Setup stays as it is.
 const small = (t) => t.id === "freezeout" && t.cap === 16 && !t.sized && !t.started;
+const usual = (t, env) => !!t.place && t.place === env.SERIES_PLACE; // where they always are, so the page needn't say
 const slugify = (name) => name.toLowerCase().normalize("NFKD").replace(/\bno\.\s*(?=\d)/g, "").replace(/[\u0300-\u036f'’]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-|-$/g, "");
 const slugOf = (t, site) => t.slug || (t.id === "freezeout" ? slugify(classic(1, site)) : t.id);
 const FIRST_WAS = ["freezeout", "first-blood"];
@@ -328,7 +329,7 @@ export class Tourney extends DurableObject {
       for (const t of events) {
         if (t.ended || t.cancelled) continue;
         const T = await this.#event(t.id), L = live(T), W = T.entries.filter(e => e.st === "wait").sort((a,b) => a.at - b.at);
-        t.regOpen = regOpen(T, Date.now()); t.count = L.length; t.wait = W.length;
+        t.regOpen = regOpen(T, Date.now()); t.count = L.length; t.wait = W.length; t.usual = usual(T, this.env);
         t.top = seriesPrizes(T.started ? L.filter(e => e.paid).length : T.cap || 16, T.buyin)[0]?.cents || 0;
         if (!who.signed) continue;
         t.names = L.map(e => e.name);
@@ -800,7 +801,7 @@ export class Tourney extends DurableObject {
     }
     return {
       now,
-      t: { id: T.id, name: T.name, date: T.date, start: T.start, place: T.place, note: T.note, open: T.open, buyin: T.buyin, cap: T.cap,
+      t: { id: T.id, name: T.name, date: T.date, start: T.start, place: T.place, ...(T.series ? { usual: usual(T, this.env) } : {}), note: T.note, open: T.open, buyin: T.buyin, cap: T.cap,
         stack: T.stack, late: T.late, seats: T.seats, levels: T.levels, chips: T.chips, tables: T.tables, drawn: T.drawn, final: T.final,
         started: T.started, ended: T.ended, clock: T.clock, rev: T.rev },
       regOpen: regOpen(T, now), lateOpen: lateOpen(T, now),
