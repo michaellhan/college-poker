@@ -358,7 +358,13 @@ function onChat(s, payload) {
   }
 }
 // Says something in the table's chat, as the room's owner (the account the bot is signed in with). PokerNow takes 100 characters.
-const tell = (s, text) => { try { s.ws.send(`42${JSON.stringify(["new-message", text.slice(0, 100)])}`); } catch {} };
+// The same line goes out three times in 10 seconds at most, so a slip in here can't fill the chat.
+const tell = (s, text) => {
+  const now = Date.now(); s.told = (s.told || []).filter((x) => now - x.at < 10000);
+  if (s.told.filter((x) => x.text === text).length >= 3) return;
+  s.told.push({ text, at: now });
+  try { s.ws.send(`42${JSON.stringify(["new-message", text.slice(0, 100)])}`); } catch {}
+};
 const count = (n) => n.toLocaleString("en-US");
 const TOLD = { pause: ["Game paused", "Game unpaused"], plo: ["PLO on from the next hand", "PLO off, back to Hold'em"], bomb: ["Bomb pots on from the next hand", "Bomb pots off"], seven: ["72 on", "72 off"] };
 // Every command gets an answer in the chat right after: what was done, or why not.
@@ -820,7 +826,7 @@ async function chatTopup({ gameId, roomId }, id, chips, name, said) {
   const key = `${roomId}:${id}`, end = Date.now() + STACK_MS;
   if (!chips) return;
   const soon = (n) => (n > 0 ? `Topping ${name} up ${count(n)} after this hand` : n < 0 ? `Taking ${count(-n)} off ${name} after this hand` : `${name}'s stack stays as it is`);
-  if (topping.has(key)) { const had = topping.get(key); had.chips += chips; had.told = had.chips; return said(soon(had.chips)); }
+  if (topping.has(key)) { const had = topping.get(key); had.chips += chips; had.told = true; return said(soon(had.chips)); }
   const ask = { chips }; topping.set(key, ask);
   try {
     for (; Date.now() < end && !stop; await sleep(50)) {
@@ -829,7 +835,7 @@ async function chatTopup({ gameId, roomId }, id, chips, name, said) {
       if (!st?.players || !hand?.status || s.ws?.readyState !== 1) continue;
       const p = st.players[id];
       if (!seated(p)) return said(`${name} left, so no ${ask.chips < 0 ? "change" : "top-up"}`);
-      if (chipsWait(key, p, hand)) { if (!ask.told) { ask.told = ask.chips; said(soon(ask.chips)); } continue; }
+      if (chipsWait(key, p, hand)) { if (!ask.told) { ask.told = true; said(soon(ask.chips)); } continue; }
       if (!ask.chips) return; // (up and down by the same)
       const deepest = Math.max(0, ...Object.values(st.players).filter((o) => o.id !== id && seated(o)).map((o) => o.stack || 0));
       const off = ask.chips < 0, by = off ? -Math.min(-ask.chips, Math.max(0, (p.stack || 0) - STACK_LEAST)) : Math.min(ask.chips, deepest + TOPUP_OVER - (p.stack || 0));
