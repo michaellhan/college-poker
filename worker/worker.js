@@ -175,7 +175,7 @@ import PREVIEW_PNG from "../preview.png";
 import TOURNEY_PNG from "../tournament.png";
 // The tournament (/christmas): its own page, API and Durable Object (see tournament.js).
 import TOURNEY_HTML from "../tournament.html";
-import { Tourney, tourneyRoute, tourneyPage, tourneyCron, TOURNEY_PAGE, SERIES_PAGE, SERIES_MAIN } from "./tournament.js";
+import { Tourney, tourneyRoute, tourneyPage, tourneyCron, tourneyDiscord, TOURNEY_PAGE, SERIES_PAGE, SERIES_MAIN } from "./tournament.js";
 export { Tourney };
 // The tournament (/christmas, its API, the link atop Games and its reminders): off unless wrangler.toml's [vars] has
 // TOURNEY_ON = true. (Off, a site's tournament data stays.)
@@ -2309,6 +2309,8 @@ export class Store extends DurableObject {
   }
   async dead() { return deadOf((await this.board()).people, await this.accounts()); }
   // What a non-admin gets back (see hidden): deactivated people's names hidden.
+  // These names, the deactivated ones hidden. For the Worker: a function (dead().is) doesn't come across to it as one, it always answers yes.
+  async hideNames(list) { const d = await this.dead(); return d.any ? list.map((n) => (d.is(n) ? DEACT : n)) : list; }
   async hide(x) { const d = await this.dead(); return d.any ? hideIn(x, d) : x; }
   // Host only: { approve: name } or { remove: name } (denies a pending account, or takes an approved one away).
   async editAccounts({ approve, remove }) {
@@ -3325,7 +3327,8 @@ async function calRoute(req, env) {
 // → { site: { name, url, tz }, today, people: [{ id, name, off? }], nights: [{ date, results: { person id: cents }, playing? }],
 //     games: [{ id, date, startMs, endMs, table, url, online, seats, buyin, archived, live, final, banker, added?, room?, in, maybe, waiting, results }],
 //     room: the PokerNow table to sit down at, from when it's up until the game is over (the bot links it in its pings).
-//     pn: { people: { PokerNow player id: person id }, tables: { PokerNow table id: { date, game: game id } } } }
+//     pn: { people: { PokerNow player id: person id }, tables: { PokerNow table id: { date, game: game id } } },
+//     tournaments?: [as Tourney.discord in tournament.js, and url, startMs?] }
 const DISCORD_GAMES = 14 * 864e5;
 // Same as tableDone on the page: everyone who bought in has cashed out, the banker too.
 const cashedOut = (g) => !!g.settled?.final || (g.rsvps.filter((r) => r.status === "in" && r.buys).every((r) => r.out !== undefined)
@@ -3375,7 +3378,10 @@ async function discordKey(req, env) {
 async function discordRoute(req, env) {
   if (!(await discordKey(req, env))) return json({ error: "Not found" }, 404);
   const site = await siteOf(env), { board, games, pn } = await store(env).readOnly();
-  return json({ ...discordView(board, games, site, (env.HOME || new URL(req.url).origin).replace(/\/$/, "")), pn });
+  const home = (env.HOME || new URL(req.url).origin).replace(/\/$/, "");
+  // The tournaments come from an object of their own: trouble there never holds up the games. (Left out, not empty, so the bot knows the difference.)
+  const tours = seriesOn(env) && env.TOURNEY ? await tourneyDiscord(env, site.name).then((t) => hideTourNames(env, t)).catch((e) => void console.error("discord: tournaments", e?.message)) : null;
+  return json({ ...discordView(board, games, site, home), pn, ...(tours ? { tournaments: tours.map((t) => ({ ...t, url: `${home}/tournaments/${t.id}`, ...(t.date ? { startMs: startMs(t) } : {}) })) } : {}) });
 }
 
 // POST /api/discord/claude → same header, same 404: one request to Claude for the Discord bot, on this Worker's
@@ -3654,12 +3660,19 @@ async function games(req, env, path, v) {
 // A deactivated person's name (see DEACT) in what the tournaments send: admins and that tournament's host still see it.
 async function hideTour(env, res) {
   if (!res.ok) return res;
-  const x = await res.clone().json(), d = x.admin || x.role ? null : await store(env).dead();
-  if (!d?.any) return res;
-  const nm = (n) => (n && d.is(n) ? DEACT : n), one = (e) => (e && d.is(e.name) ? { ...e, name: DEACT } : e);
-  const out = { ...x, ...(x.entries ? { entries: x.entries.map(one) } : {}), ...(x.champ ? { champ: one(x.champ) } : {}),
-    ...(x.events ? { events: x.events.map((t) => ({ ...t, ...(t.names ? { names: t.names.map(nm) } : {}), ...(t.winner ? { winner: nm(t.winner) } : {}) })) } : {}) };
-  return new Response(JSON.stringify(out), { status: res.status, headers: res.headers });
+  const x = await res.clone().json();
+  return x.admin || x.role ? res : new Response(JSON.stringify(await hideTourNames(env, x)), { status: res.status, headers: res.headers });
+}
+// Anything about tournaments, the deactivated names in it hidden: a name is a name field, a winner, or in a list of names.
+const TOUR_NAMES = ["names", "in", "waiting"], TOUR_PEOPLE = ["entries", "out", "prizes"];
+async function hideTourNames(env, x) {
+  const all = new Set(), list = Array.isArray(x) ? x : [x, ...(x.events || [])];
+  for (const t of list) { for (const k of TOUR_NAMES) if (Array.isArray(t[k])) t[k].forEach((n) => all.add(n)); for (const k of TOUR_PEOPLE) t[k]?.forEach((e) => e.name && all.add(e.name)); for (const n of [t.winner, t.champ?.name, t.me?.name]) if (n) all.add(n); }
+  if (!all.size) return x;
+  const was = [...all], now = await store(env).hideNames(was), to = new Map(was.map((n, i) => [n, now[i]])), one = (e) => (e?.name ? { ...e, name: to.get(e.name) ?? e.name } : e);
+  const hide = (t) => ({ ...t, ...Object.fromEntries([...TOUR_NAMES.filter((k) => Array.isArray(t[k])).map((k) => [k, t[k].map((n) => to.get(n))]), ...TOUR_PEOPLE.filter((k) => t[k]).map((k) => [k, t[k].map(one)])]),
+    ...(t.champ ? { champ: one(t.champ) } : {}), ...(t.winner ? { winner: to.get(t.winner) } : {}), ...(t.events ? { events: t.events.map(hide) } : {}) });
+  return Array.isArray(x) ? x.map(hide) : hide(x);
 }
 
 const routes = {
