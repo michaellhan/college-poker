@@ -820,7 +820,7 @@ export class Tourney extends DurableObject {
   }
 
   // For the group's Discord bot (GET /api/discord), which shows names as it does for games: every tournament but ones cancelled before anyone saw them
-  // and ones long over. Only reads. → [{ id, name, date, start, place?, buyin, cap, seats, stack, regOpen, cancelled, started, ended, chopped, final, in, waiting,
+  // and ones long over. Only reads. → [{ id, name, date, start, place?, usual? (where they always are), buyin, cap, seats, stack, regOpen, cancelled, started, ended, chopped, final, in, waiting,
   //   field, alive, out: [{ name, place }], prizes: [{ place, cents, name? }], levels, clock: { i, run, left, at } }]; prizes are a full field's until it starts.
   async discord(site, now = Date.now()) {
     this.sname = site;
@@ -831,7 +831,7 @@ export class Tourney extends DurableObject {
       const pl = places(T), name = (place) => T.ended && T.entries.find((e) => pl.get(e.id) === place)?.name, paid = live(T).filter((e) => e.paid);
       const prizes = seriesPrizes(T.started ? paid.length : T.cap || 16, T.buyin);
       if (T.chopped) for (const e of paid) if (e.finishChips) prizes[pl.get(e.id) - 1] = { place: pl.get(e.id), cents: e.share };
-      out.push({ id: slugOf(T, site), name: T.name, date: T.date, start: T.start, ...(T.place ? { place: T.place } : {}), buyin: T.buyin, cap: T.cap, seats: T.seats, stack: T.stack,
+      out.push({ id: slugOf(T, site), name: T.name, date: T.date, start: T.start, ...(T.place ? { place: T.place, usual: usual(T, this.env) } : {}), buyin: T.buyin, cap: T.cap, seats: T.seats, stack: T.stack,
         regOpen: regOpen(T, now), cancelled: !!T.cancelled, started: T.started || 0, ended: T.ended || 0, chopped: !!T.chopped, final: !!T.final,
         in: (T.started ? paid : live(T)).map((e) => e.name), waiting: T.entries.filter((e) => e.st === "wait").sort((a, b) => a.at - b.at).map((e) => e.name), field: paid.length, alive: alive(T).length,
         out: [...pl].filter(([, p]) => p > 1 || !T.ended).sort((a, b) => a[1] - b[1]).map(([i, place]) => ({ name: T.entries.find((e) => e.id === i).name, place })),
