@@ -944,6 +944,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
 .thero h1 span { display: block; color: var(--gold); }
 /* seats as chips: taken ones have who's in them, yours is gold, open ones are an outline */
 .tseats { display: grid; grid-template-columns: repeat(8, minmax(0, 40px)); justify-content: space-between; gap: 8px 6px; margin: 0; }
+.tseats.nine { grid-template-columns: repeat(9, minmax(0, 40px)); gap: 8px 4px; } .tseats.nine > * { font-size: 11px; }
 .tseats > * { aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: -.01em; color: #1c1c1e; min-width: 0;
   background: radial-gradient(circle, #fbf6e6 0 57%, transparent 59%), repeating-conic-gradient(from -11deg, #c9302c 0 22deg, #fbf6e6 22deg 45deg); }
 .tseats > .open { background: none; border: 1.5px dashed rgba(255,255,255,.34); }
@@ -1008,7 +1009,7 @@ button.pnote { display: block; width: 100%; text-align: left; }
   .thero { padding: 40px 44px 34px; border-radius: 30px; } .thero > .tspade { width: 420px; height: 420px; right: -60px; top: -70px; }
   .ttop { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 48px; align-items: end; } .tpay { margin: 0; } .tpay > b { font-size: 92px; } .ttop.one { grid-template-columns: 1fr; }
   .tcta { max-width: 460px; margin-top: 26px; } .thero .twhen { font-size: 20px; } .tseatbox { margin-top: 32px; padding-top: 22px; }
-  .tseats.wide { grid-template-columns: repeat(auto-fill, 46px); justify-content: start; gap: 10px 13px; } .tseats.wide > * { font-size: 14px; }
+  .tseats.wide { grid-template-columns: repeat(auto-fill, 46px); justify-content: start; gap: 10px 13px; } .tseats.wide > * { font-size: 14px; } .tseats.nine.wide { grid-template-columns: repeat(18, minmax(0, 46px)); justify-content: space-between; gap: 10px 6px; }
   .tbody { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 56px; align-items: start; }
 }
 .orn { flex: none; width: .95em; height: .95em; margin-left: 5px; vertical-align: -.1em; }
@@ -4452,7 +4453,7 @@ function tSeats(names, count, cap, wide = "") {
   const n = Math.max(cap, count);
   if (!n) return "";
   if (n > 32) return cap ? `<div class="tfill"><i style="width:${Math.min(100, (count / cap) * 100).toFixed(1)}%"></i></div>` : "";
-  return `<div class="tseats${wide}" role="img" aria-label="${count}${cap ? ` of ${cap}` : ""} seats taken">${Array.from({ length: n }, (_, i) => (i < count ? `<span>${names[i] ? esc(initials(personOf(names[i])?.name || names[i])) : ""}</span>` : '<span class="open"></span>')).join("")}</div>`;
+  return `<div class="tseats${n % 9 ? "" : " nine"}${wide}" role="img" aria-label="${count}${cap ? ` of ${cap}` : ""} seats taken">${Array.from({ length: n }, (_, i) => (i < count ? `<span>${names[i] ? esc(initials(personOf(names[i])?.name || names[i])) : ""}</span>` : '<span class="open"></span>')).join("")}</div>`;
 }
 // Right after one, who won it is a line atop Games for three days.
 function tourWon() {
@@ -4603,11 +4604,11 @@ function tourSheet() {
     <label class="tname">Name<input class="field" name="tname" maxlength="60" value="${esc(tourney?.next || "")}"></label>
     ${dateField(day, true)}
     <div><div class="times">${timeField("Start", "start", "21:00")}</div><div class="tlist" hidden></div></div>
-    <div class="seats" data-row="cap"><span>Seats</span>${[8, 16, 24].map((k) => `<button type="button" class="bpick" data-v="${k}">${k}</button>`).join("")}</div>
+    <div class="seats" data-row="cap"><span>Seats</span>${[9, 18].map((k) => `<button type="button" class="bpick" data-v="${k}">${k}</button>`).join("")}</div>
     <div class="seats" data-row="buyin"><span>Buy-in</span>${[2000, 4000, 5000].map((k) => `<button type="button" class="bpick" data-v="${k}">${usd(k)}</button>`).join("")}</div>
     <p class="sub tsum"></p>
     <button class="primary" type="submit">Open sign-up</button><p class="err" role="alert"></p></form>`, (root) => {
-    const f = root.querySelector("form"), v = { cap: 16, buyin: 4000 };
+    const f = root.querySelector("form"), v = { cap: 18, buyin: 4000 };
     wireDate(root, () => "", true); wireTimes(root);
     const show = () => {
       for (const r of f.querySelectorAll("[data-row]")) for (const b of r.querySelectorAll("[data-v]")) { const on = +b.dataset.v === v[r.dataset.row]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }

@@ -103,7 +103,9 @@ const OLD_NAMES = ["Hold’em Freezeout", "First Blood"];
 // Until the first one's date is set in Setup, it's the site's SERIES_FIRST_DATE (worker/wrangler.toml), if there is one.
 // They're all at the site's SERIES_PLACE unless Setup says somewhere else.
 const named = (t, site, env = {}) => t && { ...t, place: t.place || env.SERIES_PLACE || "",
-  ...(t.id === "freezeout" ? { name: OLD_NAMES.includes(t.name) ? classic(1, site) : t.name, date: t.date || env.SERIES_FIRST_DATE || "" } : {}) };
+  ...(t.id === "freezeout" ? { name: OLD_NAMES.includes(t.name) ? classic(1, site) : t.name, date: t.date || env.SERIES_FIRST_DATE || "", ...(small(t) ? { cap: 18, ...(t.seats === 8 ? { seats: 9 } : {}) } : {}) } : {}) };
+// The first one was made with 16 seats (two tables of 8), before they were all 18; one sized in Setup stays as it is.
+const small = (t) => t.id === "freezeout" && t.cap === 16 && !t.sized && !t.started;
 const slugify = (name) => name.toLowerCase().normalize("NFKD").replace(/\bno\.\s*(?=\d)/g, "").replace(/[\u0300-\u036f'’]/g, "").replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-|-$/g, "");
 const slugOf = (t, site) => t.slug || (t.id === "freezeout" ? slugify(classic(1, site)) : t.id);
 const FIRST_WAS = ["freezeout", "first-blood"];
@@ -111,7 +113,7 @@ const turbo = (id = "freezeout", site = "") => {
   const levels = [100,200,300,500,800,1200,2000,3000,5000,8000,12000,20000]
     .map(sb => ({ sb, bb: sb * 2, min: 15, ante: 0 }));
   return { ...fresh(), series: true, id, name: classic(1, site), start: "21:00", open: true,
-    buyin: 4000, seats: 8, cap: 16, late: 0, levels, clock: { i: 0, run: false, at: 0, left: 900000 },
+    buyin: 4000, seats: 9, cap: 18, late: 0, levels, clock: { i: 0, run: false, at: 0, left: 900000 },
     chips: [10,8,10,1].map((n,i) => ({ ...DEFAULT_CHIPS[i], n })) };
 };
 const validDate = d => typeof d === "string" && DATE.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
@@ -119,7 +121,7 @@ function summary(T) {
   return { id:T.id, name:T.name, date:T.date, start:T.start, place:T.place, cap:T.cap, buyin:T.buyin, open:T.open,
     count:live(T).length, wait:T.entries.filter(e => e.st === "wait").length, paid:live(T).filter(e => e.paid).length,
     started:T.started, ended:T.ended, cancelled:!!T.cancelled, alive:alive(T).length,
-    winner:T.ended ? alive(T)[0]?.name : undefined, ...(T.slug ? {slug:T.slug} : {}) };
+    winner:T.ended ? alive(T)[0]?.name : undefined, ...(T.slug ? {slug:T.slug} : {}), ...(T.sized ? {sized:true} : {}) };
 }
 
 // ---------- the clock ----------
@@ -297,7 +299,9 @@ export class Tourney extends DurableObject {
     else await this.ctx.storage.put("t", T);
   }
   async #event(id) {
-    return named((await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo(id, this.sname) : null), this.sname, this.env);
+    const was = (await this.ctx.storage.get("event:"+id)) || (id === "freezeout" ? turbo(id, this.sname) : null), T = named(was, this.sname, this.env);
+    if (T && T.cap > was.cap) await this.#promote(T); // whoever was waiting for a seat has one now
+    return T;
   }
   // What the tournament at this address is saved as, or null.
   async #idAt(at) {
@@ -324,7 +328,7 @@ export class Tourney extends DurableObject {
       for (const t of events) {
         if (t.ended || t.cancelled) continue;
         const T = await this.#event(t.id), L = live(T), W = T.entries.filter(e => e.st === "wait").sort((a,b) => a.at - b.at);
-        t.regOpen = regOpen(T, Date.now());
+        t.regOpen = regOpen(T, Date.now()); t.count = L.length; t.wait = W.length;
         t.top = seriesPrizes(T.started ? L.filter(e => e.paid).length : T.cap || 16, T.buyin)[0]?.cents || 0;
         if (!who.signed) continue;
         t.names = L.map(e => e.name);
@@ -758,6 +762,7 @@ export class Tourney extends DurableObject {
       T.chips = C.map((x) => ({ c: x.c.trim().toLowerCase(), v: x.v, n: x.n }));
     }
     if (T.series && T.cap && T.cap < live(T).length) return {error:"The cap is below the number registered"};
+    if (b.cap !== undefined || b.seats !== undefined) T.sized = true;
     if (b.cap !== undefined) await this.#promote(T);
   }
 
